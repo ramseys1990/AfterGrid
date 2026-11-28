@@ -77,7 +77,7 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 #ag-search-dialog>p{font-size:.8rem;margin-bottom:0}
 @media(min-width:851px){
   :root[data-ag-rail=compact] .ag-portal #dashboard{grid-template-columns:66px minmax(0,1fr)}
-  :root[data-ag-rail=compact] .ag-portal #ag-navigation{padding:6px}
+  :root[data-ag-rail=compact] .ag-portal #ag-navigation{width:66px;min-width:0;max-width:66px;padding:6px;grid-template-columns:minmax(0,1fr)}
   :root[data-ag-rail=compact] #ag-navigation button{justify-content:center;padding:9px}
   :root[data-ag-rail=compact] #ag-navigation .ag-nav-label{display:none}
 }
