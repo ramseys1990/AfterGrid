@@ -128,7 +128,12 @@ PR #28 merged at `8e548426e0cb62608f66a8758e3ea146ee29fe14`. [Core checks 461713
 
 The conservative master checklist is now 10/20 complete. Remaining rows are partially implemented or unverified: shared components/in-page confirmations, household favorites, polling/focus/error behavior, appearance regression, custom theme recovery/update continuity, broader accessibility, functional acceptance exceptions, physical LAN and user documentation. Do not count a partial row as complete. The earlier phase 3 gate is closed, not reopened. Release decisions must explicitly resolve or defer remaining scope rather than imply it was validated. A follow-up fixes the reduced-motion handler dropping the installed custom palette and adds a real-browser regression; that change still requires verification.
 
-### Next live acceptance (CT115 only)
+### CT115 live deployment — 2026-11-28
 
-- Review and authorize the exact candidate release, archive checksum and source digest using the existing protected updater workflow; do not enable an unrestricted update channel.
-- Verify current recovery evidence, preserve independent app container identities and data, and capture baseline status. Update core/worker only; no CT116 or unrelated changes. Confirm login, guest overview, four built-ins, custom import, motion preference, native launch, map and PACE. Test desktop and a physical LAN phone, including temporary WAN isolation within the designated test boundary; restore networking afterward. Confirm theme/default persistence, native access and update isolation. Record exact revision, outcomes and exceptions, then finish maintenance.
+The operator approved commit `083a8171d5a4a5233f6777e513467d7e49cf08d1`. The GitHub archive SHA-256 matched independently in the development workspace and CT115 (`253c6ec7d998535f1a03a998f30fac5b8bb063bc3088a8ff6e0b416dcc7a515c`). The installed source matched the reviewed digest (`56cc84b6883528c40e4f20b2e898f3943dd7944c3e7c301cbcbb520fdec932eb`).
+
+The protected browser updater verified both backups, sealed the recovery inventory, promoted the release and completed maintenance. Both core services reported healthy. The signed-in administrator session survived activation. All eight independent application containers retained their IDs, image IDs, start times and running states. Desktop navigation collapsed and expanded, and the appearance selector listed all four built-ins with Overwatch selected.
+
+[PR #29 targeted UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385699) and the [full Core rerun](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385757) passed. These runs supplement the live deployment evidence.
+
+Physical phone navigation and WAN-isolated LAN checks are pending. The Kiwix article browser check during activation was inconclusive. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. Checklist stays at 10/20 until the evidence covers each full row.
