@@ -8,6 +8,52 @@ from playwright.sync_api import sync_playwright, expect
 
 BASE="http://127.0.0.1:8080"
 
+def browser_first_run():
+    """Exercise real selection review before the disposable first-run batch."""
+    with sync_playwright() as p:
+        browser=p.chromium.launch(headless=True,args=["--disable-background-networking"])
+        context=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
+        page=context.new_page()
+        errors=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        try:
+            page.goto(BASE)
+            page.locator("#auth").click()
+            page.locator("#login-form [name=username]").fill("admin")
+            page.locator("#login-form [name=password]").fill("a disposable test password")
+            page.locator("#login-form button").first.click()
+            expect(page.locator("#wizard")).to_be_visible(timeout=30000)
+            expect(page.locator('#wizard-options input[value="kiwix"]')).to_be_visible(timeout=30000)
+            expect(page.locator("#wizard-options input:checked")).to_have_count(0)
+            expect(page.locator("#ag-wizard-count")).to_contain_text("Core only")
+            page.locator("#skip-wizard").click()
+            expect(page.locator("#ag-wizard-review")).to_be_visible()
+            expect(page.locator("#ag-wizard-review-list")).to_contain_text("Core only")
+            expect(page.locator("#ag-wizard-submit")).to_have_text("Confirm core-only setup")
+            page.locator("#ag-wizard-back").click()
+            page.locator("#essentials").click()
+            expect(page.locator("#wizard-options input:checked").first).to_be_checked()
+            page.locator("#ag-wizard-clear").click()
+            expect(page.locator("#wizard-options input:checked")).to_have_count(0)
+            for ident in ("kiwix","homebox"):
+                page.locator(f'#wizard-options input[value="{ident}"]').check()
+            page.set_viewport_size({"width":1280,"height":900})
+            expect(page.locator("#wizard")).to_be_visible()
+            page.locator('#wizard-form button[type="submit"]').click()
+            expect(page.locator("#ag-wizard-review-list li")).to_have_count(2)
+            page.locator("#ag-wizard-back").click()
+            expect(page.locator("#wizard-options input:checked")).to_have_count(2)
+            page.locator('#wizard-form button[type="submit"]').click()
+            page.locator("#ag-wizard-submit").click()
+            expect(page.locator("#wizard")).to_be_hidden(timeout=60000)
+            expect(page.locator("#installation-summary")).to_be_visible(timeout=30000)
+            assert not errors,errors
+            print("Browser first-run acceptance: core-only review, optional selection, back/clear and confirmed real batch passed.",flush=True)
+        finally:
+            context.close()
+            browser.close()
+
+
 def browser_maps():
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,args=["--use-angle=swiftshader","--enable-unsafe-swiftshader","--disable-background-networking"])
