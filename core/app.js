@@ -3,7 +3,61 @@ const $ = id => document.getElementById(id);
 let status;
 let pending=new Set(), jobSignature="";
 function error(message){ $("error").textContent=message; $("error").hidden=!message; }
-function view(name){ for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; }
+// Navigation changes presentation only. The server remains the authority for
+// administrative access; the existing hidden attributes and handlers stay intact.
+const narrowPortal=matchMedia("(max-width: 850px)");
+const portalSections=[
+  ["home","Overview","Household overview"],
+  ["apps","Apps","Application catalog"],
+  ["resources","Resources","Content, maps and households"],
+  ["system","System","Updates and backup"],
+  ["activity","Activity","Installation and activity"],
+  ["setup","Setup","Optional application setup"],
+  ["all","All","All accessible sections"]
+];
+let portalSelection=null,portalRole=null;
+const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system","activity","setup"].includes(id)||(admin&&(id!=="setup"||pending)));
+function portalDefault(){
+  return narrowPortal.matches?(status?.admin&&status.selection_pending?"setup":"home"):"all";
+}
+function selectPortalSection(id,moveFocus=false){
+  const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
+  if(!allowed.some(([key])=>key===id))id=portalDefault();
+  portalSelection=id;
+  const adminOnly=new Set(["system","activity","setup"]);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-group]")){
+    const group=node.dataset.agGroup;
+    node.toggleAttribute("data-ag-page-hidden",(adminOnly.has(group)&&!status?.admin)||(id!=="all"&&id!==group));
+  }
+  $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
+  for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
+  $("ag-workspace").textContent=status?.admin?"Administration · "+allowed.find(([key])=>key===id)[2]:"Household · "+allowed.find(([key])=>key===id)[2];
+  if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
+}
+function fragmentSection(){
+  const hash=location.hash.slice(1);
+  if(hash.startsWith("app-"))return "apps";
+  if(hash==="households")return "resources";
+  const target=document.getElementById(hash);
+  return target?.closest("[data-ag-group]")?.dataset.agGroup||null;
+}
+function syncPortal(name){
+  const nav=$("ag-navigation");nav.hidden=name!=="dashboard";if(name!=="dashboard")return;
+  const role=status?.admin?"admin":"household";
+  if(portalRole!==role){portalRole=role;portalSelection=null;}
+  const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
+  const signature=allowed.map(([id])=>id).join(",");
+  if(nav.dataset.signature!==signature){
+    nav.dataset.signature=signature;nav.replaceChildren();
+    for(const [id,label,description] of allowed){
+      const b=document.createElement("button");b.type="button";b.dataset.agSection=id;b.textContent=label;b.title=description;b.setAttribute("aria-pressed","false");
+      b.addEventListener("click",()=>selectPortalSection(id,true));nav.append(b);
+    }
+  }
+  selectPortalSection(portalSelection||fragmentSection()||portalDefault());
+}
+window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){selectPortalSection(section);document.getElementById(location.hash.slice(1))?.scrollIntoView();}}});
+function view(name){ for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const result=await response.json();
