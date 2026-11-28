@@ -1291,18 +1291,36 @@ $("content-search").addEventListener("submit",event=>{
 $("content-prev").addEventListener("click",()=>searchContent(Math.max(0,contentOffset-20)));
 $("content-next").addEventListener("click",()=>searchContent(contentOffset+20));
 
+function restorePollFocus(root,previous){
+  if(!previous)return;
+  const replacement=[...root.querySelectorAll("[data-poll-focus]")].find(control=>control.dataset.pollFocus===previous&&!control.disabled);
+  if(replacement)replacement.focus({preventScroll:true});
+  else{
+    root.tabIndex=-1;
+    root.focus({preventScroll:true});
+  }
+}
+function pollFocusKey(root){
+  return root.contains(document.activeElement)?document.activeElement.dataset.pollFocus:null;
+}
+let downloadRenderSignature="";
 async function renderDownloads(){
   const rows=await api("/api/admin/content/downloads");
   if(!status?.admin)return;
-  const root=$("downloads");root.replaceChildren();
+  const root=$("downloads"),signature=JSON.stringify(rows);
+  if(signature===downloadRenderSignature)return;
+  const focused=pollFocusKey(root);
+  root.replaceChildren();
   for(const d of rows){
     const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");
     title.textContent=d.name+" · "+d.state;detail.textContent=d.detail+" — "+bytes(d.bytes)+" / "+bytes(d.size);card.append(title,detail);
     if(d.size){const bar=document.createElement("progress");bar.max=d.size;bar.value=Math.min(d.bytes,d.size);card.append(bar);}
-    if(d.state==="failed"){const retry=document.createElement("button");retry.textContent="Retry / resume";retry.addEventListener("click",async()=>{try{await api("/api/admin/content/downloads",{key:d.key});await renderDownloads();}catch(e){error(e.message);}});card.append(retry);}
+    if(d.state==="failed"){const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="download-"+d.key;retry.textContent="Retry / resume";retry.addEventListener("click",async()=>{try{await api("/api/admin/content/downloads",{key:d.key});await renderDownloads();}catch(e){error(e.message);}});card.append(retry);}
     root.append(card);
   }
   if(!rows.length)root.textContent="No downloads queued.";
+  downloadRenderSignature=signature;
+  restorePollFocus(root,focused);
 }
 
 async function renderInstallationSummary(){
@@ -1313,8 +1331,9 @@ async function renderInstallationSummary(){
     const rows=report.applications;
     const signature=JSON.stringify([rows,!!status.recovery_maintenance,!!status.recovery_core_only,!!status.recovery_offline]);
     if(signature===installationRenderSignature)return;
+    const focused=pollFocusKey(root);
     installationRenderSignature=signature;root.replaceChildren();
-    if(!rows.length){root.textContent="No optional applications have been selected for installation.";return;}
+    if(!rows.length){root.textContent="No optional applications have been selected for installation.";restorePollFocus(root,focused);return;}
     const counts={queued:0,running:0,succeeded:0,failed:0,interrupted:0};
     for(const item of rows)if(Object.hasOwn(counts,item.state))counts[item.state]++;
     const total=document.createElement("p");
@@ -1327,7 +1346,7 @@ async function renderInstallationSummary(){
       row.append(title,stage);
       if(item.total>0){const p=document.createElement("progress");p.max=item.total;p.value=item.completed;p.setAttribute("aria-label","Completed stages for "+item.name);row.append(p);}
       if(item.retry_available&&!status.recovery_maintenance&&!status.recovery_core_only&&!status.recovery_offline){
-        const b=document.createElement("button");b.type="button";b.textContent="Retry "+item.name;
+        const b=document.createElement("button");b.type="button";b.dataset.pollFocus="installation-"+item.module;b.textContent="Retry "+item.name;
         b.addEventListener("click",async()=>{
           if(!confirm("Retry "+item.name+" using existing data?"))return;
           b.disabled=true;
@@ -1337,7 +1356,8 @@ async function renderInstallationSummary(){
       }
       root.append(row);
     }
-  }catch(e){installationRenderSignature="";if(status?.admin)root.textContent="Installation summary unavailable: "+e.message;}
+    restorePollFocus(root,focused);
+  }catch(e){installationRenderSignature="";if(status?.admin){const focused=pollFocusKey(root);root.textContent="Installation summary unavailable: "+e.message;restorePollFocus(root,focused);}}
 }
 async function renderJobs(){
   const jobs=await api("/api/admin/jobs");
@@ -1351,21 +1371,21 @@ async function renderJobs(){
   if(renderSignature===jobRenderSignature)return changed;
   jobRenderSignature=renderSignature;
   const open=new Set([...parent.querySelectorAll("details[open]")].map(d=>d.dataset.job));
-  const focusedJob=parent.contains(document.activeElement)?document.activeElement.closest("details[data-job]")?.dataset.job:null;
+  const focused=pollFocusKey(parent);
   parent.replaceChildren();
-  if(!jobs.length){parent.textContent="No installation activity yet.";return changed;}
+  if(!jobs.length){parent.textContent="No installation activity yet.";restorePollFocus(parent,focused);return changed;}
   for(const job of jobs.slice(0,8)){
     const row=document.createElement("article");
     const title=document.createElement("strong");title.textContent=job.module+" · "+job.action+" · "+job.state;row.append(title);
     const stage=document.createElement("p");stage.textContent=job.stage;row.append(stage);
     if(job.action==="install"&&["failed","interrupted"].includes(job.state)&&!pending.has(job.module)&&jobs.find(j=>j.module===job.module)?.id===job.id&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance){
-      const retry=document.createElement("button");retry.type="button";retry.textContent="Retry this application";
+      const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="retry-"+job.id;retry.textContent="Retry this application";
       retry.addEventListener("click",async()=>{if(!confirm("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await api("/api/admin/modules/"+job.module+"/install",{});await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
     }
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
-    const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
+    const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
   }
-  if(focusedJob){const details=[...parent.querySelectorAll("details[data-job]")].find(d=>d.dataset.job===focusedJob);details?.querySelector("summary")?.focus({preventScroll:true});}
+  restorePollFocus(parent,focused);
   return changed;
 }
 let polling=false;
