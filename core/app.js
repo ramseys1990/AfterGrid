@@ -226,7 +226,7 @@ searchDialog.addEventListener("close",()=>{if(searchReturn?.isConnected)searchRe
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!$("dashboard").hidden){e.preventDefault();openPortalSearch();}});
 const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system","activity","setup"].includes(id)||(admin&&(id!=="setup"||pending)));
 function portalDefault(){
-  return narrowPortal.matches?(status?.admin&&status.selection_pending?"setup":"home"):"all";
+  return status?.admin&&status.selection_pending?"setup":narrowPortal.matches?"home":"all";
 }
 function selectPortalSection(id,moveFocus=false,keepApplication=false){
   if(!keepApplication){clearRevealedCredentials();selectedApplication=null;}
@@ -255,7 +255,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -1019,52 +1019,109 @@ $("preparedness-refresh").addEventListener("click",async()=>{
   catch(e){$("preparedness-message").textContent=e.message;}
   finally{$("preparedness-refresh").disabled=false;}
 });
+let submittingWizard=false,wizardStep="select",wizardReview=[],wizardNames=new Map();
+function wizardSaved(){return Array.isArray(status?.submitted_selection);}
+function chosenWizardModules(){return [...$("wizard-options").querySelectorAll("input:checked")].map(i=>i.value);}
+function syncWizardCount(){
+  const count=chosenWizardModules().length;
+  $("ag-wizard-count").textContent=count?count+" optional application"+(count===1?"":"s")+" selected.":"Core only · no optional applications selected.";
+}
+function showWizardStep(step,focus=false){
+  const saved=wizardSaved();wizardStep=saved?"review":step;
+  const review=wizardStep==="review";
+  $("ag-wizard-select").hidden=review;
+  $("ag-wizard-review").hidden=!review;
+  $("ag-wizard-step-select").removeAttribute("aria-current");
+  $("ag-wizard-step-review").removeAttribute("aria-current");
+  $(review?"ag-wizard-step-review":"ag-wizard-step-select").setAttribute("aria-current","step");
+  $("ag-wizard-title").textContent=review?"Review your installation":"Choose your optional applications";
+  if(review){
+    const list=$("ag-wizard-review-list");list.replaceChildren();
+    for(const label of wizardReview.length?wizardReview.map(id=>wizardNames.get(id)||id):["Core only — no optional applications"]){
+      const item=document.createElement("li");item.textContent=label;list.append(item);
+    }
+  }
+  $("ag-wizard-back").disabled=saved||submittingWizard;
+  $("ag-wizard-submit").textContent=saved?"Retry saved selection":wizardReview.length?"Confirm and install":"Confirm core-only setup";
+  $("ag-wizard-submit").disabled=submittingWizard;
+  for(const el of $("ag-wizard-select").querySelectorAll("button,input"))el.disabled=saved||submittingWizard;
+  if(focus)$("ag-wizard-title").focus({preventScroll:true});
+}
 function renderWizard(modules){
   const root=$("wizard-options");
-  const saved=status.submitted_selection;
-  const checked=new Set(saved||[...root.querySelectorAll("input:checked")].map(i=>i.value));
-  root.replaceChildren();
-  $("essentials").disabled=!!saved||submittingWizard;
-  $("skip-wizard").disabled=!!saved||submittingWizard;
-  $("wizard-form").querySelector("button[type=submit]").textContent=saved?"Retry saved selection":"Install selected";
-  if(saved){
-    for(const id of saved){
-      const p=document.createElement("p");p.textContent=modules.find(m=>m.id===id)?.name||id;root.append(p);
-    }
-    $("wizard-message").textContent="Submission not yet confirmed. Retry this saved selection; applications already queued will not be queued twice.";
-    return;
+  wizardNames=new Map(modules.map(m=>[m.id,m.name]));
+  if(wizardSaved()){
+    wizardReview=[...status.submitted_selection];root.replaceChildren();
+    $("wizard-message").textContent="Submission not yet confirmed. Retry exactly this saved selection; applications already queued will not be queued twice.";
+    showWizardStep("review");return;
   }
-  $("wizard-message").textContent="";
+  const checked=new Set(chosenWizardModules());
+  root.replaceChildren();
   for(const mod of modules.filter(m=>m.installable&&m.status==="not installed"&&!pending.has(m.id))){
     const label=document.createElement("label");label.className="wizard-option";
     const input=document.createElement("input");input.type="checkbox";input.value=mod.id;input.checked=checked.has(mod.id);
-    const description=document.createElement("span");description.textContent=mod.name+" — "+mod.description;
-    label.append(input,description);root.append(label);
+    const description=document.createElement("span");
+    const name=document.createElement("strong");name.textContent=mod.name;
+    const detail=document.createElement("small");detail.textContent=mod.description;
+    description.append(name,detail);label.append(input,description);root.append(label);
   }
-  if(!root.children.length)root.textContent="No uninstalled applications currently available. You can skip and add applications later.";
+  if(!root.children.length)root.textContent="No uninstalled applications currently available. You can continue with core only and add applications later.";
+  if(wizardStep==="review"&&!submittingWizard){
+    const available=new Set([...root.querySelectorAll("input")].map(i=>i.value));
+    if(wizardReview.some(id=>!available.has(id))){
+      wizardReview=[];wizardStep="select";
+      $("wizard-message").textContent="Available applications changed. Review your selection again before submitting.";
+    }
+  }
+  syncWizardCount();showWizardStep(wizardStep);
 }
-let submittingWizard=false;
+function reviewWizard(modules){
+  if(submittingWizard||wizardSaved())return;
+  wizardReview=[...modules];$("wizard-message").textContent="";showWizardStep("review",true);
+}
 async function submitWizard(modules){
-  if(submittingWizard)return;
-  submittingWizard=true;error("");
-  const controls=$("wizard-form").querySelectorAll("button,input");
-  for(const el of controls)el.disabled=true;
+  if(submittingWizard||!status?.admin||!status.selection_pending)return;
+  if(wizardSaved())modules=[...status.submitted_selection];
+  submittingWizard=true;error("");showWizardStep("review");
+  $("wizard-message").textContent="Submitting selection. Do not close this page until the response is received.";
   try{
     await api("/api/admin/first-run",{modules});
     await refresh();
-  }catch(e){try{await refresh();}catch(_){/* preserve original submission error */}error(e.message);}
-  finally{submittingWizard=false;for(const el of controls)el.disabled=false; $("essentials").disabled=!!status?.submitted_selection; $("skip-wizard").disabled=!!status?.submitted_selection; $("wizard-form").querySelector("button[type=submit]").disabled=false;}
+    if(status?.admin&&!status.selection_pending){
+      wizardStep="select";wizardReview=[];
+      if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
+      else selectPortalSection("home",true);
+    }
+  }catch(e){
+    try{await refresh();}catch(_){/* preserve original submission error */}
+    if(status?.admin&&!status.selection_pending){
+      wizardStep="select";wizardReview=[];
+      if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
+      else selectPortalSection("home",true);
+    }else $("wizard-message").textContent="Submission not confirmed. Review the saved selection or retry after reconnecting.";
+    error(e.message);
+  }finally{
+    submittingWizard=false;
+    if(status?.admin&&status.selection_pending)showWizardStep(wizardStep);
+  }
 }
+$("wizard-options").addEventListener("change",syncWizardCount);
 $("essentials").addEventListener("click",()=>{
   for(const input of $("wizard-options").querySelectorAll("input"))input.checked=["kiwix","homebox","grocy","kopia"].includes(input.value);
+  syncWizardCount();
+});
+$("ag-wizard-clear").addEventListener("click",()=>{
+  for(const input of $("wizard-options").querySelectorAll("input"))input.checked=false;
+  syncWizardCount();
 });
 $("wizard-form").addEventListener("submit",event=>{
   event.preventDefault();
-  const chosen=status.submitted_selection||[...$("wizard-options").querySelectorAll("input:checked")].map(i=>i.value);
-  if(!chosen.length){$("wizard-message").textContent="Select an application or use Skip for now.";return;}
-  submitWizard(chosen);
+  if(wizardStep==="select")reviewWizard(chosenWizardModules());
 });
-$("skip-wizard").addEventListener("click",()=>submitWizard([]));
+$("skip-wizard").addEventListener("click",()=>reviewWizard([]));
+$("ag-wizard-back").addEventListener("click",()=>{if(!wizardSaved()&&!submittingWizard){showWizardStep("select",true);}});
+$("ag-wizard-submit").addEventListener("click",()=>submitWizard([...wizardReview]));
+
 
 function bytes(value){
   if(value===null||value===undefined)return "Size unavailable";
