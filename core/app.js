@@ -51,6 +51,43 @@ function revealResource(target){
   const id=resourceTarget(target);
   if(portalSelection==="resources"&&id)selectResource(id);
 }
+const systemSections=[["core","Core updates"],["apps","App updates"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
+const activitySections=[["install","Installation"],["jobs","Recent jobs"],["all","All"]];
+let systemSelection="health",activitySelection="jobs";
+function syncMaintenanceViews(){
+  const active=portalSelection==="system"&&!!status?.admin,activity=portalSelection==="activity"&&!!status?.admin;
+  for(const [nav,visible,sections,selection,attr,select] of [
+    [$("ag-system-tabs"),active,systemSections,systemSelection,"agSystemTab",selectSystem],
+    [$("ag-activity-tabs"),activity,activitySections,activitySelection,"agActivityTab",selectActivity]
+  ]){
+    nav.hidden=!visible;
+    if(!status?.admin){nav.replaceChildren();continue;}
+    if(!nav.children.length)for(const [id,label] of sections){
+      const b=document.createElement("button");b.type="button";b.dataset[attr]=id;b.textContent=label;b.addEventListener("click",()=>select(id));nav.append(b);
+    }
+    for(const b of nav.children)b.setAttribute("aria-pressed",String(b.dataset[attr]===selection));
+  }
+  const sys=active?systemSelection:"all",job=activity?activitySelection:"all",backup=["health","coverage","policies","schedules","recovery"].includes(sys);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-system]"))node.toggleAttribute("data-ag-maintenance-hidden",sys!=="all"&&(node.dataset.agSystem==="backup"?!backup:node.dataset.agSystem!==sys));
+  for(const node of $("backup-manager").querySelectorAll("[data-ag-backup]"))node.toggleAttribute("data-ag-maintenance-hidden",sys!=="all"&&node.dataset.agBackup!==sys);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-activity]"))node.toggleAttribute("data-ag-maintenance-hidden",job!=="all"&&node.dataset.agActivity!==job);
+}
+function selectSystem(id){
+  if(!status?.admin||!systemSections.some(([key])=>key===id))return;
+  systemSelection=id;if(portalSelection!=="system")selectPortalSection("system");syncMaintenanceViews();
+}
+function selectActivity(id){
+  if(!status?.admin||!activitySections.some(([key])=>key===id))return;
+  activitySelection=id;if(portalSelection!=="activity")selectPortalSection("activity");syncMaintenanceViews();
+}
+function revealMaintenance(target){
+  if(!target||!status?.admin)return;
+  if(portalSelection==="system"){
+    const id=target.closest("[data-ag-backup]")?.dataset.agBackup||target.closest("[data-ag-system]")?.dataset.agSystem;
+    if(id)selectSystem(id==="backup"?"health":id);
+  }
+  if(portalSelection==="activity"){const id=target.closest("[data-ag-activity]")?.dataset.agActivity;if(id)selectActivity(id);}
+}
 let catalogLayout="grid",selectedApplication=null,applicationSection="service",credentialGeneration=0;
 const applicationSections=[["service","Service"],["maintenance","Maintenance"],["advanced","Advanced"]];
 function clearRevealedCredentials(){
@@ -150,7 +187,7 @@ let searchReturn=null;
 function portalSearchEntries(){
   const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
   entries.push({label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
-  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"]].map(([label,group,target])=>({label,group,target})));
+  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
   entries.push(...portalModules.filter(m=>status?.admin||!m.admin_only).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
   return entries;
 }
@@ -166,7 +203,7 @@ function renderPortalSearch(){
       if(entry.group==="apps"&&entry.target){clearCatalogFilters();openApplication(entry.target.slice(4));return;}
       selectPortalSection(entry.group,true);
       const target=entry.target&&$(entry.target);
-      if(target){revealResource(target);target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
+      if(target){revealResource(target);revealMaintenance(target);target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
     });results.append(b);
   }
   if(!matches.length){const p=document.createElement("p");p.textContent="No matching portal pages.";results.append(p);}
@@ -205,7 +242,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
   $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
   $("ag-workspace").textContent=status?.admin?"Administration · "+allowed.find(([key])=>key===id)[2]:"Household · "+allowed.find(([key])=>key===id)[2];
-  syncApplicationView();applyCatalogFilters();syncResourceView();
+  syncApplicationView();applyCatalogFilters();syncResourceView();syncMaintenanceViews();
   if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 function fragmentSection(){
@@ -218,7 +255,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -230,7 +267,7 @@ function syncPortal(name){
   }
   selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
 }
-window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);target?.scrollIntoView();}}});
+window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
 narrowPortal.addEventListener("change",()=>{if(!$("dashboard").hidden){portalSelection=null;selectPortalSection(portalDefault());}});
 function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
@@ -252,7 +289,7 @@ async function refresh(){
   if(!status.setup_required){
     if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
     await renderModules();
-    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-"))openApplication(location.hash.slice(5),false);else{revealResource(deepLink);deepLink.scrollIntoView();}}
+    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-"))openApplication(location.hash.slice(5),false);else{revealResource(deepLink);revealMaintenance(deepLink);deepLink.scrollIntoView();}}
     await refreshPreparedness();
     await refreshHouseholds();
   }
@@ -730,7 +767,8 @@ $("backup-health-refresh").addEventListener("click",async()=>{
       else line(details,"No successful protected capture recorded.");
       line(details,"Schedule: "+s.schedule.status+(s.schedule.enabled?" · "+s.schedule.interval+" · next eligible "+date(s.schedule.next_due):"")+(s.schedule.result?" · "+s.schedule.phase+" "+s.schedule.result:""));
     }
-    line(root,"Generate a fresh recovery inventory below to recheck the exact latest snapshot IDs in Kopia. Keep an independent portable package.");
+    line(root,"Generate a fresh recovery inventory to recheck the exact latest snapshot IDs in Kopia. Keep an independent portable package.");
+    const recovery=document.createElement("button");recovery.type="button";recovery.textContent="Open recovery tools";recovery.addEventListener("click",()=>{selectSystem("recovery");$("backup-manifest-generate").focus();});root.append(recovery);
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
