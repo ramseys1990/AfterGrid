@@ -17,6 +17,18 @@ from playwright.sync_api import sync_playwright, expect
 BASE="http://127.0.0.1:18765"
 ROOT=Path(__file__).resolve().parents[1]
 
+def expect_rail_width(page, minimum, maximum, timeout=5):
+    """Poll measured geometry without evaluating strings inside the page."""
+    rail=page.locator("#ag-navigation")
+    deadline=time.monotonic()+timeout
+    width=None
+    while time.monotonic()<deadline:
+        width=rail.evaluate("e => e.getBoundingClientRect().width")
+        if minimum<=width<=maximum:
+            return
+        time.sleep(.05)
+    raise AssertionError(f"Rail width {width}px outside {minimum}–{maximum}px; viewport={page.viewport_size}, theme={page.locator('html').get_attribute('data-ag-theme')}")
+
 def main():
     screenshots=Path(os.environ.get("AFTERGRID_UI_SCREENSHOTS","ui-runtime-screenshots"))
     screenshots.mkdir(parents=True,exist_ok=True)
@@ -131,21 +143,17 @@ def main():
                             page.keyboard.press("Escape")
                             page.locator("#ag-sidebar-toggle").click()
                             expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
-                            page.wait_for_function("""() => {
-                                const rail=document.querySelector('#ag-navigation');
-                                return rail.getBoundingClientRect().width <= 80 &&
-                                       rail.getBoundingClientRect().width >= 60;
-                            }""")
+                            expect_rail_width(page,60,80)
                             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), (width,theme)
                             page.locator("#ag-sidebar-toggle").click()
                             expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
-                            page.wait_for_function("() => document.querySelector('#ag-navigation').getBoundingClientRect().width >= 180")
+                            expect_rail_width(page,180,220)
                     page.set_viewport_size({"width":1440,"height":900})
                     page.locator("#ag-sidebar-toggle").click()
                     page.reload()
                     expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
                     expect(page.locator("#ag-navigation")).to_be_visible()
-                    page.wait_for_function("() => document.querySelector('#ag-navigation').getBoundingClientRect().width === 66")
+                    expect_rail_width(page,66,66)
                     page.locator("#ag-sidebar-toggle").click()
                     expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
                     page.locator("#ag-appearance summary").click()
