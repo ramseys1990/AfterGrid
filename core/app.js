@@ -148,7 +148,7 @@ function applyCatalogFilters(){
     card.hidden=card.dataset.agModuleId===selectedApplication&&portalSelection==="apps"?false:!!((q&&!card.dataset.agSearch.includes(q))||(category&&card.dataset.agCategory!==category)||(state&&card.dataset.agStatus!==state));
     if(!card.hidden)visible++;
   }
-  $("ag-catalog-count").textContent=visible+" of "+cards.length+" applications"+(visible===0?". No matches.":".");
+  $("ag-catalog-count").textContent=!cards.length&&!status?.admin?"No accessible apps yet.":visible+" of "+cards.length+" apps"+(visible===0?". No matches.":"");
 }
 function clearCatalogFilters(){
   $("ag-catalog-query").value="";$("ag-catalog-category").value="";$("ag-catalog-status").value="";applyCatalogFilters();
@@ -170,12 +170,13 @@ for(const b of document.querySelectorAll("[data-ag-layout]"))b.addEventListener(
   try{localStorage.setItem("aftergrid-catalog-layout-v1",catalogLayout);}catch{}
 });
 applyCatalogLayout();
-const portalIcons={home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
+const portalIcons={knowledge:"M12 6C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 2v15",navigation:"M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",communications:"M12 10v11 M8 21h8 M8 7a6 6 0 0 0 0 7 M16 7a6 6 0 0 1 0 7 M5 4a10 10 0 0 0 0 13 M19 4a10 10 0 0 1 0 13 M12 10h.01",learning:"M3 8l9-5 9 5-9 5z M6 10v7l6 4 6-4v-7 M21 8v7",account:"M20 21v-2a8 8 0 0 0-16 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8",home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
 function portalIcon(id){
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
   for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.7","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))svg.setAttribute(key,value);
   path.setAttribute("d",portalIcons[id]);svg.append(path);return svg;
 }
+for(const card of document.querySelectorAll("[data-ag-tile]"))card.querySelector("h3").prepend(portalIcon(card.dataset.agTile));
 let compactRail=false;
 try{compactRail=localStorage.getItem("aftergrid-portal-rail-v1")==="compact";}catch{}
 function applyPortalRail(){
@@ -190,7 +191,7 @@ function portalSearchEntries(){
   const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
   entries.push({label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
   if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
-  entries.push(...portalModules.filter(m=>status?.admin||!m.admin_only).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
+  entries.push(...portalModules.filter(m=>status?.admin||m.accessible).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
   return entries;
 }
 function renderPortalSearch(){
@@ -228,7 +229,7 @@ searchDialog.addEventListener("close",()=>{if(searchReturn?.isConnected)searchRe
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!$("dashboard").hidden){e.preventDefault();openPortalSearch();}});
 const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system","activity","setup"].includes(id)||(admin&&(id!=="setup"||pending)));
 function portalDefault(){
-  return status?.admin&&status.selection_pending?"setup":narrowPortal.matches?"home":"all";
+  return status?.admin&&status.selection_pending?"setup":"home";
 }
 function selectPortalSection(id,moveFocus=false,keepApplication=false){
   if(!keepApplication){clearRevealedCredentials();selectedApplication=null;}
@@ -243,7 +244,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
   }
   $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
-  $("ag-workspace").textContent=status?.admin?"Administration · "+allowed.find(([key])=>key===id)[2]:"Household · "+allowed.find(([key])=>key===id)[2];
+  $("ag-workspace").textContent=status?.admin?"Administrator":"Household";
   syncApplicationView();applyCatalogFilters();syncResourceView();syncMaintenanceViews();
   if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
@@ -281,7 +282,7 @@ async function api(path,body){
 async function refresh(){
   status=await api("/api/status");
   $("auth").hidden=status.setup_required;
-  $("auth").textContent=status.admin?"Sign out":"Administrator login";
+  const auth=$("auth"),authLabel=status.admin?"Sign out":"Administrator login";const authText=document.createElement("span");authText.textContent=authLabel;auth.replaceChildren(portalIcon("account"),authText);auth.setAttribute("aria-label",authLabel);auth.title=authLabel;
   $("server-name").textContent=status.server_name;
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
@@ -296,6 +297,7 @@ async function refresh(){
       refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});
     }
     await renderModules();
+    $("ag-catalog-heading").textContent=status.admin?"Applications":"Your apps";$("ag-catalog-intro").textContent=status.admin?"Manage installed and optional apps.":"Apps available from this browser.";
     const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-")&&!selectedApplication)openApplication(location.hash.slice(5),false);else{revealResource(deepLink);revealMaintenance(deepLink);deepLink.scrollIntoView();}}
     await refreshPreparedness();
     await refreshHouseholds();
@@ -305,16 +307,17 @@ async function renderModules(){
     const roleAtRequest=!!status?.admin;
     const modules=await api("/api/modules");
     if(roleAtRequest!==!!status?.admin)return;
-    portalModules=modules.map(({id,name,status,admin_only})=>({id,name,status,admin_only}));
+    portalModules=modules.map(m=>({id:m.id,name:m.name,status:m.status,admin_only:m.admin_only,accessible:launchable(m)}));
     if(status.admin && status.selection_pending)renderWizard(modules);
     const openDetails=new Set([...$("catalog").querySelectorAll("article[id] details[open]")].map(d=>d.closest("article").id+"|"+d.querySelector("summary")?.textContent));
     $("catalog").replaceChildren();
     renderPreparednessApps(modules);
     for(const mod of modules){
+      if(!status?.admin&&!launchable(mod))continue;
       const card=document.createElement("article");card.id="app-"+mod.id;
       card.dataset.agModuleId=mod.id;card.dataset.agSearch=[mod.name,mod.description,mod.id,mod.category].join(" ").toLowerCase();card.dataset.agCategory=mod.category;card.dataset.agStatus=mod.status;
       for(const [tag,value] of [["small",mod.category],["h3",mod.name],["p",mod.description],["small",mod.status]]){
-        const node=document.createElement(tag);node.textContent=value;node.className="ag-app-meta";card.append(node);
+        const node=document.createElement(tag);node.textContent=value;node.className="ag-app-meta";if(tag==="h3"){node.prepend(portalIcon(moduleIcon(mod.id)));}card.append(node);
       }
       const open=document.createElement("button");open.type="button";open.dataset.agOpenApp=mod.id;open.textContent="View details";open.setAttribute("aria-label","View details for "+mod.name);open.addEventListener("click",()=>openApplication(mod.id));card.append(open);
       const service=document.createElement("div");service.dataset.agAppSection="service";card.append(service);
@@ -976,45 +979,47 @@ $("backup-core-check").addEventListener("click",async()=>{
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
+function launchable(mod){
+  return !!(mod?.installable&&mod.status==="running"&&(!mod.admin_only||status?.admin)&&(!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname)));
+}
+function moduleIcon(id){
+  return ({kiwix:"knowledge",maps:"navigation",routing:"navigation",meshmonitor:"communications",tak:"communications",homebox:"resources",grocy:"resources",kolibri:"learning",media:"learning",notes:"learning",kopia:"system"})[id]||"apps";
+}
 function renderPreparednessApps(modules){
-  const groups={knowledge:["kiwix"],navigation:["maps","routing"],communications:["meshmonitor","tak"],resources:["homebox","grocy","media"],learning:["kolibri","media","notes"]};
+  const groups={knowledge:["kiwix"],navigation:[],communications:["meshmonitor","tak"],resources:["homebox","grocy"],learning:["kolibri","media","notes"]};
   for(const [group,ids] of Object.entries(groups)){
     const root=$("prep-"+group+"-apps");root.replaceChildren();
     for(const id of ids){
       const mod=modules.find(m=>m.id===id);
-      const line=document.createElement("p");
-      const label=mod?.name||id;
-      const state=!mod?.installable?"status unavailable":mod.status;
-      const local=["127.0.0.1","localhost"].includes(location.hostname);
-      const accessible=mod?.installable&&state==="running"&&(!mod.admin_only||status?.admin)&&(!mod.loopback_only||(mod.shared&&mod.lan_url)||local);
+      if(!launchable(mod))continue;
       const link=document.createElement("a");
-      link.textContent=label+" — "+state+(state==="running"&&!accessible?" (not available from this browser)":"");
-      link.href="#app-"+id;
-      if(accessible&&id!=="tak"){
-        if(id==="maps"||id==="routing"){link.href="/maps";}
-        else{
-          const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);
-          if(mod.loopback_only)url.protocol="http:";
-          url.port=mod.port;url.pathname="/";url.search="";url.hash="";
-          link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-        }
-      }else if(accessible&&id==="tak"){link.href="/communications";}
-      if(mod)line.append(link);else line.textContent=label+" — "+state;
-      root.append(line);
+      link.className="ag-launch-link";link.textContent=mod.name;
+      if(id==="tak")link.href="/communications";
+      else{
+        const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);
+        if(mod.loopback_only)url.protocol="http:";
+        url.port=mod.port;url.pathname="/";url.search="";url.hash="";
+        link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+      }
+      root.append(link);
     }
   }
+  const count=modules.filter(launchable).length;
+  const available=modules.some(m=>m.installable);
+  $("ag-launch-summary").textContent=available?count+" accessible app"+(count===1?"":"s"):"App status unavailable";
+  $("ag-learning-state").textContent=$("prep-learning-apps").children.length?$("prep-learning-apps").children.length+" accessible":"No accessible apps";
 }
 async function refreshPreparedness(){
   const button=$("preparedness-refresh");button.disabled=true;
-  $("preparedness-message").textContent="Reading local resource indicators…";
+  $("preparedness-message").textContent="Refreshing…";
   try{
     const data=await api("/api/preparedness");
     const k=data.knowledge,n=data.navigation,c=data.communications,r=data.resources;
-    $("prep-knowledge").textContent=k?k.indexed+" indexed archive(s) · "+k.unindexed+" unindexed. Indexing does not prove content quality or readability.":"Local library status unavailable.";
-    $("prep-navigation").textContent=n?n.map_archives+" map archive(s) · "+(n.routing_graph_prepared?"Routing graph marker present":"No prepared routing graph")+" · "+n.waypoints+" waypoint(s) · "+n.saved_routes+" saved route(s).":"Navigation resource status unavailable.";
-    $("prep-communications").textContent=c?c.pace_plans+" PACE plan(s) · "+c.device_records+" device record(s) · "+c.devices_ever_checked+" ever manually checked. Not live device status.":"Communications records unavailable.";
-    $("prep-resources").textContent=r?r.households+" household(s) · "+r.mapped_locations+" mapped location(s). Counts are not available stock.":"Resource directory unavailable.";
-    $("preparedness-message").textContent="Local indicators read. Refresh after changing content or plans.";
+    $("prep-knowledge").textContent=k?k.indexed+" indexed · "+k.unindexed+" unindexed":"Library unavailable";
+    $("prep-navigation").textContent=n?n.map_archives+" map archives · "+(n.routing_graph_prepared?"Routing graph marker present":"No routing graph")+" · "+n.waypoints+" places · "+n.saved_routes+" routes":"Map status unavailable";
+    $("prep-communications").textContent=c?c.pace_plans+" PACE plans · "+c.device_records+" devices · "+c.devices_ever_checked+" manually checked":"Records unavailable";
+    $("prep-resources").textContent=r?r.households+" households · "+r.mapped_locations+" locations":"Directory unavailable";
+    $("preparedness-message").textContent="";
   }catch(e){
     for(const id of ["knowledge","navigation","communications","resources"])$("prep-"+id).textContent="Not checked.";
     $("preparedness-message").textContent=e.message;
