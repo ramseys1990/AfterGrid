@@ -106,6 +106,37 @@ def main():
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
+                    page.locator('[data-ag-system-tab="core"]').click()
+                    release = "a" * 40
+                    update_requests = []
+                    def record_prepare(route):
+                        update_requests.append(route.request.post_data_json)
+                        route.fulfill(status=202, json={"accepted": True})
+                    page.route("**/api/admin/core-update/prepare", record_prepare)
+                    page.route("**/api/admin/core-update/status", lambda route: route.fulfill(json={
+                        "activation_enabled": True, "releases": [release], "phase": "idle"
+                    }))
+                    page.locator("#core-update-refresh").click()
+                    prepare = page.locator("#core-update-prepare")
+                    dialog = page.get_by_role("dialog", name="Prepare reviewed update")
+                    cancel = dialog.get_by_role("button", name="Cancel")
+                    prepare.click()
+                    expect(cancel).to_be_focused()
+                    page.keyboard.press("Escape")
+                    expect(dialog).to_be_hidden()
+                    expect(prepare).to_be_focused()
+                    prepare.click()
+                    cancel.click()
+                    expect(dialog).to_be_hidden()
+                    expect(prepare).to_be_focused()
+                    assert not update_requests
+                    prepare.click()
+                    with page.expect_response("**/api/admin/core-update/prepare"):
+                        dialog.get_by_role("button", name="Prepare reviewed update").click()
+                    expect(dialog).to_be_hidden()
+                    assert update_requests == [{"commit": release, "confirmed": True}]
+                    page.unroute("**/api/admin/core-update/prepare")
+                    page.unroute("**/api/admin/core-update/status")
                     page.locator('[data-ag-system-tab="recovery"]').click()
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
                     shot("mobile-recovery")
