@@ -14,7 +14,11 @@ def capture(page,name):
     directory=os.environ.get("AFTERGRID_UI_SCREENSHOTS")
     if not directory:return
     root=Path(directory);root.mkdir(parents=True,exist_ok=True)
+    active=page.locator('#ag-navigation button[aria-pressed="true"]:visible')
+    section=active.get_attribute("data-ag-section") if active.count() else None
     page.screenshot(path=str(root/(name+".png")),full_page=True,animations="disabled")
+    if section:
+        expect(page.locator(f'[data-ag-section="{section}"]')).to_have_attribute("aria-pressed","true")
 
 def browser_first_run():
     """Exercise real selection review before the disposable first-run batch."""
@@ -178,7 +182,9 @@ def browser_maps():
             expect(page.locator('[data-ag-resource-tab="connections"]')).to_have_count(0)
             expect(page.locator('[data-ag-resource-tab="library"]')).to_have_count(0)
             page.set_viewport_size({"width":1280,"height":900})
-            expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
+            expect(page.locator('[data-ag-section="resources"]')).to_have_attribute("aria-pressed","true")
+            expect(page.locator("#households")).to_be_visible()
+            expect(page.locator('[data-ag-resource-tab="directory"]')).to_have_attribute("aria-pressed","true")
             page.locator("#auth").click()
             page.locator("#login-form [name=username]").fill("admin")
             page.locator("#login-form [name=password]").fill("a disposable test password")
@@ -274,6 +280,13 @@ def browser_maps():
             page.locator('[data-ag-resource-tab="inventory"]').click()
             expect(page.locator("#inventory-overview-form")).to_be_visible()
             capture(page,"native-desktop-inventory")
+            expect(page.locator("#inventory-overview-form")).to_be_visible()
+            page.set_viewport_size({"width":390,"height":844})
+            expect(page.locator('[data-ag-section="resources"]')).to_have_attribute("aria-pressed","true")
+            expect(page.locator('[data-ag-resource-tab="inventory"]')).to_have_attribute("aria-pressed","true")
+            expect(page.locator("#inventory-overview-form")).to_be_visible()
+            page.set_viewport_size({"width":1280,"height":900})
+            expect(page.locator("#inventory-overview-form")).to_be_visible()
             expect(page.locator("#household-form")).to_be_hidden()
             page.locator('[data-ag-resource-tab="connections"]').click()
             expect(page.locator("#inventory-connect")).to_be_visible()
@@ -326,7 +339,8 @@ def browser_maps():
             expect(page.locator("#installation-summary")).to_be_visible()
             expect(page.locator("#jobs")).to_be_visible()
             page.set_viewport_size({"width":1280,"height":900})
-            expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
+            expect(page.locator('[data-ag-section="activity"]')).to_have_attribute("aria-pressed","true")
+            expect(page.locator("#jobs")).to_be_visible()
             page.locator('[data-ag-section="all"]').click()
             page.locator("#content-pack").select_option("water")
             expect(page.locator("#content-search [name=q]")).to_have_value("water")
