@@ -104,18 +104,20 @@ function syncApplicationView(){
   $("ag-app-detail-heading").hidden=!active;
   $("ag-catalog-heading").hidden=active;$("ag-catalog-intro").hidden=active;
   $("ag-applications").querySelector(".ag-catalog-filters").hidden=active;
-  $("ag-catalog-count").hidden=active;
+  $("ag-catalog-count").hidden=active;$("ag-catalog-refresh").hidden=active;
   $("catalog").dataset.agDetail=active?"true":"false";
   $("catalog").dataset.agBrowse=portalSelection==="apps"&&!active?"true":"false";
   if(active){
     $("ag-app-detail-name").textContent=detail.querySelector("h3").textContent;
     const available=applicationSections.filter(([id])=>detail.querySelector('[data-ag-app-section="'+id+'"]'));
     if(!available.some(([id])=>id===applicationSection))applicationSection="service";
-    const tabs=$("ag-app-detail-tabs");tabs.replaceChildren();
+    const tabs=$("ag-app-detail-tabs");const signature=available.map(([id])=>id).join(",");
+    if(tabs.dataset.signature!==signature){tabs.dataset.signature=signature;tabs.replaceChildren();
     for(const [id,label] of available){
       const b=document.createElement("button");b.type="button";b.dataset.agAppTab=id;b.textContent=label;b.setAttribute("aria-pressed",String(id===applicationSection));
-      b.addEventListener("click",()=>{clearRevealedCredentials();applicationSection=id;syncApplicationView();tabs.querySelector('[data-ag-app-tab="'+id+'"]')?.focus();});tabs.append(b);
-    }
+      b.addEventListener("click",()=>{clearRevealedCredentials();applicationSection=id;syncApplicationView();});tabs.append(b);
+    }}
+    for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.agAppTab===applicationSection));
   }
   for(const card of $("catalog").children){
     card.toggleAttribute("data-ag-app-excluded",active&&card!==detail);
@@ -287,9 +289,14 @@ async function refresh(){
   if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
-    if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
+    if(status.admin){
+      refreshCoreUpdate().catch(()=>{});
+      try{await renderJobs();}catch(e){$("jobs").textContent="Job history unavailable: "+e.message;jobRenderSignature="";}
+      await renderInstallationSummary();
+      refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});
+    }
     await renderModules();
-    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-"))openApplication(location.hash.slice(5),false);else{revealResource(deepLink);revealMaintenance(deepLink);deepLink.scrollIntoView();}}
+    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-")&&!selectedApplication)openApplication(location.hash.slice(5),false);else{revealResource(deepLink);revealMaintenance(deepLink);deepLink.scrollIntoView();}}
     await refreshPreparedness();
     await refreshHouseholds();
   }
@@ -1282,7 +1289,7 @@ async function renderJobs(){
   return changed;
 }
 let polling=false;
-const refreshModules=document.createElement("button");refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
+const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
 setInterval(async()=>{
   if(polling||!status?.admin||$("dashboard").hidden)return;
   polling=true;
