@@ -38,7 +38,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 - [x] Implement versioned theme schema, renderer, four built-ins and light/dark/system preference with safe fallback.
 
 ### 4B — Household experience
-- [ ] Redesign guest landing, task categories, installed-tool search, favorites and core-only empty state.
+- [x] Redesign guest landing, task categories, installed-tool search, favorites and core-only empty state.
 - [x] Redesign preparedness/knowledge, maps/routing, communications/PACE, supplies and learning/notes/media entry points without inventing capabilities.
 - [x] Implement responsive navigation, touch/keyboard access and clear local/offline state.
 
@@ -136,4 +136,8 @@ The protected browser updater verified both backups, sealed the recovery invento
 
 [PR #29 targeted UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385699) and the [full Core rerun](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385757) passed. These runs supplement the live deployment evidence.
 
-Physical phone navigation and WAN-isolated LAN checks are pending. The Kiwix article browser check during activation was inconclusive. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. Checklist stays at 10/20 until the evidence covers each full row.
+Physical phone navigation and WAN-isolated LAN checks are pending. The Kiwix article browser check during activation was inconclusive. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. At deployment, the checklist was 10/20.
+
+### Household favorites
+
+PR #33 completes the household landing row. The app catalog offers a browser-local favorite toggle and the household overview links to favorites that are currently accessible. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46194205646) passed for adding, removing, reloading, stopped apps and administrator-only app visibility using disposable catalog fixtures. Phase 4 is now 11/20. Live CT115 and phone acceptance remain open.
