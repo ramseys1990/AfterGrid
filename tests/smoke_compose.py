@@ -49,6 +49,10 @@ def wait_job(job_id,name):
 assert api("/api/status")["setup_required"]
 api("/api/setup",{"token":os.environ["SMOKE_TOKEN"],"username":"admin","password":"a disposable test password","server_name":"CI"})
 assert module()["status"]=="not installed"
+from browser_maps import browser_first_run
+browser_first_run()
+assert not api("/api/status")["selection_pending"]
+# Replay the confirmed selection through the existing API; this must not queue duplicates.
 batch=api("/api/admin/first-run",{"modules":["kiwix","homebox"]})
 assert len(batch["ids"])==2
 assert not api("/api/status")["selection_pending"]
