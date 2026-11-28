@@ -193,6 +193,40 @@ def main():
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
                     expect(page.locator(".ag-comms-long")).to_be_visible()
                     expect(page.locator(".ag-comms-short")).to_be_hidden()
+                    modules = [
+                        {"id": "kiwix", "name": "Offline library", "category": "Knowledge",
+                         "description": "Local articles", "port": 8081, "installable": True,
+                         "status": "running"},
+                        {"id": "kopia", "name": "Kopia", "category": "System",
+                         "description": "Backups", "port": 8090, "installable": True,
+                         "status": "running", "admin_only": True},
+                    ]
+                    page.route("**/api/modules", lambda route: route.fulfill(json=modules))
+                    page.reload()
+                    page.locator('[data-ag-section="apps"]').click()
+                    favorite = page.get_by_role("button", name="Favorite Offline library")
+                    expect(favorite).to_have_attribute("aria-pressed", "false")
+                    expect(page.get_by_role("button", name="Favorite Kopia")).to_have_count(0)
+                    favorite.click()
+                    expect(favorite).to_have_attribute("aria-pressed", "true")
+                    page.locator('[data-ag-section="home"]').click()
+                    shortcut = page.locator("#ag-favorites").get_by_role("link", name="Offline library")
+                    expect(shortcut).to_have_attribute("href", "http://127.0.0.1:8081/")
+                    page.reload()
+                    expect(shortcut).to_be_visible()
+                    modules[0]["status"] = "stopped"
+                    page.locator("#preparedness-refresh").click()
+                    expect(shortcut).to_have_count(0)
+                    modules[0]["status"] = "running"
+                    expect(page.locator("#preparedness-refresh")).to_be_enabled()
+                    page.locator("#preparedness-refresh").click()
+                    expect(shortcut).to_be_visible()
+                    page.locator('[data-ag-section="apps"]').click()
+                    favorite.click()
+                    expect(favorite).to_have_attribute("aria-pressed", "false")
+                    page.locator('[data-ag-section="home"]').click()
+                    expect(shortcut).to_have_count(0)
+                    page.unroute("**/api/modules")
                     # Fast real-core coverage of the compact rail before native smoke.
                     for width in (851,1024,1280,1440,1920):
                         page.set_viewport_size({"width":width,"height":900})
