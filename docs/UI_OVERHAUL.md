@@ -1,6 +1,6 @@
 # Phase 4 — UI overhaul and theme extensibility
 
-Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production UI integration merged in PR #28 on 2026-11-28. Disposable browser and full native integration passed for the merged implementation; release deployment and physical LAN acceptance remain open. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
+Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production UI integration merged in PR #28 on 2026-11-28. Disposable browser and full native integration passed for the merged implementation; CT115 deployment and the physical phone LAN check passed. WAN-isolated acceptance remains open. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
 
 ## Product direction
 
@@ -136,11 +136,11 @@ The protected browser updater verified both backups, sealed the recovery invento
 
 [PR #29 targeted UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385699) and the [full Core rerun](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385757) passed. These runs supplement the live deployment evidence.
 
-Physical phone navigation and WAN-isolated LAN checks are pending. The Kiwix article browser check during activation was inconclusive. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. At deployment, the checklist was 10/20.
+The operator confirmed on a physical phone over the LAN that AfterGrid displayed its bottom navigation and Kiwix displayed and opened an article. This verifies post-deployment phone access. The Kiwix browser check during activation was inconclusive. WAN-isolated LAN checks remain pending. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. At deployment, the checklist was 10/20.
 
 ### Household favorites
 
-PR #33 completes the household landing row. The app catalog offers a browser-local favorite toggle and the household overview links to favorites that are currently accessible. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46194205646) passed for adding, removing, reloading, stopped apps and administrator-only app visibility using disposable catalog fixtures. Phase 4 is now 11/20. Live CT115 and phone acceptance remain open.
+PR #33 completes the household landing row. The app catalog offers a browser-local favorite toggle and the household overview links to favorites that are currently accessible. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46194205646) passed for adding, removing, reloading, stopped apps and administrator-only app visibility using disposable catalog fixtures. Phase 4 is now 11/20. Live acceptance of the favorites feature on CT115 remains open.
 
 ### Polling and keyboard focus
 
