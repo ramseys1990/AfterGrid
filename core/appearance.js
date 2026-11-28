@@ -26,19 +26,21 @@
   try{stored=root.localStorage.getItem(storageKey);prefs=decode(stored);}catch{}
   function sync(){apply(doc.documentElement,prefs,media.matches,available);if(controls){controls.theme.value=prefs.theme;controls.mode.value=prefs.mode;controls.density.value=prefs.density;controls.motion.checked=prefs.motion;}}
   function save(){stored=JSON.stringify(prefs);sync();try{root.localStorage.setItem(storageKey,stored);}catch{}}
-  async function refreshInstalled(){
+  let catalogGeneration=0;
+  async function refreshInstalled(event){
+    const generation=++catalogGeneration;
     try{
       const res=await fetch("/api/themes",{cache:"no-store"});
       if(!res.ok)return;
       const data=await res.json();
-      if(!Array.isArray(data.packages))return;
+      if(generation!==catalogGeneration||!Array.isArray(data.packages))return;
       const custom=data.packages.slice(0,16).map(p=>p?.theme).filter(t=>t&&typeof t.id==="string"&&/^(local|community)\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(t.id)&&t.id.length<=64&&typeof t.name==="string"&&t.name.length<=48).map(({id,name})=>({id,name}));
       available=choices.concat(custom);
       defaultId=available.some(t=>t.id===data.default)?data.default:defaults.theme;
       prefs=decode(stored,available,defaultId);
       if(controls){controls.theme.replaceChildren();for(const t of available){const o=doc.createElement("option");o.value=t.id;o.textContent=t.name;controls.theme.append(o);}}
-      const sheet=doc.querySelector('link[href="/custom-themes.css"]');
-      if(sheet){const replacement=sheet.cloneNode();replacement.addEventListener("load",()=>{sheet.remove();sync();},{once:true});sheet.after(replacement);}
+      const sheet=doc.querySelector('link[data-ag-custom-sheet],link[href="/custom-themes.css"]');
+      if(sheet&&event){const replacement=sheet.cloneNode();replacement.dataset.agCustomSheet="";replacement.href="/custom-themes.css?revision="+generation;replacement.addEventListener("load",()=>{sheet.remove();if(generation===catalogGeneration)sync();},{once:true});replacement.addEventListener("error",()=>replacement.remove(),{once:true});sheet.after(replacement);}
       sync();
     }catch{/* keep the working built-in appearance if the catalog is unavailable */}
   }
