@@ -631,6 +631,21 @@ async function refreshCoreUpdate(){
   finally{button.disabled=false;}
 }
 $("core-update-refresh").addEventListener("click",refreshCoreUpdate);
+const coreUpdateConfirmation=$("core-update-confirmation");
+async function confirmCoreUpdate(trigger,message){
+  if(coreUpdateBusy||coreUpdateConfirmation.open)return false;
+  $("core-update-confirmation-title").textContent=trigger.textContent;
+  $("core-update-confirmation-message").textContent=message;
+  $("core-update-confirmation-accept").textContent=trigger.textContent;
+  coreUpdateConfirmation.returnValue="cancel";
+  const closed=new Promise(resolve=>coreUpdateConfirmation.addEventListener("close",resolve,{once:true}));
+  coreUpdateConfirmation.showModal();
+  await closed;
+  if(coreUpdateConfirmation.returnValue==="confirm")return true;
+  trigger.focus();
+  return false;
+}
+
 async function coreUpdateAction(fn){
   if(coreUpdateBusy)return;
   coreUpdateBusy=true;
@@ -639,12 +654,13 @@ async function coreUpdateAction(fn){
   catch(e){reviewedUpdate=null;$("core-update-result").textContent="Update step not confirmed: "+e.message+". Refresh status before any further action.";}
   finally{coreUpdateBusy=false;}
 }
-$("core-update-prepare").addEventListener("click",()=>coreUpdateAction(async()=>{
+$("core-update-prepare").addEventListener("click",async event=>{
   const commit=$("core-update-release").value;
-  if(!reviewedUpdate?.releases?.includes(commit)||!confirm("Download and build this exact reviewed release? Your running applications will not be stopped."))return;
-  await api("/api/admin/core-update/prepare",{commit,confirmed:true});
-
-}));
+  if(!reviewedUpdate?.releases?.includes(commit)||!await confirmCoreUpdate(event.currentTarget,"Download and build this exact reviewed release? Your running applications will not be stopped."))return;
+  await coreUpdateAction(async()=>{
+    await api("/api/admin/core-update/prepare",{commit,confirmed:true});
+  });
+});
 async function waitCoreBackup(id,label){
   if(!Number.isInteger(id)||id<=0)throw Error("Unexpected backup job");
   for(let i=0;i<180;i++){
@@ -658,32 +674,35 @@ async function waitCoreBackup(id,label){
   }
   throw Error(label+" still pending; inspect activity");
 }
-$("core-update-backup").addEventListener("click",()=>coreUpdateAction(async()=>{
-  if(!reviewedUpdate?.candidate||!confirm("Create protected core and worker backups and verify isolated restoration? Confirm Kopia is connected and its recovery password is saved off-server."))return;
-  await api("/api/admin/recovery-maintenance/begin",{modules:[],confirmed:true});
-  for(const key of ["core","worker"]){
-    let job=await api("/api/admin/backups/protected-snapshot",{key,confirmed:true});
-    await waitCoreBackup(job.id,"Protected "+key+" snapshot");
-    job=await api("/api/admin/backups/"+key+"/verify-snapshot",{confirmed:true});
-    await waitCoreBackup(job.id,"Verify "+key+" snapshot");
-  }
-  const job=await api("/api/admin/backups/recovery-manifest",{confirmed:true});
-  await waitCoreBackup(job.id,"Recovery inventory");
-  await api("/api/admin/recovery-maintenance/seal",{confirmed:true});
-
-}));
-$("core-update-apply").addEventListener("click",()=>coreUpdateAction(async()=>{
+$("core-update-backup").addEventListener("click",async event=>{
+  if(!reviewedUpdate?.candidate||!await confirmCoreUpdate(event.currentTarget,"Create protected core and worker backups and verify isolated restoration? Confirm Kopia is connected and its recovery password is saved off-server."))return;
+  await coreUpdateAction(async()=>{
+    await api("/api/admin/recovery-maintenance/begin",{modules:[],confirmed:true});
+    for(const key of ["core","worker"]){
+      let job=await api("/api/admin/backups/protected-snapshot",{key,confirmed:true});
+      await waitCoreBackup(job.id,"Protected "+key+" snapshot");
+      job=await api("/api/admin/backups/"+key+"/verify-snapshot",{confirmed:true});
+      await waitCoreBackup(job.id,"Verify "+key+" snapshot");
+    }
+    const job=await api("/api/admin/backups/recovery-manifest",{confirmed:true});
+    await waitCoreBackup(job.id,"Recovery inventory");
+    await api("/api/admin/recovery-maintenance/seal",{confirmed:true});
+  });
+});
+$("core-update-apply").addEventListener("click",async event=>{
   const r=reviewedUpdate;
-  if(!r?.candidate||!r.inventory_sha256||!confirm("Install the prepared reviewed update? The portal and application manager will restart. Do not retry if the browser disconnects."))return;
-  $("core-update-result").textContent="Submitting update. Refresh status after reconnecting; do not retry.";
-  await api("/api/admin/core-update/apply",{candidate_sha256:r.candidate.candidate_sha256,inventory_sha256:r.inventory_sha256,confirmed:true});
-
-}));
-$("core-update-release-maintenance").addEventListener("click",()=>coreUpdateAction(async()=>{
-  if(!["promoted","rolled_back"].includes(reviewedUpdate?.outcome)||!confirm("Finish verified update maintenance?"))return;
-  await api("/api/admin/recovery-maintenance/release",{confirmed:true});
-
-}));
+  if(!r?.candidate||!r.inventory_sha256||!await confirmCoreUpdate(event.currentTarget,"Install the prepared reviewed update? The portal and application manager will restart. Do not retry if the browser disconnects."))return;
+  await coreUpdateAction(async()=>{
+    $("core-update-result").textContent="Submitting update. Refresh status after reconnecting; do not retry.";
+    await api("/api/admin/core-update/apply",{candidate_sha256:r.candidate.candidate_sha256,inventory_sha256:r.inventory_sha256,confirmed:true});
+  });
+});
+$("core-update-release-maintenance").addEventListener("click",async event=>{
+  if(!["promoted","rolled_back"].includes(reviewedUpdate?.outcome)||!await confirmCoreUpdate(event.currentTarget,"Finish verified update maintenance?"))return;
+  await coreUpdateAction(async()=>{
+    await api("/api/admin/recovery-maintenance/release",{confirmed:true});
+  });
+});
 $("update-health-refresh").addEventListener("click",async()=>{
   const button=$("update-health-refresh"),root=$("update-health-result");
   button.disabled=true;root.textContent="Reading local update health…";
