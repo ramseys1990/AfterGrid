@@ -16,7 +16,51 @@ const portalSections=[
   ["all","All","All accessible sections"]
 ];
 let portalSelection=null,portalRole=null,portalModules=[];
-let catalogLayout="grid";
+let catalogLayout="grid",selectedApplication=null,applicationSection="service";
+const applicationSections=[["service","Service"],["maintenance","Maintenance"],["advanced","Advanced"]];
+function clearRevealedCredentials(){
+  for(const pre of $("catalog").querySelectorAll("[data-ag-credential]")){
+    pre.textContent="";pre.hidden=true;
+    const button=pre.previousElementSibling;if(button?.dataset.agReveal)button.textContent=button.dataset.agReveal;
+  }
+}
+function syncApplicationView(){
+  const detail=selectedApplication&&$("app-"+selectedApplication);
+  if(!detail)selectedApplication=null;
+  const active=portalSelection==="apps"&&!!selectedApplication;
+  $("ag-app-detail-heading").hidden=!active;
+  $("ag-catalog-heading").hidden=active;$("ag-catalog-intro").hidden=active;
+  $("ag-applications").querySelector(".ag-catalog-filters").hidden=active;
+  $("ag-catalog-count").hidden=active;
+  $("catalog").dataset.agDetail=active?"true":"false";
+  $("catalog").dataset.agBrowse=portalSelection==="apps"&&!active?"true":"false";
+  if(active){
+    $("ag-app-detail-name").textContent=detail.querySelector("h3").textContent;
+    const available=applicationSections.filter(([id])=>detail.querySelector('[data-ag-app-section="'+id+'"]'));
+    if(!available.some(([id])=>id===applicationSection))applicationSection="service";
+    const tabs=$("ag-app-detail-tabs");tabs.replaceChildren();
+    for(const [id,label] of available){
+      const b=document.createElement("button");b.type="button";b.dataset.agAppTab=id;b.textContent=label;b.setAttribute("aria-pressed",String(id===applicationSection));
+      b.addEventListener("click",()=>{clearRevealedCredentials();applicationSection=id;syncApplicationView();tabs.querySelector('[data-ag-app-tab="'+id+'"]')?.focus();});tabs.append(b);
+    }
+  }
+  for(const card of $("catalog").children){
+    card.toggleAttribute("data-ag-app-excluded",active&&card!==detail);
+    for(const section of card.querySelectorAll("[data-ag-app-section]"))section.toggleAttribute("data-ag-app-hidden",active&&section.dataset.agAppSection!==applicationSection);
+  }
+}
+function openApplication(id,focus=true){
+  const card=$("app-"+id);if(!card)return;
+  clearRevealedCredentials();selectedApplication=id;applicationSection="service";
+  selectPortalSection("apps",false,true);
+  syncApplicationView();
+  if(focus){$("ag-app-detail-name").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
+}
+$("ag-app-back").addEventListener("click",()=>{
+  const previous=selectedApplication;clearRevealedCredentials();selectedApplication=null;syncApplicationView();
+  const button=previous&&$("app-"+previous)?.querySelector("[data-ag-open-app]");
+  if(button&&!button.closest("[hidden]"))button.focus();else $("ag-catalog-query").focus();
+});
 try{if(localStorage.getItem("aftergrid-catalog-layout-v1")==="list")catalogLayout="list";}catch{}
 function applyCatalogLayout(){
   $("catalog").dataset.agLayout=catalogLayout;
@@ -26,7 +70,7 @@ function applyCatalogFilters(){
   const q=$("ag-catalog-query").value.trim().toLowerCase(),category=$("ag-catalog-category").value,state=$("ag-catalog-status").value;
   const cards=[...$("catalog").children];let visible=0;
   for(const card of cards){
-    card.hidden=!!((q&&!card.dataset.agSearch.includes(q))||(category&&card.dataset.agCategory!==category)||(state&&card.dataset.agStatus!==state));
+    card.hidden=card.dataset.agModuleId===selectedApplication&&portalSelection==="apps"?false:!!((q&&!card.dataset.agSearch.includes(q))||(category&&card.dataset.agCategory!==category)||(state&&card.dataset.agStatus!==state));
     if(!card.hidden)visible++;
   }
   $("ag-catalog-count").textContent=visible+" of "+cards.length+" applications"+(visible===0?". No matches.":".");
@@ -83,7 +127,7 @@ function renderPortalSearch(){
     b.addEventListener("click",()=>{
       searchReturn=null;searchDialog.close();
       if(entry.path){location.href=entry.path;return;}
-      if(entry.group==="apps"&&entry.target)clearCatalogFilters();
+      if(entry.group==="apps"&&entry.target){clearCatalogFilters();openApplication(entry.target.slice(4));return;}
       selectPortalSection(entry.group,true);
       const target=entry.target&&$(entry.target);
       if(target){target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
@@ -111,7 +155,9 @@ const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system",
 function portalDefault(){
   return narrowPortal.matches?(status?.admin&&status.selection_pending?"setup":"home"):"all";
 }
-function selectPortalSection(id,moveFocus=false){
+function selectPortalSection(id,moveFocus=false,keepApplication=false){
+  if(!keepApplication){clearRevealedCredentials();selectedApplication=null;}
+
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   if(!allowed.some(([key])=>key===id))id=portalDefault();
   portalSelection=id;
@@ -123,6 +169,7 @@ function selectPortalSection(id,moveFocus=false){
   $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
   $("ag-workspace").textContent=status?.admin?"Administration · "+allowed.find(([key])=>key===id)[2]:"Household · "+allowed.find(([key])=>key===id)[2];
+  syncApplicationView();applyCatalogFilters();
   if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 function fragmentSection(){
@@ -135,7 +182,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;portalModules=[];closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;portalModules=[];selectedApplication=null;clearRevealedCredentials();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -145,9 +192,9 @@ function syncPortal(name){
       b.addEventListener("click",()=>selectPortalSection(id,true));nav.append(b);
     }
   }
-  selectPortalSection(portalSelection||fragmentSection()||portalDefault());
+  selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
 }
-window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps")clearCatalogFilters();selectPortalSection(section);document.getElementById(location.hash.slice(1))?.scrollIntoView();}}});
+window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);document.getElementById(location.hash.slice(1))?.scrollIntoView();}}});
 narrowPortal.addEventListener("change",()=>{if(!$("dashboard").hidden){portalSelection=null;selectPortalSection(portalDefault());}});
 function view(name){ for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
@@ -169,7 +216,7 @@ async function refresh(){
   if(!status.setup_required){
     if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
     await renderModules();
-    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection)deepLink.scrollIntoView();
+    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-"))openApplication(location.hash.slice(5),false);else deepLink.scrollIntoView();}
     await refreshPreparedness();
     await refreshHouseholds();
   }
@@ -183,47 +230,51 @@ async function renderModules(){
     renderPreparednessApps(modules);
     for(const mod of modules){
       const card=document.createElement("article");card.id="app-"+mod.id;
-      card.dataset.agSearch=[mod.name,mod.description,mod.id,mod.category].join(" ").toLowerCase();card.dataset.agCategory=mod.category;card.dataset.agStatus=mod.status;
+      card.dataset.agModuleId=mod.id;card.dataset.agSearch=[mod.name,mod.description,mod.id,mod.category].join(" ").toLowerCase();card.dataset.agCategory=mod.category;card.dataset.agStatus=mod.status;
       for(const [tag,value] of [["small",mod.category],["h3",mod.name],["p",mod.description],["small",mod.status]]){
-        const node=document.createElement(tag);node.textContent=value;card.append(node);
+        const node=document.createElement(tag);node.textContent=value;node.className="ag-app-meta";card.append(node);
       }
+      const open=document.createElement("button");open.type="button";open.dataset.agOpenApp=mod.id;open.textContent="View details";open.setAttribute("aria-label","View details for "+mod.name);open.addEventListener("click",()=>openApplication(mod.id));card.append(open);
+      const service=document.createElement("div");service.dataset.agAppSection="service";card.append(service);
       if(mod.installable && mod.status==="running" && (!mod.admin_only||status.admin) && (!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname))){
         if(mod.id==="tak"){
           const host=mod.shared&&mod.lan_url?new URL(mod.lan_url).hostname:"127.0.0.1";
-          const note=document.createElement("p");note.textContent="Native TAK client endpoints: "+host+":8446 (enrollment TLS), "+host+":8443 (Marti mTLS), "+host+":8089 (CoT mTLS). Import the trusted CA and enroll a client first.";card.append(note);
+          const note=document.createElement("p");note.textContent="Native TAK client endpoints: "+host+":8446 (enrollment TLS), "+host+":8443 (Marti mTLS), "+host+":8089 (CoT mTLS). Import the trusted CA and enroll a client first.";service.append(note);
         }else{
           const link=document.createElement("a");
           const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);if(mod.loopback_only)url.protocol="http:";url.port=mod.port;url.pathname="/";url.search="";url.hash="";
-          link.href=mod.id==="routing"?"/maps":url.href;link.textContent=mod.id==="routing"?"Open route planner":mod.id==="maps"?"Open native tile viewer":"Open application";link.target="_blank";link.rel="noopener noreferrer";card.append(link);
+          link.href=mod.id==="routing"?"/maps":url.href;link.textContent=mod.id==="routing"?"Open route planner":mod.id==="maps"?"Open native tile viewer":"Open application";link.target="_blank";link.rel="noopener noreferrer";service.append(link);
         }
-        if(mod.id==="maps"){const styled=document.createElement("a");styled.href="/maps";styled.textContent="Open styled offline map";card.append(styled);}
+        if(mod.id==="maps"){const styled=document.createElement("a");styled.href="/maps";styled.textContent="Open styled offline map";service.append(styled);}
       }
       if(status.admin && mod.installable){
-        if(mod.setup_note){const note=document.createElement("p");note.textContent=mod.setup_note;card.append(note);}
+        const maintenance=document.createElement("div");maintenance.dataset.agAppSection="maintenance";card.append(maintenance);
+        const advanced=document.createElement("div");advanced.dataset.agAppSection="advanced";card.append(advanced);
+        if(mod.setup_note){const note=document.createElement("p");note.textContent=mod.setup_note;service.append(note);}
         if(["homebox","grocy","media","kolibri","notes"].includes(mod.id) && mod.status==="running" && !mod.shared){
-          const setup=document.createElement("a");setup.href="/native-setup/"+mod.id;setup.textContent="Set up native account";card.append(setup);
+          const setup=document.createElement("a");setup.href="/native-setup/"+mod.id;setup.textContent="Set up native account";service.append(setup);
         }
         if(mod.loopback_only && !mod.shared && !["homebox","grocy","media","kolibri","notes"].includes(mod.id) && !["127.0.0.1","localhost"].includes(location.hostname)){
-          const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;card.append(note);
+          const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;service.append(note);
         }
         if(mod.id==="meshmonitor" && mod.status==="running"){
           const reveal=document.createElement("button");reveal.textContent="Show initial MeshMonitor credentials";
-          const credentials=document.createElement("pre");credentials.hidden=true;
+          const credentials=document.createElement("pre");credentials.hidden=true;credentials.dataset.agCredential="";reveal.dataset.agReveal=reveal.textContent;
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show initial MeshMonitor credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("Initial credentials will travel over unencrypted HTTP. Continue only on a trusted LAN?"))return;
-            try{const c=await api("/api/admin/meshmonitor/credentials",{});credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
-          });card.append(reveal,credentials);
+            try{const c=await api("/api/admin/meshmonitor/credentials",{});if(!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
+          });service.append(reveal,credentials);
         }
         if(mod.id==="kopia" && mod.status==="running"){
           const reveal=document.createElement("button");reveal.textContent="Show backup credentials";
-          const credentials=document.createElement("pre");credentials.hidden=true;
+          const credentials=document.createElement("pre");credentials.hidden=true;credentials.dataset.agCredential="";reveal.dataset.agReveal=reveal.textContent;
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show backup credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("These backup credentials will travel over unencrypted HTTP. Continue only on your trusted LAN?"))return;
-            try{const c=await api("/api/admin/kopia/credentials",{});credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
+            try{const c=await api("/api/admin/kopia/credentials",{});if(!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
             catch(e){error(e.message);}
-          });card.append(reveal,credentials);
+          });service.append(reveal,credentials);
         }
         const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
@@ -277,7 +328,7 @@ async function renderModules(){
             });backup.append(b);
           }
         }
-        card.append(backup);
+        maintenance.append(backup);
         const versions=document.createElement("details");
         const summary=document.createElement("summary");summary.textContent="Image versions and update history";
         const info=document.createElement("div"),check=document.createElement("button");check.type="button";check.textContent="Read local versions";
@@ -417,17 +468,17 @@ async function renderModules(){
           prefButton.addEventListener("click",readPreferences);
           versions.append(localButton,onlineButton,eligibility,prefButton,preferences);
         }
-        card.append(versions);
+        maintenance.append(versions);
         if(mod.shared && mod.lan_url){
-          const note=document.createElement("p");note.textContent="LAN URL: "+mod.lan_url+(mod.lan_dns?" — local DNS must point to the server.":" — reserve the server IP for stable links.")+(mod.id==="tak"?" TLS; enroll with the trusted CA.":" HTTP is unencrypted.");card.append(note);
+          const note=document.createElement("p");note.textContent="LAN URL: "+mod.lan_url+(mod.lan_dns?" — local DNS must point to the server.":" — reserve the server IP for stable links.")+(mod.id==="tak"?" TLS; enroll with the trusted CA.":" HTTP is unencrypted.");service.append(note);
         }else if(mod.share_available){
-          const note=document.createElement("p");note.textContent=(mod.lan_dns?"Add a local DNS record for "+new URL(mod.lan_url).hostname+". ":"")+(["meshmonitor","kopia"].includes(mod.id)?"Save the generated credentials before sharing, then sign in to the native application. ":"Complete native account setup before sharing. ")+"LAN URL: "+mod.lan_url;card.append(note);
+          const note=document.createElement("p");note.textContent=(mod.lan_dns?"Add a local DNS record for "+new URL(mod.lan_url).hostname+". ":"")+(["meshmonitor","kopia"].includes(mod.id)?"Save the generated credentials before sharing, then sign in to the native application. ":"Complete native account setup before sharing. ")+"LAN URL: "+mod.lan_url;service.append(note);
         }else if(["homebox","grocy","kopia","meshmonitor","tak","kolibri","media","notes"].includes(mod.id)){
-          const note=document.createElement("small");note.textContent="LAN sharing needs a private LAN bind configured on the server; see the LAN setup guide.";card.append(note);
+          const note=document.createElement("small");note.textContent="LAN sharing needs a private LAN bind configured on the server; see the LAN setup guide.";service.append(note);
         }
         if(mod.shared && mod.status!=="not installed")actions.push("unshare");
         else if(mod.share_available&&mod.status==="running")actions.push("share");
-        const controls=document.createElement("div");controls.className="controls";
+        const controls=document.createElement("div");controls.className="controls";const maintenanceControls=document.createElement("div");maintenanceControls.className="controls";const removalControls=document.createElement("div");removalControls.className="controls";
         for(const action of actions){
           const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action;b.addEventListener("click",async()=>{
             if(action==="share"){
@@ -440,14 +491,15 @@ async function renderModules(){
             b.disabled=true;error("");
             try{await api("/api/admin/modules/"+mod.id+"/"+action,action==="update"?{backup_confirmed:true}:{});await renderJobs();await renderModules();}
             catch(e){error(e.message);}finally{b.disabled=false;}
-          });b.disabled=pending.has(mod.id);controls.append(b);
+          });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:action==="update"?maintenanceControls:controls).append(b);
         }
-        card.append(controls);
+        service.append(controls);if(maintenanceControls.children.length)maintenance.append(maintenanceControls);
+        if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Remove application containers only. Existing application data is retained.";advanced.append(warning,removalControls);}else advanced.remove();
       }
       for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
       $("catalog").append(card);
     }
-    syncCatalogFilters(modules);
+    syncCatalogFilters(modules);syncApplicationView();
 }
 let reviewedUpdate=null,coreUpdateBusy=false;
 async function refreshCoreUpdate(){
