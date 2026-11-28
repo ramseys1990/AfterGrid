@@ -39,6 +39,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
+    from . import ui_themes
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -55,6 +56,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
+    import ui_themes
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -178,6 +180,8 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS first_run (
                     id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL,
                     selection TEXT, result TEXT);
+                CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
             """)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
         households.init()
@@ -290,6 +294,76 @@ def create_app(data_dir=None):
     @api.get("/appearance.js")
     def appearance_script():
         return FileResponse(ROOT / "appearance.js", media_type="text/javascript")
+
+    @api.get("/themes")
+    def theme_page():
+        return FileResponse(ROOT / "themes.html")
+
+    @api.get("/theme-manager.js")
+    def theme_manager_script():
+        return FileResponse(ROOT / "theme-manager.js", media_type="text/javascript")
+
+    @api.get("/api/themes")
+    def theme_catalog():
+        with db() as con:
+            items = ui_themes.packages(con)
+            return {"packages":items,"default":ui_themes.default_theme(con,items)}
+
+    @api.get("/custom-themes.css")
+    def custom_theme_stylesheet():
+        with db() as con:
+            return Response(ui_themes.stylesheet(ui_themes.packages(con)),media_type="text/css")
+
+    @api.post("/api/admin/themes/import",status_code=201)
+    async def import_theme(request: Request):
+        require_admin(request)
+        same_origin(request)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>ui_themes.MAX_BYTES:
+                raise HTTPException(413,"Theme exceeds 16 KiB")
+            raw.extend(chunk)
+        try:
+            p=ui_themes.parse(bytes(raw))
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from None
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            ident=p["theme"]["id"]
+            if con.execute("SELECT 1 FROM ui_themes WHERE id=?",(ident,)).fetchone():
+                raise HTTPException(409,"Theme ID already exists; remove it first")
+            if con.execute("SELECT COUNT(*) FROM ui_themes").fetchone()[0]>=ui_themes.MAX_CUSTOM:
+                raise HTTPException(409,"Local theme limit reached")
+            con.execute("INSERT INTO ui_themes VALUES (?,?)",(ident,json.dumps(p,ensure_ascii=False)))
+        return {"id":ident}
+
+    class ThemeChoice(BaseModel):
+        theme: str = Field(min_length=1,max_length=64)
+
+    @api.post("/api/admin/themes/default")
+    def set_theme_default(payload: ThemeChoice,request: Request):
+        require_admin(request)
+        same_origin(request)
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            ids=(*ui_themes.BUILTINS,*(p["theme"]["id"] for p in ui_themes.packages(con)))
+            if payload.theme not in ids:
+                raise HTTPException(400,"Unknown theme")
+            con.execute("INSERT INTO ui_appearance VALUES (1,?) ON CONFLICT(id) DO UPDATE SET theme=excluded.theme",(payload.theme,))
+        return {"default":payload.theme}
+
+    @api.post("/api/admin/themes/remove")
+    def remove_theme(payload: ThemeChoice,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not ui_themes.IDENT.fullmatch(payload.theme):
+            raise HTTPException(400,"Built-in themes cannot be removed")
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            if not con.execute("DELETE FROM ui_themes WHERE id=?",(payload.theme,)).rowcount:
+                raise HTTPException(404,"Theme not found")
+            con.execute("UPDATE ui_appearance SET theme='overwatch' WHERE id=1 AND theme=?",(payload.theme,))
+        return {"removed":payload.theme}
 
     @api.get("/app.js")
     def javascript():
