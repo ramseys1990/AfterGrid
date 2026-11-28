@@ -183,7 +183,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;portalModules=[];selectedApplication=null;clearRevealedCredentials();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -223,7 +223,9 @@ async function refresh(){
   }
 }
 async function renderModules(){
+    const roleAtRequest=!!status?.admin;
     const modules=await api("/api/modules");
+    if(roleAtRequest!==!!status?.admin)return;
     portalModules=modules.map(({id,name,status,admin_only})=>({id,name,status,admin_only}));
     if(status.admin && status.selection_pending)renderWizard(modules);
     const openDetails=new Set([...$("catalog").querySelectorAll("article[id] details[open]")].map(d=>d.closest("article").id+"|"+d.querySelector("summary")?.textContent));
