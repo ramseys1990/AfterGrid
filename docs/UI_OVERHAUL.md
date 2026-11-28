@@ -1,6 +1,6 @@
 # Phase 4 — UI overhaul and theme extensibility
 
-Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production integration is underway in focused slices. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
+Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production UI integration merged in PR #28 on 2026-11-28. Disposable browser and full native integration passed for the merged implementation; release deployment and physical LAN acceptance remain open. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
 
 ## Product direction
 
@@ -32,27 +32,27 @@ Support browser-local preference per device, system mode using prefers-color-sch
 ## Master checklist (prototype approval complete; runtime acceptance tracked separately)
 
 ### 4A — Design foundation
-- [ ] Inventory existing routes, DOM components, API/security boundaries and UX evidence; map current features to the new navigation without losing functionality.
+- [x] Inventory existing routes, DOM components, API/security boundaries and UX evidence; map current features to the new navigation without losing functionality.
 - [x] Approve representative household/admin/first-run desktop and mobile prototypes; select default theme.
 - [ ] Implement shared tokens, shell, semantic status, cards, forms, buttons, accessible dialog, navigation and error components; local fonts/icons.
-- [ ] Implement versioned theme schema, renderer, four built-ins and light/dark/system preference with safe fallback.
+- [x] Implement versioned theme schema, renderer, four built-ins and light/dark/system preference with safe fallback.
 
 ### 4B — Household experience
 - [ ] Redesign guest landing, task categories, installed-tool search, favorites and core-only empty state.
-- [ ] Redesign preparedness/knowledge, maps/routing, communications/PACE, supplies and learning/notes/media entry points without inventing capabilities.
-- [ ] Implement responsive navigation, touch/keyboard access and clear local/offline state.
+- [x] Redesign preparedness/knowledge, maps/routing, communications/PACE, supplies and learning/notes/media entry points without inventing capabilities.
+- [x] Implement responsive navigation, touch/keyboard access and clear local/offline state.
 
 ### 4C — Administration
-- [ ] Redesign overview, applications catalog and dedicated application detail/native onboarding views.
-- [ ] Redesign content/download and maps/routing management, inventory/household views.
-- [ ] Redesign updates, backups/recovery and activity/job views with linked current verification evidence.
+- [x] Redesign overview, applications catalog and dedicated application detail/native onboarding views.
+- [x] Redesign content/download and maps/routing management, inventory/household views.
+- [x] Redesign updates, backups/recovery and activity/job views with linked current verification evidence.
 - [ ] Replace native confirm/alert with accessible in-page dialogs; retain explicit consequences, server-side checks, cancel and focus return.
 - [ ] Preserve expanded sections, focus, selected filters and scroll across polling; operation-specific errors and next steps; clarify backup denominators/exclusions.
 
 ### 4D — Setup and personalization
-- [ ] Redesign first-run wizard, progress, independent retries and interrupted-session/resume behavior; core-only default.
+- [x] Redesign first-run wizard, progress, independent retries and interrupted-session/resume behavior; core-only default.
 - [ ] Add Appearance settings (theme, light/dark/system, comfortable/compact, reduced motion, reset); independent browser choices and admin default.
-- [ ] Implement bounded admin local theme import/export, schema/example and compatibility docs; invalid import and safe fallback tests.
+- [x] Implement bounded admin local theme import/export, schema/example and compatibility docs; invalid import and safe fallback tests.
 - [ ] Verify custom-theme storage, core updates, backup/restore and browser preference persistence without adding a new service.
 
 ### 4E — Release acceptance
@@ -120,3 +120,15 @@ Added a separate Production UI checks workflow with real FastAPI and Chromium ag
 The successful Production UI checks run 46154863774 at 2624c83 produced 22 screenshots. Review found the interface functional but overly text-heavy, with excessive mobile scrolling, a four-plus-one desktop card arrangement and weak theme differentiation. Operator approved simplifying copy and presentation. This pass replaces the overview with six icon-led task cards (three columns desktop, two mobile), one-row mobile header, focused Overview default on desktop, repeatable launch shortcuts, compact accessible app catalog (guest only sees accessible running apps), and grouped core/worker/recovery controls. The All compatibility view remains explicit. Overwatch gains a subtle tactical grid, Outpost contour-like pattern, Fortress diagonal accent and Essential remains plain. All are local CSS; imported palettes remain supported. Dashboard explanations are consolidated behind About these indicators; safety-critical warnings, same-origin and permission checks, native account boundaries and 39 existing confirmation calls remain intact. Static portal paragraph copy reduced from 923 to 539 words (42%, before additional map/communications/theme copy reductions). All 152 existing portal IDs retained; JS syntax, original API request paths and confirmation strings checked. Browser regression expectations updated for Overview default, guest catalog, repeated shortcuts and compact mobile layout; new rendered evidence is required before claiming visual acceptance.
 
 Further polish candidates, not new release blockers unless testing exposes a defect: native application brand icons; stronger zero-data and partially installed states; screen-reader and long-label review; populated map, inventory, communications and maintenance screens; measured mobile scrolling on real devices. Avoid fake readiness scores and additional status prose. Finish acceptance of the revised head before merge; prior successful screenshots do not certify the new code.
+
+
+## Merged runtime acceptance and release handoff — 2026-11-28
+
+PR #28 merged at `8e548426e0cb62608f66a8758e3ea146ee29fe14`. [Core checks 46171375756](https://github.com/ramseys1990/AfterGrid/actions/runs/46171375756) passed at `0f218a8`, including 312 Python tests (one skipped), native lifecycle, recovery startup and guided recovery, and the actual Chromium map/route/places/saved plans/guest journey. The disconnected replacement archive step was skipped in that run. [Production UI checks 46180988165](https://github.com/ramseys1990/AfterGrid/actions/runs/46180988165) passed at `608aabe`, including 20 expanded sidebar combinations, core-only setup and theme rendering. The compare from the successful native head to the merge head changes only `tests/browser_core_only.py`. Native screenshot artifact 15274242629 and final production artifact 15277162580 provide rendered evidence, not physical LAN acceptance. No new native application service or authentication provider was added.
+
+The conservative master checklist is now 10/20 complete. Remaining rows are partially implemented or unverified: shared components/in-page confirmations, household favorites, polling/focus/error behavior, appearance regression, custom theme recovery/update continuity, broader accessibility, functional acceptance exceptions, physical LAN and user documentation. Do not count a partial row as complete. The earlier phase 3 gate is closed, not reopened. Release decisions must explicitly resolve or defer remaining scope rather than imply it was validated. A follow-up fixes the reduced-motion handler dropping the installed custom palette and adds a real-browser regression; that change still requires verification.
+
+### Next live acceptance (CT115 only)
+
+- Review and authorize the exact candidate release, archive checksum and source digest using the existing protected updater workflow; do not enable an unrestricted update channel.
+- Verify current recovery evidence, preserve independent app container identities and data, and capture baseline status. Update core/worker only; no CT116 or unrelated changes. Confirm login, guest overview, four built-ins, custom import, motion preference, native launch, map and PACE. Test desktop and a physical LAN phone, including temporary WAN isolation within the designated test boundary; restore networking afterward. Confirm theme/default persistence, native access and update isolation. Record exact revision, outcomes and exceptions, then finish maintenance.
