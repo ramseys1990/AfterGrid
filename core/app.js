@@ -266,7 +266,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];$("ag-favorites").replaceChildren();selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -319,6 +319,7 @@ async function renderModules(){
     portalModules=modules.map(m=>({id:m.id,name:m.name,status:m.status,admin_only:m.admin_only,accessible:launchable(m)}));
     if(status.admin && status.selection_pending)renderWizard(modules);
     const openDetails=new Set([...$("catalog").querySelectorAll("article[id] details[open]")].map(d=>d.closest("article").id+"|"+d.querySelector("summary")?.textContent));
+    const focusedFavorite=$("catalog").contains(document.activeElement)?document.activeElement.dataset.agFavorite:null;
     $("catalog").replaceChildren();
     renderPreparednessApps(modules);
     for(const mod of modules){
@@ -329,6 +330,22 @@ async function renderModules(){
         const node=document.createElement(tag);node.textContent=value;node.className="ag-app-meta";if(tag==="h3"){node.prepend(portalIcon(moduleIcon(mod.id)));}card.append(node);
       }
       const open=document.createElement("button");open.type="button";open.dataset.agOpenApp=mod.id;open.textContent="View details";open.setAttribute("aria-label","View details for "+mod.name);open.addEventListener("click",()=>openApplication(mod.id));card.append(open);
+      if(launchable(mod)){
+        const favorite=document.createElement("button");
+        favorite.type="button";
+        favorite.dataset.agFavorite=mod.id;
+        favorite.textContent="Favorite";
+        favorite.setAttribute("aria-label","Favorite "+mod.name);
+        favorite.setAttribute("aria-pressed",String(favoriteApps.has(mod.id)));
+        favorite.addEventListener("click",()=>{
+          if(favoriteApps.has(mod.id))favoriteApps.delete(mod.id);
+          else favoriteApps.add(mod.id);
+          try{localStorage.setItem(favoriteAppsKey,JSON.stringify([...favoriteApps]));}catch{}
+          favorite.setAttribute("aria-pressed",String(favoriteApps.has(mod.id)));
+          renderFavoriteApps(modules);
+        });
+        card.append(favorite);
+      }
       const service=document.createElement("div");service.dataset.agAppSection="service";card.append(service);
       if(mod.installable && mod.status==="running" && (!mod.admin_only||status.admin) && (!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname))){
         if(mod.id==="tak"){
@@ -594,6 +611,7 @@ async function renderModules(){
       $("catalog").append(card);
     }
     syncCatalogFilters(status?.admin?modules:modules.filter(launchable));syncApplicationView();applyCatalogFilters();
+    if(focusedFavorite)$("app-"+focusedFavorite)?.querySelector("[data-ag-favorite]")?.focus({preventScroll:true});
 }
 let reviewedUpdate=null,coreUpdateBusy=false;
 async function refreshCoreUpdate(){
@@ -1013,23 +1031,39 @@ function launchable(mod){
 function moduleIcon(id){
   return ({kiwix:"knowledge",maps:"navigation",routing:"navigation",meshmonitor:"communications",tak:"communications",homebox:"resources",grocy:"resources",kolibri:"learning",media:"learning",notes:"learning",kopia:"system"})[id]||"apps";
 }
+const favoriteAppsKey="aftergrid-favorite-apps-v1";
+const favoriteApps=new Set();
+try{
+  const saved=JSON.parse(localStorage.getItem(favoriteAppsKey));
+  if(Array.isArray(saved)){
+    for(const id of saved)if(typeof id==="string"&&/^[a-z][a-z0-9-]{0,39}$/.test(id))favoriteApps.add(id);
+  }
+}catch{}
+function preparednessAppLink(mod){
+  const link=document.createElement("a");
+  link.className="ag-launch-link";link.textContent=mod.name;
+  if(mod.id==="tak")link.href="/communications";
+  else{
+    const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);
+    if(mod.loopback_only)url.protocol="http:";
+    url.port=mod.port;url.pathname="/";url.search="";url.hash="";
+    link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+  }
+  return link;
+}
+function renderFavoriteApps(modules){
+  const links=modules.filter(mod=>favoriteApps.has(mod.id)&&launchable(mod)).map(preparednessAppLink);
+  $("ag-favorites").replaceChildren(...links);
+}
 function renderPreparednessApps(modules){
+  renderFavoriteApps(modules);
   const groups={knowledge:["kiwix"],navigation:[],communications:["meshmonitor","tak"],resources:["homebox","grocy"],learning:["kolibri","media","notes"]};
   for(const [group,ids] of Object.entries(groups)){
     const root=$("prep-"+group+"-apps");root.replaceChildren();
     for(const id of ids){
       const mod=modules.find(m=>m.id===id);
       if(!launchable(mod))continue;
-      const link=document.createElement("a");
-      link.className="ag-launch-link";link.textContent=mod.name;
-      if(id==="tak")link.href="/communications";
-      else{
-        const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);
-        if(mod.loopback_only)url.protocol="http:";
-        url.port=mod.port;url.pathname="/";url.search="";url.hash="";
-        link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-      }
-      root.append(link);
+      root.append(preparednessAppLink(mod));
     }
   }
   const count=modules.filter(launchable).length;
