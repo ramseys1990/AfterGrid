@@ -309,6 +309,13 @@ def create_app(data_dir=None):
             items = ui_themes.packages(con)
             return {"packages":items,"default":ui_themes.default_theme(con,items)}
 
+    @api.get("/api/themes/template/{ident}")
+    def theme_template(ident: str):
+        if ident not in ui_themes.BUILTINS:
+            raise HTTPException(404,"Unknown built-in theme")
+        p=json.loads((ROOT / "theme-templates.json").read_text(encoding="utf-8"))[ident]
+        return ui_themes.validate(p)
+
     @api.get("/custom-themes.css")
     def custom_theme_stylesheet():
         with db() as con:
