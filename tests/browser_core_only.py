@@ -102,6 +102,7 @@ def main():
                     assert page.locator("#preparedness-grid").evaluate("e => e.getBoundingClientRect().height") < 750
                     expect(page.locator(".ag-comms-short")).to_be_visible()
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
+                    assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
                     shot("mobile-core-only-overview")
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
@@ -259,6 +260,7 @@ def main():
                             page.locator("#ag-sidebar-toggle").click()
                             expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
                             expect_rail_width(page,180,220)
+                            assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") >= 220
                     page.set_viewport_size({"width":1440,"height":900})
                     page.locator("#ag-sidebar-toggle").click()
                     page.reload()
