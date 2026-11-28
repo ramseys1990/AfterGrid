@@ -3,6 +3,22 @@
   const message=document.getElementById("map-status");
   const form=document.getElementById("route-form"), routeMessage=document.getElementById("route-message");
   let map=null, mapReady=false, pick=null, lastRoute=null, requestNumber=0, routeMode=null, mapPlans={waypoints:[],routes:[]}, canEdit=false;
+  // Keep the real map mounted and retain route input, overlays and plan state.
+  const toolTabs=document.getElementById("ag-map-tabs"),toolPanel=document.getElementById("route-panel");
+  const mobileMap=matchMedia("(max-width: 850px)");
+    function selectMapTools(id){
+    if(!["map","route","places","plans","all"].includes(id))return;
+    toolPanel.hidden=id==="map";
+    for(const panel of toolPanel.querySelectorAll("[data-ag-map-section]")){
+      panel.toggleAttribute("data-ag-map-hidden",id!=="all"&&panel.dataset.agMapSection!==id);
+      if(panel.tagName==="DETAILS"&&id!=="all"&&panel.dataset.agMapSection===id&&!panel.hidden)panel.open=true;
+    }
+    for(const button of toolTabs.querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.agMapTab===id));
+    requestAnimationFrame(()=>map?.resize());
+  }
+  for(const button of toolTabs.querySelectorAll("button"))button.addEventListener("click",()=>selectMapTools(button.dataset.agMapTab));
+  selectMapTools(mobileMap.matches?"map":"all");
+  mobileMap.addEventListener("change",()=>selectMapTools(mobileMap.matches?"map":"all"));
   try{
     const archive=location.origin+"/maps/archive.pmtiles";
     const protocol=new pmtiles.Protocol();
