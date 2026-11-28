@@ -153,6 +153,8 @@ def browser_maps():
             expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
             expect(page.locator("#preparedness")).to_be_visible()
             expect(page.locator("#catalog")).to_be_hidden()
+            expect(page.locator("#prep-navigation")).to_contain_text("Routing graph marker present",timeout=60000)
+            expect(page.locator("#ag-launch-summary")).not_to_have_text("Not checked")
             capture(page,"native-mobile-household")
             page.locator('[data-ag-section="apps"]').click()
             expect(page.locator("#catalog")).to_be_visible()
