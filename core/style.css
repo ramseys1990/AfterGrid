@@ -16,3 +16,47 @@
 
 /* Keep existing operational layout; shared controls now follow local palette. */
 select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);border:1px solid var(--ag-border);border-radius:var(--ag-radius);padding:.5rem;max-width:100%}button,input:not([type=checkbox]),select,textarea{min-height:44px}input[type=checkbox]{accent-color:var(--ag-accent)}header .ag-appearance{margin-left:auto}header #auth{order:2}header .ag-appearance{order:1}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--ag-accent);outline-offset:2px}
+
+
+/* Phase 4 shell: keep existing live forms and authorization intact. */
+.ag-portal .ag-skip{position:absolute;top:-100px;left:12px;z-index:100;background:var(--ag-panel);padding:12px}
+.ag-portal .ag-skip:focus{top:8px}
+.ag-portal>header{position:sticky;top:0;z-index:20;background:var(--ag-sidebar);padding:.7rem clamp(.75rem,3vw,2rem)}
+.ag-brand{display:flex;align-items:center;gap:9px;min-width:0}
+.ag-brand svg{flex:none;color:var(--ag-accent)}
+.ag-brand small{font-size:.72rem}
+.ag-portal main{max-width:1800px;padding:1.25rem clamp(.75rem,3vw,2rem)}
+.ag-portal #dashboard{display:grid;grid-template-columns:210px minmax(0,1fr);gap:1.3rem;align-items:start}
+.ag-dashboard-body{min-width:0}
+.ag-portal #ag-navigation{position:sticky;top:100px;display:grid;gap:6px;align-content:start;background:var(--ag-sidebar);border:1px solid var(--ag-border);border-radius:var(--ag-radius);padding:10px}
+#ag-navigation button{background:transparent;color:var(--ag-text);border:1px solid transparent;text-align:left;padding:10px 12px;min-height:44px}
+#ag-navigation button[aria-pressed=true]{background:var(--ag-hero);color:var(--ag-accent);border-color:var(--ag-border);font-weight:750}
+.ag-overview-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1rem;background:var(--ag-hero);border:1px solid var(--ag-border);border-radius:var(--ag-radius);margin-bottom:1.2rem}
+.ag-overview-heading h1{margin:.25rem 0;font-size:clamp(1.45rem,3vw,2.25rem);overflow-wrap:anywhere}
+.ag-overview-heading p{margin:0;font-size:.85rem}
+.ag-portal #admin{padding:0;background:none;border:0}
+.ag-portal #admin>section,.ag-portal #households,.ag-portal #ag-applications{padding:1rem;border:1px solid var(--ag-border);border-radius:var(--ag-radius);background:var(--ag-panel);margin-top:1rem}
+.ag-portal #preparedness-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.ag-portal #preparedness-grid article{min-width:0}
+.ag-portal [data-ag-page-hidden]{display:none!important}
+.ag-portal [id]{scroll-margin-top:105px}
+.ag-portal #error{position:relative;z-index:1;overflow-wrap:anywhere}
+:root[data-ag-theme=overwatch] .ag-overview-heading{border-left:4px solid var(--ag-accent)}
+:root[data-ag-theme=fortress] .ag-overview-heading{border-top:4px solid var(--ag-accent)}
+@media(max-width:850px){
+  .ag-portal #dashboard{display:block}
+  .ag-portal #ag-navigation{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:25;display:flex;overflow-x:auto;gap:3px;border-radius:0;padding:5px 6px calc(5px + env(safe-area-inset-bottom));border-width:1px 0 0;scrollbar-width:thin}
+  #ag-navigation button{flex:1 0 auto;min-width:56px;min-height:44px;font-size:.75rem;padding:7px 8px;text-align:center}
+  .ag-portal:has(#dashboard:not([hidden])){padding-bottom:calc(65px + env(safe-area-inset-bottom))}
+  html:has(.ag-portal #dashboard:not([hidden])){scroll-padding-bottom:calc(75px + env(safe-area-inset-bottom))}
+  .ag-portal>header{gap:6px;flex-wrap:wrap}
+  .ag-brand svg{width:30px;height:30px}
+  .ag-brand strong{font-size:1.2rem}
+  .ag-brand small{display:none}
+  .ag-portal header #auth{font-size:.78rem;padding:8px}
+  .ag-portal .ag-appearance summary{font-size:.76rem;padding:7px}
+  .ag-portal main{padding:.8rem}
+  .ag-overview-heading{gap:.5rem;padding:.8rem}
+  .ag-portal #admin>section,.ag-portal #households,.ag-portal #ag-applications{padding:.75rem}
+}
+@media(forced-colors:active){#ag-navigation button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
