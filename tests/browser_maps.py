@@ -28,6 +28,37 @@ def browser_maps():
         try:
             page.goto(BASE)
             expect(page.locator("#dashboard")).to_be_visible(timeout=30000)
+            # Production appearance preferences must work for guests and remain
+            # local to the browser. The existing auth and map journey follows.
+            expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
+            page.locator("#ag-appearance summary").click()
+            for theme in ("overwatch","outpost","essential","fortress"):
+                page.locator("#ag-theme").select_option(theme)
+                for mode in ("light","dark"):
+                    page.locator("#ag-mode").select_option(mode)
+                    expect(page.locator("html")).to_have_attribute("data-ag-theme",theme)
+                    expect(page.locator("html")).to_have_attribute("data-ag-mode",mode)
+                    assert page.locator("html").evaluate("e => getComputedStyle(e).getPropertyValue('--ag-bg').trim().startsWith('#')")
+            page.locator("#ag-theme").select_option("essential")
+            page.locator("#ag-mode").select_option("system")
+            page.emulate_media(color_scheme="light")
+            expect(page.locator("html")).to_have_attribute("data-ag-mode","light")
+            page.emulate_media(color_scheme="dark")
+            expect(page.locator("html")).to_have_attribute("data-ag-mode","dark")
+            page.locator("#ag-density").select_option("compact")
+            page.locator("#ag-motion").check()
+            page.keyboard.press("Escape")
+            expect(page.locator("#ag-appearance")).not_to_have_attribute("open","")
+            expect(page.locator("#ag-appearance summary")).to_be_focused()
+            page.reload()
+            expect(page.locator("html")).to_have_attribute("data-ag-theme","essential")
+            expect(page.locator("html")).to_have_attribute("data-ag-density","compact")
+            page.goto(BASE+"/communications")
+            expect(page.locator("html")).to_have_attribute("data-ag-theme","essential")
+            expect(page.locator("#ag-appearance summary")).to_be_visible()
+            page.goto(BASE)
+            expect(page.locator("#dashboard")).to_be_visible(timeout=30000)
+
             expect(page.locator("#prep-navigation")).to_contain_text("Routing graph marker present",timeout=60000)
             expect(page.locator("#prep-communications")).to_contain_text("PACE plan(s)")
             page.locator("#auth").click()
@@ -42,6 +73,14 @@ def browser_maps():
             expect(page.locator("#map-estimate [name=east]")).to_have_value("-78.4000")
             page.goto(BASE+"/maps")
             expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+            expect(page.locator("html")).to_have_attribute("data-ag-theme","essential")
+            page.locator("#ag-appearance summary").click()
+            page.locator("#ag-appearance-reset").click()
+            expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
+            expect(page.locator("html")).to_have_attribute("data-ag-mode","dark")
+            page.keyboard.press("Escape")
+            expect(page.locator("#ag-appearance summary")).to_be_focused()
+
             expect(page.locator("#map canvas.maplibregl-canvas")).to_be_visible()
             assert 206 in range_responses,range_responses
             page.locator("#route-form [name=start]").fill("9.5209,47.1394")
