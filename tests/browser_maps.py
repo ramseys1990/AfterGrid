@@ -135,7 +135,14 @@ def browser_maps():
             page.locator("#ag-sidebar-toggle").click()
             expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
             expect(page.locator("#ag-sidebar-toggle")).to_have_attribute("aria-label","Expand navigation")
-            assert page.locator("#ag-navigation").evaluate("e => e.getBoundingClientRect().width") <= 80
+            # The attribute changes synchronously; wait for actual layout rather
+            # than sampling a potentially stale frame. Preserve the width limit.
+            page.wait_for_function("""() => {
+                const rail=document.querySelector('#ag-navigation');
+                return rail.getBoundingClientRect().width >= 60 &&
+                       rail.getBoundingClientRect().width <= 80;
+            }""")
+            assert page.locator("#ag-navigation").evaluate("e => e.getBoundingClientRect().width") == 66
             page.reload()
             expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
             page.locator("#ag-sidebar-toggle").click()
