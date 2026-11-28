@@ -320,11 +320,23 @@ def browser_maps():
             expect(page.locator('#app-kiwix [data-ag-app-section="maintenance"]')).to_be_visible()
             capture(page,"native-desktop-app-maintenance")
             expect(page.locator('#app-kiwix [data-ag-app-section="service"]')).to_be_hidden()
-            page.locator('[data-ag-app-tab="advanced"]').click()
-            expect(page.locator('#app-kiwix [data-ag-app-section="advanced"]')).to_contain_text("Existing application data is retained")
-            expect(page.locator('#app-kiwix [data-ag-app-section="maintenance"]')).to_be_hidden()
+            # The lifecycle test deliberately uninstalled Kiwix earlier. Its
+            # retained content does not make an uninstall action available.
+            expect(page.locator('#app-kiwix')).to_have_attribute("data-ag-status","not installed")
+            expect(page.locator('[data-ag-app-tab="advanced"]')).to_have_count(0)
             page.locator("#ag-app-back").click()
             expect(page.locator("#app-kiwix [data-ag-open-app]")).to_be_focused()
+            # Routing is still running at this point in the disposable test.
+            # Check the real removal boundary without actually removing it.
+            expect(page.locator("#app-routing")).to_have_attribute("data-ag-status","running")
+            page.locator("#app-routing [data-ag-open-app]").click()
+            expect(page.locator('[data-ag-app-tab="advanced"]')).to_be_visible()
+            page.locator('[data-ag-app-tab="advanced"]').click()
+            expect(page.locator('#app-routing [data-ag-app-section="advanced"]')).to_contain_text("Existing application data is retained")
+            expect(page.locator('#app-routing [data-ag-app-section="maintenance"]')).to_be_hidden()
+            capture(page,"native-desktop-app-removal")
+            page.locator("#ag-app-back").click()
+            expect(page.locator("#app-routing [data-ag-open-app]")).to_be_focused()
             page.locator('[data-ag-section="all"]').click()
             expect(page.locator('#app-kiwix [data-ag-app-section="service"]')).to_be_visible()
             page.set_viewport_size({"width":390,"height":844})
