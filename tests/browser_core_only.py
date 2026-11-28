@@ -120,6 +120,37 @@ def main():
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
                     expect(page.locator(".ag-comms-long")).to_be_visible()
                     expect(page.locator(".ag-comms-short")).to_be_hidden()
+                    # Fast real-core coverage of the compact rail before native smoke.
+                    for width in (851,1024,1280,1440,1920):
+                        page.set_viewport_size({"width":width,"height":900})
+                        for theme in ("overwatch","essential","fortress","outpost"):
+                            page.locator("#ag-appearance summary").click()
+                            page.locator("#ag-theme").select_option(theme)
+                            page.locator("#ag-density").select_option("compact")
+                            page.locator("#ag-motion").check()
+                            page.keyboard.press("Escape")
+                            page.locator("#ag-sidebar-toggle").click()
+                            expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
+                            page.wait_for_function("""() => {
+                                const rail=document.querySelector('#ag-navigation');
+                                return rail.getBoundingClientRect().width <= 80 &&
+                                       rail.getBoundingClientRect().width >= 60;
+                            }""")
+                            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), (width,theme)
+                            page.locator("#ag-sidebar-toggle").click()
+                            expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
+                            page.wait_for_function("document.querySelector('#ag-navigation').getBoundingClientRect().width >= 180")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    page.locator("#ag-sidebar-toggle").click()
+                    page.reload()
+                    expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
+                    expect(page.locator("#ag-navigation")).to_be_visible()
+                    page.wait_for_function("document.querySelector('#ag-navigation').getBoundingClientRect().width === 66")
+                    page.locator("#ag-sidebar-toggle").click()
+                    expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
+                    page.locator("#ag-appearance summary").click()
+                    page.locator("#ag-appearance-reset").click()
+                    page.keyboard.press("Escape")
                     page.locator('[data-ag-section="all"]').click()
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
