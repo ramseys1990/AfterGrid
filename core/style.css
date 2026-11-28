@@ -60,3 +60,32 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
   .ag-portal #admin>section,.ag-portal #households,.ag-portal #ag-applications{padding:.75rem}
 }
 @media(forced-colors:active){#ag-navigation button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
+
+
+/* Local navigation controls; no external assets or overlays on native apps. */
+#ag-navigation button{display:flex;align-items:center;gap:10px}
+#ag-navigation button svg{width:21px;height:21px;flex:none}
+#ag-sidebar-toggle,#ag-search-open{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--ag-panel);color:var(--ag-text);padding:8px;border-color:var(--ag-border)}
+#ag-search-open kbd{font-size:.7rem;color:var(--ag-muted)}
+#ag-search-dialog{width:min(560px,calc(100% - 24px));max-height:85vh;overflow:auto;box-sizing:border-box;color:var(--ag-text);background:var(--ag-panel);border:1px solid var(--ag-border);border-radius:var(--ag-radius);padding:16px}
+#ag-search-dialog::backdrop{background:rgba(0,0,0,.64)}
+.ag-search-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ag-search-heading h2{margin:0;font-size:1.2rem}
+#ag-search-query{margin:8px 0}
+#ag-search-results{display:grid;gap:6px;max-height:45vh;overflow:auto;padding:4px}
+#ag-search-results button{background:var(--ag-bg);color:var(--ag-text);text-align:left;overflow-wrap:anywhere}
+#ag-search-dialog>p{font-size:.8rem;margin-bottom:0}
+@media(min-width:851px){
+  :root[data-ag-rail=compact] .ag-portal #dashboard{grid-template-columns:66px minmax(0,1fr)}
+  :root[data-ag-rail=compact] .ag-portal #ag-navigation{padding:6px}
+  :root[data-ag-rail=compact] #ag-navigation button{justify-content:center;padding:9px}
+  :root[data-ag-rail=compact] #ag-navigation .ag-nav-label{display:none}
+}
+@media(max-width:850px){
+  #ag-sidebar-toggle{display:none}
+  #ag-search-open{min-width:44px;padding:8px}
+  #ag-search-open span,#ag-search-open kbd{display:none}
+  #ag-navigation button{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:5px;min-width:52px;font-size:.7rem}
+  .ag-portal:has(#dashboard:not([hidden])){padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+  html:has(.ag-portal #dashboard:not([hidden])){scroll-padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+}
