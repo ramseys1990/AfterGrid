@@ -66,9 +66,19 @@ def main():
                     page.locator("#setup-form button").click()
                     expect(page.locator("#wizard")).to_be_visible(timeout=20000)
                     expect(page.locator("#ag-wizard-count")).to_contain_text("Core only")
+                    expect(page.locator("#wizard-options")).to_contain_text("App catalog unavailable")
+                    expect(page.locator("#ag-wizard-refresh")).to_be_visible()
+                    expect(page.locator("#essentials")).to_be_disabled()
+                    expect(page.locator("#ag-wizard-clear")).to_be_disabled()
+                    expect(page.locator('#wizard-form button[type="submit"]')).to_be_disabled()
+                    page.locator("#ag-wizard-refresh").click()
+                    expect(page.locator("#ag-wizard-refresh")).to_be_enabled()
+                    expect(page.locator("#wizard-options")).to_contain_text("App catalog unavailable")
                     shot("mobile-core-only-selection")
                     page.locator("#skip-wizard").click()
                     expect(page.locator("#ag-wizard-review-list")).to_contain_text("Core only")
+                    expect(page.locator(".ag-wizard-app-note").first).to_be_hidden()
+                    expect(page.locator("#ag-wizard-submit")).to_be_enabled()
                     shot("mobile-core-only-review")
                     page.locator("#ag-wizard-submit").click()
                     expect(page.locator("#preparedness")).to_be_visible(timeout=20000)
@@ -78,6 +88,8 @@ def main():
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                     assert page.locator("body > header").evaluate("e => getComputedStyle(e).flexWrap")=="nowrap"
                     assert page.locator("#preparedness-grid").evaluate("e => e.getBoundingClientRect().height") < 750
+                    expect(page.locator(".ag-comms-short")).to_be_visible()
+                    expect(page.locator(".ag-comms-long")).to_be_hidden()
                     shot("mobile-core-only-overview")
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
@@ -98,6 +110,8 @@ def main():
                     page.set_viewport_size({"width":1440,"height":900})
                     expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
+                    expect(page.locator(".ag-comms-long")).to_be_visible()
+                    expect(page.locator(".ag-comms-short")).to_be_hidden()
                     page.locator('[data-ag-section="all"]').click()
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
