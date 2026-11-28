@@ -108,6 +108,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Disposable Compose lifecycle smoke test
         timeout-minutes: 20
+        env:
+          AFTERGRID_UI_SCREENSHOTS: ${{ runner.temp }}/native-ui-screenshots
         shell: bash
         run: |
           set -euo pipefail
@@ -149,3 +151,11 @@ jobs:
           sudo ip address add "$AFTERGRID_LAN_BIND/32" dev lo
           docker compose up -d --wait --wait-timeout 90
           python tests/smoke_compose.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-ui-screenshots
+          path: ${{ runner.temp }}/native-ui-screenshots
+          if-no-files-found: ignore
+          retention-days: 14

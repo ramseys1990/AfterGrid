@@ -8,3 +8,25 @@ html,body{height:100%;margin:0;font-family:system-ui,sans-serif;color:var(--ag-t
 
 /* Theme portal chrome only: local map tiles, styles and route geometry stay unchanged. */
 #route-panel input,#route-panel select,#route-panel button{color:var(--ag-text);background:var(--ag-bg);border:1px solid var(--ag-border);border-radius:var(--ag-radius);min-height:36px}#route-panel button{cursor:pointer}header .ag-appearance{margin-left:auto}header .ag-appearance-fields{font-size:.82rem}
+
+
+/* Keep the native map visible while switching tool panels. */
+*{box-sizing:border-box}
+[hidden],[data-ag-map-hidden]{display:none!important}
+#ag-map-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:6px .7rem;border-block:1px solid var(--ag-border);background:var(--ag-sidebar)}
+#ag-map-tabs button{font:inherit;font-size:.8rem;min-height:44px;padding:7px 12px;color:var(--ag-text);background:var(--ag-panel);border:1px solid var(--ag-border);border-radius:var(--ag-radius);cursor:pointer}
+#ag-map-tabs button[aria-pressed=true]{color:var(--ag-onAccent);background:var(--ag-accent);border-color:var(--ag-accent)}
+#route-message:not(:empty){padding:.4rem .7rem;overflow-wrap:anywhere;background:var(--ag-panel)}
+#route-message:empty{display:none}
+#route-panel{max-height:42vh;flex:0 1 auto}
+#map{min-height:120px}
+@media(max-width:850px){
+  #ag-map-tabs{gap:4px;padding:4px}
+  #ag-map-tabs button{flex:1 0 auto;padding:5px 8px;font-size:.75rem}
+  #route-panel{max-height:38vh}
+  #route-panel input,#route-panel select,#route-panel button{min-height:44px}
+  #route-form label{min-width:0;max-width:100%}
+  #route-form input{width:min(100%,220px)}
+  header,footer{gap:.4rem;padding:.4rem}
+}
+@media(forced-colors:active){#ag-map-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}

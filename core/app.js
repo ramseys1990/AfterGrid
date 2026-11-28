@@ -1,9 +1,287 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let status;
-let pending=new Set(), jobSignature="";
+let pending=new Set(), jobSignature="",jobRenderSignature="",installationRenderSignature="";
 function error(message){ $("error").textContent=message; $("error").hidden=!message; }
-function view(name){ for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; }
+// Navigation changes presentation only. The server remains the authority for
+// administrative access; the existing hidden attributes and handlers stay intact.
+const portalSections=[
+  ["home","Overview","Household overview"],
+  ["apps","Apps","Application catalog"],
+  ["resources","Resources","Content, maps and households"],
+  ["system","System","Updates and backup"],
+  ["activity","Activity","Installation and activity"],
+  ["setup","Setup","Optional application setup"],
+  ["all","All","All accessible sections"]
+];
+let portalSelection=null,portalRole=null,portalModules=[],resourceSelection=null;
+const resourceSections=[["library","Library",true],["maps","Map downloads",true],["routing","Routing",true],["downloads","Downloads",true],["directory","Households",false],["inventory","Live inventory",true],["connections","Connections",true],["all","All",false]];
+function resourceTarget(target){
+  if(!target)return null;
+  return target.closest("[data-ag-household]")?.dataset.agHousehold|| (target.closest("[data-ag-resource]")?.dataset.agResource==="household"?"directory":target.closest("[data-ag-resource]")?.dataset.agResource)||null;
+}
+function syncResourceView(){
+  const active=portalSelection==="resources",nav=$("ag-resource-tabs");
+  const allowed=resourceSections.filter(([, ,adminOnly])=>!adminOnly||status?.admin);
+  if(!allowed.some(([id])=>id===resourceSelection))resourceSelection=status?.admin?"library":"directory";
+  nav.hidden=!active;
+  const signature=allowed.map(([id])=>id).join(",");
+  if(nav.dataset.signature!==signature){
+    nav.dataset.signature=signature;nav.replaceChildren();
+    for(const [id,label] of allowed){
+      const b=document.createElement("button");b.type="button";b.dataset.agResourceTab=id;b.textContent=label;
+      b.addEventListener("click",()=>{selectResource(id);});nav.append(b);
+    }
+  }
+  for(const b of nav.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.agResourceTab===resourceSelection));
+  const selected=active?resourceSelection:"all",household=["directory","inventory","connections"].includes(selected);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-resource]"))node.toggleAttribute("data-ag-resource-hidden",selected!=="all"&&(node.dataset.agResource==="household"?!household:node.dataset.agResource!==selected));
+  for(const node of $("households").querySelectorAll("[data-ag-household]"))node.toggleAttribute("data-ag-resource-hidden",selected!=="all"&&node.dataset.agHousehold!==selected);
+  // Avoid a large empty administrative container in a household-only section.
+  if(active)$("admin").toggleAttribute("data-ag-page-hidden",!status?.admin||household);
+}
+function selectResource(id){
+  if(!resourceSections.some(([key,,adminOnly])=>key===id&&(!adminOnly||status?.admin)))return;
+  resourceSelection=id;
+  if(portalSelection!=="resources")selectPortalSection("resources");
+  syncResourceView();
+}
+function revealResource(target){
+  const id=resourceTarget(target);
+  if(portalSelection==="resources"&&id)selectResource(id);
+}
+const systemSections=[["core","Core updates"],["apps","App updates"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
+const activitySections=[["install","Installation"],["jobs","Recent jobs"],["all","All"]];
+let systemSelection="health",activitySelection="jobs";
+function syncMaintenanceViews(){
+  const active=portalSelection==="system"&&!!status?.admin,activity=portalSelection==="activity"&&!!status?.admin;
+  for(const [nav,visible,sections,selection,attr,select] of [
+    [$("ag-system-tabs"),active,systemSections,systemSelection,"agSystemTab",selectSystem],
+    [$("ag-activity-tabs"),activity,activitySections,activitySelection,"agActivityTab",selectActivity]
+  ]){
+    nav.hidden=!visible;
+    if(!status?.admin){nav.replaceChildren();continue;}
+    if(!nav.children.length)for(const [id,label] of sections){
+      const b=document.createElement("button");b.type="button";b.dataset[attr]=id;b.textContent=label;b.addEventListener("click",()=>select(id));nav.append(b);
+    }
+    for(const b of nav.children)b.setAttribute("aria-pressed",String(b.dataset[attr]===selection));
+  }
+  const sys=active?systemSelection:"all",job=activity?activitySelection:"all",backup=["health","coverage","policies","schedules","recovery"].includes(sys);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-system]"))node.toggleAttribute("data-ag-maintenance-hidden",sys!=="all"&&(node.dataset.agSystem==="backup"?!backup:node.dataset.agSystem!==sys));
+  for(const node of $("backup-manager").querySelectorAll("[data-ag-backup]"))node.toggleAttribute("data-ag-maintenance-hidden",sys!=="all"&&node.dataset.agBackup!==sys);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-activity]"))node.toggleAttribute("data-ag-maintenance-hidden",job!=="all"&&node.dataset.agActivity!==job);
+}
+function selectSystem(id){
+  if(!status?.admin||!systemSections.some(([key])=>key===id))return;
+  systemSelection=id;if(portalSelection!=="system")selectPortalSection("system");syncMaintenanceViews();
+}
+function selectActivity(id){
+  if(!status?.admin||!activitySections.some(([key])=>key===id))return;
+  activitySelection=id;if(portalSelection!=="activity")selectPortalSection("activity");syncMaintenanceViews();
+}
+function revealMaintenance(target){
+  if(!target||!status?.admin)return;
+  if(portalSelection==="system"){
+    const id=target.closest("[data-ag-backup]")?.dataset.agBackup||target.closest("[data-ag-system]")?.dataset.agSystem;
+    if(id)selectSystem(id==="backup"?"health":id);
+  }
+  if(portalSelection==="activity"){const id=target.closest("[data-ag-activity]")?.dataset.agActivity;if(id)selectActivity(id);}
+}
+let catalogLayout="grid",selectedApplication=null,applicationSection="service",credentialGeneration=0;
+const applicationSections=[["service","Service"],["maintenance","Maintenance"],["advanced","Advanced"]];
+function clearRevealedCredentials(){
+  credentialGeneration++;
+  for(const pre of $("catalog").querySelectorAll("[data-ag-credential]")){
+    pre.textContent="";pre.hidden=true;
+    const button=pre.previousElementSibling;if(button?.dataset.agReveal)button.textContent=button.dataset.agReveal;
+  }
+}
+function syncApplicationView(){
+  const detail=selectedApplication&&$("app-"+selectedApplication);
+  if(!detail)selectedApplication=null;
+  const active=portalSelection==="apps"&&!!selectedApplication;
+  $("ag-app-detail-heading").hidden=!active;
+  $("ag-catalog-heading").hidden=active;$("ag-catalog-intro").hidden=active;
+  $("ag-applications").querySelector(".ag-catalog-filters").hidden=active;
+  $("ag-catalog-count").hidden=active;$("ag-catalog-refresh").hidden=active;
+  $("catalog").dataset.agDetail=active?"true":"false";
+  $("catalog").dataset.agBrowse=portalSelection==="apps"&&!active?"true":"false";
+  if(active){
+    $("ag-app-detail-name").textContent=detail.querySelector("h3").textContent;
+    const available=applicationSections.filter(([id])=>detail.querySelector('[data-ag-app-section="'+id+'"]'));
+    if(!available.some(([id])=>id===applicationSection))applicationSection="service";
+    const tabs=$("ag-app-detail-tabs");const signature=available.map(([id])=>id).join(",");
+    if(tabs.dataset.signature!==signature){tabs.dataset.signature=signature;tabs.replaceChildren();
+    for(const [id,label] of available){
+      const b=document.createElement("button");b.type="button";b.dataset.agAppTab=id;b.textContent=label;b.setAttribute("aria-pressed",String(id===applicationSection));
+      b.addEventListener("click",()=>{clearRevealedCredentials();applicationSection=id;syncApplicationView();});tabs.append(b);
+    }}
+    for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.agAppTab===applicationSection));
+  }
+  for(const card of $("catalog").children){
+    card.toggleAttribute("data-ag-app-excluded",active&&card!==detail);
+    for(const section of card.querySelectorAll("[data-ag-app-section]"))section.toggleAttribute("data-ag-app-hidden",active&&section.dataset.agAppSection!==applicationSection);
+  }
+}
+function openApplication(id,focus=true){
+  const card=$("app-"+id);if(!card)return;
+  clearRevealedCredentials();selectedApplication=id;applicationSection="service";
+  selectPortalSection("apps",false,true);
+  syncApplicationView();
+  if(focus){$("ag-app-detail-name").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
+}
+$("ag-app-back").addEventListener("click",()=>{
+  const previous=selectedApplication;clearRevealedCredentials();selectedApplication=null;syncApplicationView();applyCatalogFilters();
+  const button=previous&&$("app-"+previous)?.querySelector("[data-ag-open-app]");
+  if(button&&!button.closest("[hidden]"))button.focus();else $("ag-catalog-query").focus();
+});
+try{if(localStorage.getItem("aftergrid-catalog-layout-v1")==="list")catalogLayout="list";}catch{}
+function applyCatalogLayout(){
+  $("catalog").dataset.agLayout=catalogLayout;
+  for(const b of document.querySelectorAll("[data-ag-layout]"))b.setAttribute("aria-pressed",String(b.dataset.agLayout===catalogLayout));
+}
+function applyCatalogFilters(){
+  const q=$("ag-catalog-query").value.trim().toLowerCase(),category=$("ag-catalog-category").value,state=$("ag-catalog-status").value;
+  const cards=[...$("catalog").children];let visible=0;
+  for(const card of cards){
+    card.hidden=card.dataset.agModuleId===selectedApplication&&portalSelection==="apps"?false:!!((q&&!card.dataset.agSearch.includes(q))||(category&&card.dataset.agCategory!==category)||(state&&card.dataset.agStatus!==state));
+    if(!card.hidden)visible++;
+  }
+  $("ag-catalog-count").textContent=!cards.length&&!status?.admin?"No accessible apps yet.":visible+" of "+cards.length+" apps"+(visible===0?". No matches.":"");
+}
+function clearCatalogFilters(){
+  $("ag-catalog-query").value="";$("ag-catalog-category").value="";$("ag-catalog-status").value="";applyCatalogFilters();
+}
+function syncCatalogFilters(modules){
+  for(const [id,key,label] of [["ag-catalog-category","category","All categories"],["ag-catalog-status","status","All statuses"]]){
+    const select=$(id),previous=select.value,values=[...new Set(modules.map(m=>m[key]).filter(v=>typeof v==="string"&&v))].sort();
+    select.replaceChildren();
+    for(const value of ["",...values]){const option=document.createElement("option");option.value=value;option.textContent=value||label;select.append(option);}
+    select.value=values.includes(previous)?previous:"";
+  }
+  applyCatalogFilters();applyCatalogLayout();
+}
+$("ag-catalog-query").addEventListener("input",applyCatalogFilters);
+for(const id of ["ag-catalog-category","ag-catalog-status"])$(id).addEventListener("change",applyCatalogFilters);
+$("ag-catalog-reset").addEventListener("click",()=>{clearCatalogFilters();$("ag-catalog-query").focus();});
+for(const b of document.querySelectorAll("[data-ag-layout]"))b.addEventListener("click",()=>{
+  catalogLayout=b.dataset.agLayout==="list"?"list":"grid";applyCatalogLayout();
+  try{localStorage.setItem("aftergrid-catalog-layout-v1",catalogLayout);}catch{}
+});
+applyCatalogLayout();
+const portalIcons={knowledge:"M12 6C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 2v15",navigation:"M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",communications:"M12 10v11 M8 21h8 M8 7a6 6 0 0 0 0 7 M16 7a6 6 0 0 1 0 7 M5 4a10 10 0 0 0 0 13 M19 4a10 10 0 0 1 0 13 M12 10h.01",learning:"M3 8l9-5 9 5-9 5z M6 10v7l6 4 6-4v-7 M21 8v7",account:"M20 21v-2a8 8 0 0 0-16 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8",home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
+function portalIcon(id){
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+  for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.7","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))svg.setAttribute(key,value);
+  path.setAttribute("d",portalIcons[id]);svg.append(path);return svg;
+}
+for(const card of document.querySelectorAll("[data-ag-tile]"))card.querySelector("h3").prepend(portalIcon(card.dataset.agTile));
+// Launcher shortcuts work on repeat visits even when the current fragment is unchanged.
+for(const link of $("preparedness").querySelectorAll('a[href="#households"],a[href="#ag-applications"]')){
+  link.addEventListener("click",event=>{
+    if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    if(link.hash==="#households"){resourceSelection="directory";selectPortalSection("resources",true);}
+    else{clearCatalogFilters();selectPortalSection("apps",true);}
+  });
+}
+let compactRail=false;
+try{compactRail=localStorage.getItem("aftergrid-portal-rail-v1")==="compact";}catch{}
+function applyPortalRail(){
+  document.documentElement.dataset.agRail=compactRail?"compact":"expanded";
+  const b=$("ag-sidebar-toggle");b.setAttribute("aria-expanded",String(!compactRail));b.setAttribute("aria-label",compactRail?"Expand navigation":"Collapse navigation");
+}
+$("ag-sidebar-toggle").addEventListener("click",()=>{compactRail=!compactRail;applyPortalRail();try{localStorage.setItem("aftergrid-portal-rail-v1",compactRail?"compact":"expanded");}catch{}});
+applyPortalRail();
+const searchDialog=$("ag-search-dialog");
+let searchReturn=null;
+function portalSearchEntries(){
+  const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
+  entries.push({label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
+  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
+  entries.push(...portalModules.filter(m=>status?.admin||m.accessible).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
+  return entries;
+}
+function renderPortalSearch(){
+  const q=$("ag-search-query").value.trim().toLowerCase(),results=$("ag-search-results");
+  results.replaceChildren();
+  const matches=portalSearchEntries().filter(x=>x.label.toLowerCase().includes(q)).slice(0,30);
+  for(const entry of matches){
+    const b=document.createElement("button");b.type="button";b.textContent=entry.label;
+    b.addEventListener("click",()=>{
+      searchReturn=null;searchDialog.close();
+      if(entry.path){location.href=entry.path;return;}
+      if(entry.group==="apps"&&entry.target){clearCatalogFilters();openApplication(entry.target.slice(4));return;}
+      selectPortalSection(entry.group,true);
+      const target=entry.target&&$(entry.target);
+      if(target){revealResource(target);revealMaintenance(target);target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
+    });results.append(b);
+  }
+  if(!matches.length){const p=document.createElement("p");p.textContent="No matching portal pages.";results.append(p);}
+}
+function openPortalSearch(){
+  if($("dashboard").hidden||searchDialog.open)return;
+  searchReturn=document.activeElement;$("ag-search-query").value="";renderPortalSearch();searchDialog.showModal();$("ag-search-query").focus();
+}
+function closePortalSearch(restore=true){if(!restore)searchReturn=null;if(searchDialog.open)searchDialog.close();}
+$("ag-search-open").addEventListener("click",openPortalSearch);
+$("ag-search-close").addEventListener("click",()=>closePortalSearch());
+$("ag-search-query").addEventListener("input",renderPortalSearch);
+$("ag-search-query").addEventListener("keydown",e=>{
+  if(e.key==="Enter"){e.preventDefault();$("ag-search-results").querySelector("button")?.click();}
+  else if(e.key==="ArrowDown"){e.preventDefault();$("ag-search-results").querySelector("button")?.focus();}
+});
+searchDialog.addEventListener("cancel",e=>{e.preventDefault();closePortalSearch();});
+searchDialog.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closePortalSearch();}});
+searchDialog.addEventListener("close",()=>{if(searchReturn?.isConnected)searchReturn.focus();searchReturn=null;});
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!$("dashboard").hidden){e.preventDefault();openPortalSearch();}});
+const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system","activity","setup"].includes(id)||(admin&&(id!=="setup"||pending)));
+function portalDefault(){
+  return status?.admin&&status.selection_pending?"setup":"home";
+}
+function selectPortalSection(id,moveFocus=false,keepApplication=false){
+  if(!keepApplication){clearRevealedCredentials();selectedApplication=null;}
+
+  const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
+  if(!allowed.some(([key])=>key===id))id=portalDefault();
+  portalSelection=id;
+  const adminOnly=new Set(["system","activity","setup"]);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-group]")){
+    const group=node.dataset.agGroup;
+    node.toggleAttribute("data-ag-page-hidden",(adminOnly.has(group)&&!status?.admin)||(id!=="all"&&id!==group));
+  }
+  $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
+  for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
+  $("ag-workspace").textContent=status?.admin?"Administrator":"Household";
+  syncApplicationView();applyCatalogFilters();syncResourceView();syncMaintenanceViews();
+  if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
+}
+function fragmentSection(){
+  const hash=location.hash.slice(1);
+  if(hash.startsWith("app-"))return "apps";
+  if(hash==="households")return "resources";
+  const target=document.getElementById(hash);
+  return target?.closest("[data-ag-group]")?.dataset.agGroup||null;
+}
+function syncPortal(name){
+  const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
+  const role=status?.admin?"admin":"household";
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
+  const signature=allowed.map(([id])=>id).join(",");
+  if(nav.dataset.signature!==signature){
+    nav.dataset.signature=signature;nav.replaceChildren();
+    for(const [id,label,description] of allowed){
+      const b=document.createElement("button");b.type="button";b.dataset.agSection=id;b.title=description;b.setAttribute("aria-label",label);b.setAttribute("aria-pressed","false");const span=document.createElement("span");span.className="ag-nav-label";span.textContent=label;b.append(portalIcon(id),span);
+      b.addEventListener("click",()=>selectPortalSection(id,true));nav.append(b);
+    }
+  }
+  selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
+}
+window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
+// The shell is responsive through CSS. Resizing must not reset the active page,
+// resource tab, app details or unsaved form state.
+function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const result=await response.json();
@@ -13,67 +291,84 @@ async function api(path,body){
 async function refresh(){
   status=await api("/api/status");
   $("auth").hidden=status.setup_required;
-  $("auth").textContent=status.admin?"Sign out":"Administrator login";
+  const auth=$("auth"),authLabel=status.admin?"Sign out":"Administrator login";const authText=document.createElement("span");authText.textContent=authLabel;auth.replaceChildren(portalIcon("account"),authText);auth.setAttribute("aria-label",authLabel);auth.title=authLabel;
   $("server-name").textContent=status.server_name;
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
-    if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
+    if(status.admin){
+      refreshCoreUpdate().catch(()=>{});
+      try{await renderJobs();}catch(e){$("jobs").textContent="Job history unavailable: "+e.message;jobRenderSignature="";}
+      await renderInstallationSummary();
+      refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});
+    }
     await renderModules();
+    $("ag-catalog-heading").textContent=status.admin?"Applications":"Your apps";$("ag-catalog-intro").textContent=status.admin?"Manage installed and optional apps.":"Apps available from this browser.";
+    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-")&&!selectedApplication)openApplication(location.hash.slice(5),false);else{revealResource(deepLink);revealMaintenance(deepLink);deepLink.scrollIntoView();}}
     await refreshPreparedness();
     await refreshHouseholds();
   }
 }
 async function renderModules(){
+    const roleAtRequest=!!status?.admin;
     const modules=await api("/api/modules");
+    if(roleAtRequest!==!!status?.admin)return;
+    portalModules=modules.map(m=>({id:m.id,name:m.name,status:m.status,admin_only:m.admin_only,accessible:launchable(m)}));
     if(status.admin && status.selection_pending)renderWizard(modules);
+    const openDetails=new Set([...$("catalog").querySelectorAll("article[id] details[open]")].map(d=>d.closest("article").id+"|"+d.querySelector("summary")?.textContent));
     $("catalog").replaceChildren();
     renderPreparednessApps(modules);
     for(const mod of modules){
+      if(!status?.admin&&!launchable(mod))continue;
       const card=document.createElement("article");card.id="app-"+mod.id;
+      card.dataset.agModuleId=mod.id;card.dataset.agSearch=[mod.name,mod.description,mod.id,mod.category].join(" ").toLowerCase();card.dataset.agCategory=mod.category;card.dataset.agStatus=mod.status;
       for(const [tag,value] of [["small",mod.category],["h3",mod.name],["p",mod.description],["small",mod.status]]){
-        const node=document.createElement(tag);node.textContent=value;card.append(node);
+        const node=document.createElement(tag);node.textContent=value;node.className="ag-app-meta";if(tag==="h3"){node.prepend(portalIcon(moduleIcon(mod.id)));}card.append(node);
       }
+      const open=document.createElement("button");open.type="button";open.dataset.agOpenApp=mod.id;open.textContent="View details";open.setAttribute("aria-label","View details for "+mod.name);open.addEventListener("click",()=>openApplication(mod.id));card.append(open);
+      const service=document.createElement("div");service.dataset.agAppSection="service";card.append(service);
       if(mod.installable && mod.status==="running" && (!mod.admin_only||status.admin) && (!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname))){
         if(mod.id==="tak"){
           const host=mod.shared&&mod.lan_url?new URL(mod.lan_url).hostname:"127.0.0.1";
-          const note=document.createElement("p");note.textContent="Native TAK client endpoints: "+host+":8446 (enrollment TLS), "+host+":8443 (Marti mTLS), "+host+":8089 (CoT mTLS). Import the trusted CA and enroll a client first.";card.append(note);
+          const note=document.createElement("p");note.textContent="Native TAK client endpoints: "+host+":8446 (enrollment TLS), "+host+":8443 (Marti mTLS), "+host+":8089 (CoT mTLS). Import the trusted CA and enroll a client first.";service.append(note);
         }else{
           const link=document.createElement("a");
           const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);if(mod.loopback_only)url.protocol="http:";url.port=mod.port;url.pathname="/";url.search="";url.hash="";
-          link.href=mod.id==="routing"?"/maps":url.href;link.textContent=mod.id==="routing"?"Open route planner":mod.id==="maps"?"Open native tile viewer":"Open application";link.target="_blank";link.rel="noopener noreferrer";card.append(link);
+          link.href=mod.id==="routing"?"/maps":url.href;link.textContent=mod.id==="routing"?"Open route planner":mod.id==="maps"?"Open native tile viewer":"Open application";link.target="_blank";link.rel="noopener noreferrer";service.append(link);
         }
-        if(mod.id==="maps"){const styled=document.createElement("a");styled.href="/maps";styled.textContent="Open styled offline map";card.append(styled);}
+        if(mod.id==="maps"){const styled=document.createElement("a");styled.href="/maps";styled.textContent="Open styled offline map";service.append(styled);}
       }
       if(status.admin && mod.installable){
-        if(mod.setup_note){const note=document.createElement("p");note.textContent=mod.setup_note;card.append(note);}
+        const maintenance=document.createElement("div");maintenance.dataset.agAppSection="maintenance";card.append(maintenance);
+        const advanced=document.createElement("div");advanced.dataset.agAppSection="advanced";card.append(advanced);
+        if(mod.setup_note){const note=document.createElement("p");note.textContent=mod.setup_note;service.append(note);}
         if(["homebox","grocy","media","kolibri","notes"].includes(mod.id) && mod.status==="running" && !mod.shared){
-          const setup=document.createElement("a");setup.href="/native-setup/"+mod.id;setup.textContent="Set up native account";card.append(setup);
+          const setup=document.createElement("a");setup.href="/native-setup/"+mod.id;setup.textContent="Set up native account";service.append(setup);
         }
         if(mod.loopback_only && !mod.shared && !["homebox","grocy","media","kolibri","notes"].includes(mod.id) && !["127.0.0.1","localhost"].includes(location.hostname)){
-          const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;card.append(note);
+          const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;service.append(note);
         }
         if(mod.id==="meshmonitor" && mod.status==="running"){
           const reveal=document.createElement("button");reveal.textContent="Show initial MeshMonitor credentials";
-          const credentials=document.createElement("pre");credentials.hidden=true;
+          const credentials=document.createElement("pre");credentials.hidden=true;credentials.dataset.agCredential="";reveal.dataset.agReveal=reveal.textContent;
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show initial MeshMonitor credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("Initial credentials will travel over unencrypted HTTP. Continue only on a trusted LAN?"))return;
-            try{const c=await api("/api/admin/meshmonitor/credentials",{});credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
-          });card.append(reveal,credentials);
+            try{const generation=credentialGeneration;const c=await api("/api/admin/meshmonitor/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
+          });service.append(reveal,credentials);
         }
         if(mod.id==="kopia" && mod.status==="running"){
           const reveal=document.createElement("button");reveal.textContent="Show backup credentials";
-          const credentials=document.createElement("pre");credentials.hidden=true;
+          const credentials=document.createElement("pre");credentials.hidden=true;credentials.dataset.agCredential="";reveal.dataset.agReveal=reveal.textContent;
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show backup credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("These backup credentials will travel over unencrypted HTTP. Continue only on your trusted LAN?"))return;
-            try{const c=await api("/api/admin/kopia/credentials",{});credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
+            try{const generation=credentialGeneration;const c=await api("/api/admin/kopia/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
             catch(e){error(e.message);}
-          });card.append(reveal,credentials);
+          });service.append(reveal,credentials);
         }
         const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
@@ -127,7 +422,7 @@ async function renderModules(){
             });backup.append(b);
           }
         }
-        card.append(backup);
+        maintenance.append(backup);
         const versions=document.createElement("details");
         const summary=document.createElement("summary");summary.textContent="Image versions and update history";
         const info=document.createElement("div"),check=document.createElement("button");check.type="button";check.textContent="Read local versions";
@@ -267,17 +562,17 @@ async function renderModules(){
           prefButton.addEventListener("click",readPreferences);
           versions.append(localButton,onlineButton,eligibility,prefButton,preferences);
         }
-        card.append(versions);
+        maintenance.append(versions);
         if(mod.shared && mod.lan_url){
-          const note=document.createElement("p");note.textContent="LAN URL: "+mod.lan_url+(mod.lan_dns?" — local DNS must point to the server.":" — reserve the server IP for stable links.")+(mod.id==="tak"?" TLS; enroll with the trusted CA.":" HTTP is unencrypted.");card.append(note);
+          const note=document.createElement("p");note.textContent="LAN URL: "+mod.lan_url+(mod.lan_dns?" — local DNS must point to the server.":" — reserve the server IP for stable links.")+(mod.id==="tak"?" TLS; enroll with the trusted CA.":" HTTP is unencrypted.");service.append(note);
         }else if(mod.share_available){
-          const note=document.createElement("p");note.textContent=(mod.lan_dns?"Add a local DNS record for "+new URL(mod.lan_url).hostname+". ":"")+(["meshmonitor","kopia"].includes(mod.id)?"Save the generated credentials before sharing, then sign in to the native application. ":"Complete native account setup before sharing. ")+"LAN URL: "+mod.lan_url;card.append(note);
+          const note=document.createElement("p");note.textContent=(mod.lan_dns?"Add a local DNS record for "+new URL(mod.lan_url).hostname+". ":"")+(["meshmonitor","kopia"].includes(mod.id)?"Save the generated credentials before sharing, then sign in to the native application. ":"Complete native account setup before sharing. ")+"LAN URL: "+mod.lan_url;service.append(note);
         }else if(["homebox","grocy","kopia","meshmonitor","tak","kolibri","media","notes"].includes(mod.id)){
-          const note=document.createElement("small");note.textContent="LAN sharing needs a private LAN bind configured on the server; see the LAN setup guide.";card.append(note);
+          const note=document.createElement("small");note.textContent="LAN sharing needs a private LAN bind configured on the server; see the LAN setup guide.";service.append(note);
         }
         if(mod.shared && mod.status!=="not installed")actions.push("unshare");
         else if(mod.share_available&&mod.status==="running")actions.push("share");
-        const controls=document.createElement("div");controls.className="controls";
+        const controls=document.createElement("div");controls.className="controls";const maintenanceControls=document.createElement("div");maintenanceControls.className="controls";const removalControls=document.createElement("div");removalControls.className="controls";
         for(const action of actions){
           const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action;b.addEventListener("click",async()=>{
             if(action==="share"){
@@ -290,12 +585,15 @@ async function renderModules(){
             b.disabled=true;error("");
             try{await api("/api/admin/modules/"+mod.id+"/"+action,action==="update"?{backup_confirmed:true}:{});await renderJobs();await renderModules();}
             catch(e){error(e.message);}finally{b.disabled=false;}
-          });b.disabled=pending.has(mod.id);controls.append(b);
+          });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:action==="update"?maintenanceControls:controls).append(b);
         }
-        card.append(controls);
+        service.append(controls);if(maintenanceControls.children.length)maintenance.append(maintenanceControls);
+        if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Remove application containers only. Existing application data is retained.";advanced.append(warning,removalControls);}else advanced.remove();
       }
+      for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
       $("catalog").append(card);
     }
+    syncCatalogFilters(status?.admin?modules:modules.filter(launchable));syncApplicationView();applyCatalogFilters();
 }
 let reviewedUpdate=null,coreUpdateBusy=false;
 async function refreshCoreUpdate(){
@@ -488,7 +786,8 @@ $("backup-health-refresh").addEventListener("click",async()=>{
       else line(details,"No successful protected capture recorded.");
       line(details,"Schedule: "+s.schedule.status+(s.schedule.enabled?" · "+s.schedule.interval+" · next eligible "+date(s.schedule.next_due):"")+(s.schedule.result?" · "+s.schedule.phase+" "+s.schedule.result:""));
     }
-    line(root,"Generate a fresh recovery inventory below to recheck the exact latest snapshot IDs in Kopia. Keep an independent portable package.");
+    line(root,"Generate a fresh recovery inventory to recheck the exact latest snapshot IDs in Kopia. Keep an independent portable package.");
+    const recovery=document.createElement("button");recovery.type="button";recovery.textContent="Open recovery tools";recovery.addEventListener("click",()=>{selectSystem("recovery");$("backup-manifest-generate").focus();});root.append(recovery);
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
@@ -689,45 +988,47 @@ $("backup-core-check").addEventListener("click",async()=>{
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
+function launchable(mod){
+  return !!(mod?.installable&&mod.status==="running"&&(!mod.admin_only||status?.admin)&&(!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname)));
+}
+function moduleIcon(id){
+  return ({kiwix:"knowledge",maps:"navigation",routing:"navigation",meshmonitor:"communications",tak:"communications",homebox:"resources",grocy:"resources",kolibri:"learning",media:"learning",notes:"learning",kopia:"system"})[id]||"apps";
+}
 function renderPreparednessApps(modules){
-  const groups={knowledge:["kiwix"],navigation:["maps","routing"],communications:["meshmonitor","tak"],resources:["homebox","grocy","media"],learning:["kolibri","media","notes"]};
+  const groups={knowledge:["kiwix"],navigation:[],communications:["meshmonitor","tak"],resources:["homebox","grocy"],learning:["kolibri","media","notes"]};
   for(const [group,ids] of Object.entries(groups)){
     const root=$("prep-"+group+"-apps");root.replaceChildren();
     for(const id of ids){
       const mod=modules.find(m=>m.id===id);
-      const line=document.createElement("p");
-      const label=mod?.name||id;
-      const state=!mod?.installable?"status unavailable":mod.status;
-      const local=["127.0.0.1","localhost"].includes(location.hostname);
-      const accessible=mod?.installable&&state==="running"&&(!mod.admin_only||status?.admin)&&(!mod.loopback_only||(mod.shared&&mod.lan_url)||local);
+      if(!launchable(mod))continue;
       const link=document.createElement("a");
-      link.textContent=label+" — "+state+(state==="running"&&!accessible?" (not available from this browser)":"");
-      link.href="#app-"+id;
-      if(accessible&&id!=="tak"){
-        if(id==="maps"||id==="routing"){link.href="/maps";}
-        else{
-          const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);
-          if(mod.loopback_only)url.protocol="http:";
-          url.port=mod.port;url.pathname="/";url.search="";url.hash="";
-          link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-        }
-      }else if(accessible&&id==="tak"){link.href="/communications";}
-      if(mod)line.append(link);else line.textContent=label+" — "+state;
-      root.append(line);
+      link.className="ag-launch-link";link.textContent=mod.name;
+      if(id==="tak")link.href="/communications";
+      else{
+        const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);
+        if(mod.loopback_only)url.protocol="http:";
+        url.port=mod.port;url.pathname="/";url.search="";url.hash="";
+        link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+      }
+      root.append(link);
     }
   }
+  const count=modules.filter(launchable).length;
+  const available=modules.some(m=>m.installable);
+  $("ag-launch-summary").textContent=available?count+" accessible app"+(count===1?"":"s"):"App status unavailable";
+  $("ag-learning-state").textContent=!available?"App status unavailable":$("prep-learning-apps").children.length?$("prep-learning-apps").children.length+" accessible":"No accessible apps";
 }
 async function refreshPreparedness(){
   const button=$("preparedness-refresh");button.disabled=true;
-  $("preparedness-message").textContent="Reading local resource indicators…";
+  $("preparedness-message").textContent="Refreshing…";
   try{
     const data=await api("/api/preparedness");
     const k=data.knowledge,n=data.navigation,c=data.communications,r=data.resources;
-    $("prep-knowledge").textContent=k?k.indexed+" indexed archive(s) · "+k.unindexed+" unindexed. Indexing does not prove content quality or readability.":"Local library status unavailable.";
-    $("prep-navigation").textContent=n?n.map_archives+" map archive(s) · "+(n.routing_graph_prepared?"Routing graph marker present":"No prepared routing graph")+" · "+n.waypoints+" waypoint(s) · "+n.saved_routes+" saved route(s).":"Navigation resource status unavailable.";
-    $("prep-communications").textContent=c?c.pace_plans+" PACE plan(s) · "+c.device_records+" device record(s) · "+c.devices_ever_checked+" ever manually checked. Not live device status.":"Communications records unavailable.";
-    $("prep-resources").textContent=r?r.households+" household(s) · "+r.mapped_locations+" mapped location(s). Counts are not available stock.":"Resource directory unavailable.";
-    $("preparedness-message").textContent="Local indicators read. Refresh after changing content or plans.";
+    $("prep-knowledge").textContent=k?k.indexed+" indexed · "+k.unindexed+" unindexed":"Library unavailable";
+    $("prep-navigation").textContent=n?n.map_archives+" map archives · "+(n.routing_graph_prepared?"Routing graph marker present":"No routing graph")+" · "+n.waypoints+" places · "+n.saved_routes+" routes":"Map status unavailable";
+    $("prep-communications").textContent=c?c.pace_plans+" PACE plans · "+c.device_records+" devices · "+c.devices_ever_checked+" manually checked":"Records unavailable";
+    $("prep-resources").textContent=r?r.households+" households · "+r.mapped_locations+" locations":"Directory unavailable";
+    $("preparedness-message").textContent="";
   }catch(e){
     for(const id of ["knowledge","navigation","communications","resources"])$("prep-"+id).textContent="Not checked.";
     $("preparedness-message").textContent=e.message;
@@ -739,52 +1040,122 @@ $("preparedness-refresh").addEventListener("click",async()=>{
   catch(e){$("preparedness-message").textContent=e.message;}
   finally{$("preparedness-refresh").disabled=false;}
 });
+let submittingWizard=false,wizardStep="select",wizardReview=[],wizardNames=new Map();
+function wizardSaved(){return Array.isArray(status?.submitted_selection);}
+function chosenWizardModules(){return [...$("wizard-options").querySelectorAll("input:checked")].map(i=>i.value);}
+function syncWizardCount(){
+  const count=chosenWizardModules().length;
+  $("ag-wizard-count").textContent=count?count+" optional application"+(count===1?"":"s")+" selected.":"Core only · no optional applications selected.";
+  const locked=wizardSaved()||submittingWizard, options=$("wizard-options").querySelectorAll("input");
+  $("essentials").disabled=locked||options.length===0;
+  $("ag-wizard-clear").disabled=locked||count===0;
+  $("wizard-form").querySelector('button[type="submit"]').disabled=locked||count===0;
+}
+function showWizardStep(step,focus=false){
+  const saved=wizardSaved();wizardStep=saved?"review":step;
+  const review=wizardStep==="review";
+  $("ag-wizard-select").hidden=review;
+  $("ag-wizard-review").hidden=!review;
+  $("ag-wizard-step-select").removeAttribute("aria-current");
+  $("ag-wizard-step-review").removeAttribute("aria-current");
+  $(review?"ag-wizard-step-review":"ag-wizard-step-select").setAttribute("aria-current","step");
+  $("ag-wizard-title").textContent=review?"Review your installation":"Choose your optional applications";
+  if(review){
+    for(const note of $("ag-wizard-review").querySelectorAll(".ag-wizard-app-note"))note.hidden=wizardReview.length===0;
+    const list=$("ag-wizard-review-list");list.replaceChildren();
+    for(const label of wizardReview.length?wizardReview.map(id=>wizardNames.get(id)||id):["Core only — no optional applications"]){
+      const item=document.createElement("li");item.textContent=label;list.append(item);
+    }
+  }
+  $("ag-wizard-back").disabled=saved||submittingWizard;
+  $("ag-wizard-submit").textContent=saved?"Retry saved selection":wizardReview.length?"Confirm and install":"Confirm core-only setup";
+  $("ag-wizard-submit").disabled=submittingWizard;
+  for(const el of $("ag-wizard-select").querySelectorAll("button,input"))el.disabled=saved||submittingWizard;
+  if(!review)syncWizardCount();
+  if(focus)$("ag-wizard-title").focus({preventScroll:true});
+}
 function renderWizard(modules){
   const root=$("wizard-options");
-  const saved=status.submitted_selection;
-  const checked=new Set(saved||[...root.querySelectorAll("input:checked")].map(i=>i.value));
-  root.replaceChildren();
-  $("essentials").disabled=!!saved||submittingWizard;
-  $("skip-wizard").disabled=!!saved||submittingWizard;
-  $("wizard-form").querySelector("button[type=submit]").textContent=saved?"Retry saved selection":"Install selected";
-  if(saved){
-    for(const id of saved){
-      const p=document.createElement("p");p.textContent=modules.find(m=>m.id===id)?.name||id;root.append(p);
-    }
-    $("wizard-message").textContent="Submission not yet confirmed. Retry this saved selection; applications already queued will not be queued twice.";
-    return;
+  wizardNames=new Map(modules.map(m=>[m.id,m.name]));
+  if(wizardSaved()){
+    wizardReview=[...status.submitted_selection];root.replaceChildren();
+    $("wizard-message").textContent="Submission not yet confirmed. Retry exactly this saved selection; applications already queued will not be queued twice.";
+    showWizardStep("review");return;
   }
-  $("wizard-message").textContent="";
+  const checked=new Set(chosenWizardModules());
+  root.replaceChildren();
   for(const mod of modules.filter(m=>m.installable&&m.status==="not installed"&&!pending.has(m.id))){
     const label=document.createElement("label");label.className="wizard-option";
     const input=document.createElement("input");input.type="checkbox";input.value=mod.id;input.checked=checked.has(mod.id);
-    const description=document.createElement("span");description.textContent=mod.name+" — "+mod.description;
-    label.append(input,description);root.append(label);
+    const description=document.createElement("span");
+    const name=document.createElement("strong");name.textContent=mod.name;
+    const detail=document.createElement("small");detail.textContent=mod.description;
+    description.append(name,detail);label.append(input,description);root.append(label);
   }
-  if(!root.children.length)root.textContent="No uninstalled applications currently available. You can skip and add applications later.";
+  const hasCatalog=modules.some(m=>m.installable);
+  $("ag-wizard-refresh").hidden=hasCatalog;
+  if(!root.children.length)root.textContent=hasCatalog?"No optional apps to install.":"App catalog unavailable. Refresh or continue with core only.";
+  if(wizardStep==="review"&&!submittingWizard){
+    const available=new Set([...root.querySelectorAll("input")].map(i=>i.value));
+    if(wizardReview.some(id=>!available.has(id))){
+      wizardReview=[];wizardStep="select";
+      $("wizard-message").textContent="Available applications changed. Review your selection again before submitting.";
+    }
+  }
+  syncWizardCount();showWizardStep(wizardStep);
 }
-let submittingWizard=false;
+function reviewWizard(modules){
+  if(submittingWizard||wizardSaved())return;
+  wizardReview=[...modules];$("wizard-message").textContent="";showWizardStep("review",true);
+}
 async function submitWizard(modules){
-  if(submittingWizard)return;
-  submittingWizard=true;error("");
-  const controls=$("wizard-form").querySelectorAll("button,input");
-  for(const el of controls)el.disabled=true;
+  if(submittingWizard||!status?.admin||!status.selection_pending)return;
+  if(wizardSaved())modules=[...status.submitted_selection];
+  submittingWizard=true;error("");showWizardStep("review");
+  $("wizard-message").textContent="Submitting selection. Do not close this page until the response is received.";
   try{
     await api("/api/admin/first-run",{modules});
     await refresh();
-  }catch(e){try{await refresh();}catch(_){/* preserve original submission error */}error(e.message);}
-  finally{submittingWizard=false;for(const el of controls)el.disabled=false; $("essentials").disabled=!!status?.submitted_selection; $("skip-wizard").disabled=!!status?.submitted_selection; $("wizard-form").querySelector("button[type=submit]").disabled=false;}
+    if(status?.admin&&!status.selection_pending){
+      wizardStep="select";wizardReview=[];
+      if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
+      else selectPortalSection("home",true);
+    }
+  }catch(e){
+    try{await refresh();}catch(_){/* preserve original submission error */}
+    if(status?.admin&&!status.selection_pending){
+      wizardStep="select";wizardReview=[];
+      if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
+      else selectPortalSection("home",true);
+    }else $("wizard-message").textContent="Submission not confirmed. Review the saved selection or retry after reconnecting.";
+    error(e.message);
+  }finally{
+    submittingWizard=false;
+    if(status?.admin&&status.selection_pending)showWizardStep(wizardStep);
+  }
 }
+$("wizard-options").addEventListener("change",syncWizardCount);
+$("ag-wizard-refresh").addEventListener("click",async()=>{
+  if(submittingWizard||wizardSaved())return;
+  $("ag-wizard-refresh").disabled=true;
+  try{await renderModules();}catch(e){$("wizard-message").textContent=e.message;}finally{if(!submittingWizard&&!wizardSaved())$("ag-wizard-refresh").disabled=false;}
+});
 $("essentials").addEventListener("click",()=>{
   for(const input of $("wizard-options").querySelectorAll("input"))input.checked=["kiwix","homebox","grocy","kopia"].includes(input.value);
+  syncWizardCount();
+});
+$("ag-wizard-clear").addEventListener("click",()=>{
+  for(const input of $("wizard-options").querySelectorAll("input"))input.checked=false;
+  syncWizardCount();
 });
 $("wizard-form").addEventListener("submit",event=>{
   event.preventDefault();
-  const chosen=status.submitted_selection||[...$("wizard-options").querySelectorAll("input:checked")].map(i=>i.value);
-  if(!chosen.length){$("wizard-message").textContent="Select an application or use Skip for now.";return;}
-  submitWizard(chosen);
+  if(wizardStep==="select"&&chosenWizardModules().length)reviewWizard(chosenWizardModules());
 });
-$("skip-wizard").addEventListener("click",()=>submitWizard([]));
+$("skip-wizard").addEventListener("click",()=>reviewWizard([]));
+$("ag-wizard-back").addEventListener("click",()=>{if(!wizardSaved()&&!submittingWizard){showWizardStep("select",true);}});
+$("ag-wizard-submit").addEventListener("click",()=>submitWizard([...wizardReview]));
+
 
 function bytes(value){
   if(value===null||value===undefined)return "Size unavailable";
@@ -886,8 +1257,10 @@ async function renderInstallationSummary(){
   try{
     const report=await api("/api/admin/installation-summary");
     if(!status?.admin)return;
-    root.replaceChildren();
     const rows=report.applications;
+    const signature=JSON.stringify([rows,!!status.recovery_maintenance,!!status.recovery_core_only,!!status.recovery_offline]);
+    if(signature===installationRenderSignature)return;
+    installationRenderSignature=signature;root.replaceChildren();
     if(!rows.length){root.textContent="No optional applications have been selected for installation.";return;}
     const counts={queued:0,running:0,succeeded:0,failed:0,interrupted:0};
     for(const item of rows)if(Object.hasOwn(counts,item.state))counts[item.state]++;
@@ -911,16 +1284,21 @@ async function renderInstallationSummary(){
       }
       root.append(row);
     }
-  }catch(e){if(status?.admin)root.textContent="Installation summary unavailable: "+e.message;}
+  }catch(e){installationRenderSignature="";if(status?.admin)root.textContent="Installation summary unavailable: "+e.message;}
 }
 async function renderJobs(){
   const jobs=await api("/api/admin/jobs");
+  if(!status?.admin)return false;
   const parent=$("jobs");
   const signature=JSON.stringify(jobs.map(j=>[j.id,j.state]));
   const changed=signature!==jobSignature;
   jobSignature=signature;
   pending=new Set(jobs.filter(j=>["queued","running"].includes(j.state)).map(j=>j.module));
+  const renderSignature=JSON.stringify([jobs,!!status.recovery_maintenance,!!status.recovery_core_only,!!status.recovery_offline]);
+  if(renderSignature===jobRenderSignature)return changed;
+  jobRenderSignature=renderSignature;
   const open=new Set([...parent.querySelectorAll("details[open]")].map(d=>d.dataset.job));
+  const focusedJob=parent.contains(document.activeElement)?document.activeElement.closest("details[data-job]")?.dataset.job:null;
   parent.replaceChildren();
   if(!jobs.length){parent.textContent="No installation activity yet.";return changed;}
   for(const job of jobs.slice(0,8)){
@@ -934,10 +1312,11 @@ async function renderJobs(){
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
     const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
   }
+  if(focusedJob){const details=[...parent.querySelectorAll("details[data-job]")].find(d=>d.dataset.job===focusedJob);details?.querySelector("summary")?.focus({preventScroll:true});}
   return changed;
 }
 let polling=false;
-const refreshModules=document.createElement("button");refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
+const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
 setInterval(async()=>{
   if(polling||!status?.admin||$("dashboard").hidden)return;
   polling=true;
@@ -1144,7 +1523,7 @@ function showNativeLocations(module,locations){
       const form=$("location-form");form.reset();
       form.elements.module.value=module;form.elements.native_id.value=l.native_id;form.elements.label.value=l.label;
       if(existing)for(const key of ["id","owner_id","storage_id"])form.elements[key].value=existing[key]??"";
-      form.scrollIntoView();
+      revealResource(form);form.scrollIntoView();
     });
     root.append(row);
   }

@@ -1,0 +1,188 @@
+"""Real FastAPI + Chromium smoke for core-only setup; no Docker or worker.
+
+This deliberately exercises a disposable core with an unavailable worker.
+It is not the native module lifecycle, routing, or live LAN acceptance suite.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+BASE="http://127.0.0.1:18765"
+ROOT=Path(__file__).resolve().parents[1]
+
+def expect_rail_width(page, minimum, maximum, timeout=5):
+    """Poll measured geometry without evaluating strings inside the page."""
+    rail=page.locator("#ag-navigation")
+    deadline=time.monotonic()+timeout
+    width=None
+    while time.monotonic()<deadline:
+        width=rail.evaluate("e => e.getBoundingClientRect().width")
+        if minimum<=width<=maximum:
+            return
+        time.sleep(.05)
+    raise AssertionError(f"Rail width {width}px outside {minimum}–{maximum}px; viewport={page.viewport_size}, theme={page.locator('html').get_attribute('data-ag-theme')}")
+
+def main():
+    screenshots=Path(os.environ.get("AFTERGRID_UI_SCREENSHOTS","ui-runtime-screenshots"))
+    screenshots.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="aftergrid-ui-") as tmp:
+        root=Path(tmp)
+        data=root/"data"
+        data.mkdir()
+        (data/"setup-token").write_text("disposable-setup-token")
+        for name in ("kiwix","maps","routing"):
+            (root/name).mkdir()
+        env={**os.environ,"AFTERGRID_DATA":str(data),"AFTERGRID_ORIGIN":BASE,
+             "AFTERGRID_WORKER_SOCKET":str(root/"nonexistent.sock"),
+             "AFTERGRID_KIWIX_CONTENT":str(root/"kiwix"),
+             "AFTERGRID_MAP_CONTENT":str(root/"maps"),
+             "AFTERGRID_ROUTING_CONTENT":str(root/"routing"),
+             "AFTERGRID_RECOVERY_CORE_ONLY":"0","AFTERGRID_RECOVERY_OFFLINE":"0",
+             "AFTERGRID_SECURE_COOKIE":"false"}
+        server=subprocess.Popen([sys.executable,"-m","uvicorn","core.app:app","--host","127.0.0.1","--port","18765"],cwd=ROOT,env=env)
+        try:
+            for _ in range(100):
+                if server.poll() is not None:raise RuntimeError("Core exited before startup")
+                try:
+                    with urllib.request.urlopen(BASE+"/health",timeout=1):break
+                except OSError:time.sleep(.2)
+            else:raise RuntimeError("Core startup timeout")
+            with sync_playwright() as p:
+                browser=p.chromium.launch(headless=True,args=["--disable-background-networking"])
+                context=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
+                external=[];errors=[]
+                def intercept(route):
+                    url=urlsplit(route.request.url)
+                    if url.scheme in ("http","https") and url.netloc!="127.0.0.1:18765":
+                        external.append(route.request.url);route.abort()
+                    else:route.continue_()
+                context.route("**/*",intercept)
+                page=context.new_page()
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                def shot(name):
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),name
+                    page.screenshot(path=str(screenshots/(name+".png")),full_page=True,animations="disabled")
+                try:
+                    page.goto(BASE)
+                    expect(page.locator("#setup")).to_be_visible(timeout=20000)
+                    shot("mobile-setup")
+                    page.locator("#setup-form [name=token]").fill("disposable-setup-token")
+                    page.locator("#setup-form [name=password]").fill("disposable test password")
+                    page.locator("#setup-form button").click()
+                    expect(page.locator("#wizard")).to_be_visible(timeout=20000)
+                    expect(page.locator("#ag-wizard-count")).to_contain_text("Core only")
+                    expect(page.locator("#wizard-options")).to_contain_text("App catalog unavailable")
+                    expect(page.locator("#ag-wizard-refresh")).to_be_visible()
+                    expect(page.locator("#essentials")).to_be_disabled()
+                    expect(page.locator("#ag-wizard-clear")).to_be_disabled()
+                    expect(page.locator('#wizard-form button[type="submit"]')).to_be_disabled()
+                    page.locator("#ag-wizard-refresh").click()
+                    expect(page.locator("#ag-wizard-refresh")).to_be_enabled()
+                    expect(page.locator("#wizard-options")).to_contain_text("App catalog unavailable")
+                    shot("mobile-core-only-selection")
+                    page.locator("#skip-wizard").click()
+                    expect(page.locator("#ag-wizard-review-list")).to_contain_text("Core only")
+                    expect(page.locator(".ag-wizard-app-note").first).to_be_hidden()
+                    expect(page.locator("#ag-wizard-submit")).to_be_enabled()
+                    shot("mobile-core-only-review")
+                    page.locator("#ag-wizard-submit").click()
+                    expect(page.locator("#preparedness")).to_be_visible(timeout=20000)
+                    assert not page.request.get(BASE+"/api/status").json()["selection_pending"]
+                    expect(page.locator('[data-ag-section="setup"]')).to_have_count(0)
+                    assert page.locator("#preparedness-grid article").count()==6
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
+                    assert page.locator("body > header").evaluate("e => getComputedStyle(e).flexWrap")=="nowrap"
+                    assert page.locator("#preparedness-grid").evaluate("e => e.getBoundingClientRect().height") < 750
+                    expect(page.locator(".ag-comms-short")).to_be_visible()
+                    expect(page.locator(".ag-comms-long")).to_be_hidden()
+                    shot("mobile-core-only-overview")
+                    page.locator('[data-ag-section="system"]').click()
+                    expect(page.locator("#backup-health-refresh")).to_be_visible()
+                    shot("mobile-backup-health")
+                    page.locator('[data-ag-system-tab="recovery"]').click()
+                    expect(page.locator("#backup-manifest-generate")).to_be_visible()
+                    shot("mobile-recovery")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator('[data-ag-section="system"]')).to_have_attribute("aria-pressed","true")
+                    expect(page.locator('[data-ag-system-tab="recovery"]')).to_have_attribute("aria-pressed","true")
+                    expect(page.locator("#backup-manifest-generate")).to_be_visible()
+                    page.set_viewport_size({"width":390,"height":844})
+                    expect(page.locator("#backup-manifest-generate")).to_be_visible()
+                    page.locator("#auth").click()
+                    expect(page.locator("#auth")).to_have_text("Administrator login")
+                    expect(page.locator('[data-ag-section="system"]')).to_have_count(0)
+                    page.locator('#preparedness a[href="#ag-applications"]').click()
+                    expect(page.locator("#ag-applications")).to_be_visible()
+                    page.locator('[data-ag-section="home"]').click()
+                    page.locator('#preparedness a[href="#ag-applications"]').click()
+                    expect(page.locator("#ag-applications")).to_be_visible()
+                    expect(page.locator("#catalog article")).to_have_count(0)
+                    expect(page.locator("#ag-catalog-count")).to_have_text("No accessible apps yet.")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
+                    expect(page.locator("#ag-applications")).to_be_visible()
+                    page.locator('[data-ag-section="home"]').click()
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
+                    expect(page.locator(".ag-comms-long")).to_be_visible()
+                    expect(page.locator(".ag-comms-short")).to_be_hidden()
+                    # Fast real-core coverage of the compact rail before native smoke.
+                    for width in (851,1024,1280,1440,1920):
+                        page.set_viewport_size({"width":width,"height":900})
+                        for theme in ("overwatch","essential","fortress","outpost"):
+                            page.locator("#ag-appearance summary").click()
+                            page.locator("#ag-theme").select_option(theme)
+                            page.locator("#ag-density").select_option("compact")
+                            page.locator("#ag-motion").check()
+                            page.keyboard.press("Escape")
+                            page.locator("#ag-sidebar-toggle").click()
+                            expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
+                            expect_rail_width(page,60,80)
+                            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), (width,theme)
+                            page.locator("#ag-sidebar-toggle").click()
+                            expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
+                            expect_rail_width(page,180,220)
+                    page.set_viewport_size({"width":1440,"height":900})
+                    page.locator("#ag-sidebar-toggle").click()
+                    page.reload()
+                    expect(page.locator("html")).to_have_attribute("data-ag-rail","compact")
+                    expect(page.locator("#ag-navigation")).to_be_visible()
+                    expect_rail_width(page,66,66)
+                    page.locator("#ag-sidebar-toggle").click()
+                    expect(page.locator("html")).to_have_attribute("data-ag-rail","expanded")
+                    page.locator("#ag-appearance summary").click()
+                    page.locator("#ag-appearance-reset").click()
+                    page.keyboard.press("Escape")
+                    page.locator('[data-ag-section="all"]').click()
+                    expect(page.locator("#ag-applications")).to_be_visible()
+                    page.locator('[data-ag-section="home"]').click()
+                    for width,height,label in ((390,844,"mobile"),(1440,900,"desktop")):
+                        page.set_viewport_size({"width":width,"height":height})
+                        page.locator('[data-ag-section="home"]').click()
+                        page.locator("#ag-appearance summary").click()
+                        for theme in ("overwatch","outpost","essential","fortress"):
+                            page.locator("#ag-theme").select_option(theme)
+                            for mode in ("light","dark"):
+                                page.locator("#ag-mode").select_option(mode)
+                                page.keyboard.press("Escape")
+                                shot(label+"-"+theme+"-"+mode)
+                                page.locator("#ag-appearance summary").click()
+                        page.keyboard.press("Escape")
+                    assert not errors,errors
+                    assert not external,external
+                    print("Core-only browser acceptance passed; actual core, no worker, no off-origin browser requests.")
+                finally:
+                    context.close();browser.close()
+        finally:
+            server.terminate()
+            try:server.wait(timeout=10)
+            except subprocess.TimeoutExpired:server.kill();server.wait()
+
+if __name__=="__main__":
+    main()

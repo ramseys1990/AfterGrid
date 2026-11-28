@@ -44,7 +44,8 @@ test("every served core page loads only bundled appearance assets",()=>{
     assert.match(html,/src="\/appearance\.js"/);
   }
   const script=fs.readFileSync(path.join(core,"appearance.js"),"utf8");
-  assert.doesNotMatch(script,/\b(fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/);
+  assert.deepEqual([...script.matchAll(/\bfetch\("([^"]+)"/g)].map(m=>m[1]),["/api/themes"]);
+  assert.doesNotMatch(script,/\b(XMLHttpRequest|WebSocket|EventSource)\s*\(/);
   assert.doesNotMatch(script,/\.innerHTML\s*=/);
   assert.doesNotMatch(css,/url\s*\(/i);
   const docker=fs.readFileSync(path.join(core,"Dockerfile"),"utf8");
@@ -52,4 +53,23 @@ test("every served core page loads only bundled appearance assets",()=>{
   const app=fs.readFileSync(path.join(core,"app.py"),"utf8");
   assert.match(app,/@api.get\("\/theme\.css"\)/);
   assert.match(app,/@api.get\("\/appearance\.js"\)/);
+});
+
+test("custom preferences remain constrained to installed choices",()=>{
+  const available=A.choices.concat([{id:"local.expedition",name:"Expedition"}]);
+  assert.equal(A.decode(null,available,"local.expedition").theme,"local.expedition");
+  assert.equal(A.normalize({theme:"local.expedition"},available).theme,"local.expedition");
+  assert.equal(A.normalize({theme:"local.expedition"}).theme,"overwatch");
+  const el={dataset:{}};A.apply(el,{theme:"local.expedition",mode:"system"},false,available);
+  assert.equal(el.dataset.agTheme,"local.expedition");
+  assert.equal(el.dataset.agMode,"light");
+});
+test("bundled editable templates match approved palettes",()=>{
+  const templates=JSON.parse(fs.readFileSync(path.join(core,"theme-templates.json"),"utf8"));
+  for(const t of T.builtins){
+    const p=templates[t.id];
+    assert.ok(T.validatePackage(p));
+    assert.deepEqual(p.theme.light,t.light);
+    assert.deepEqual(p.theme.dark,t.dark);
+  }
 });

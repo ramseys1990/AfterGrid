@@ -49,11 +49,16 @@ def wait_job(job_id,name):
 assert api("/api/status")["setup_required"]
 api("/api/setup",{"token":os.environ["SMOKE_TOKEN"],"username":"admin","password":"a disposable test password","server_name":"CI"})
 assert module()["status"]=="not installed"
+from browser_maps import browser_first_run
+browser_first_run()
+assert not api("/api/status")["selection_pending"]
+# Replay the confirmed selection through the existing API; this must not queue duplicates.
 batch=api("/api/admin/first-run",{"modules":["kiwix","homebox"]})
 assert len(batch["ids"])==2
 assert not api("/api/status")["selection_pending"]
 assert api("/api/admin/first-run",{"modules":["homebox","kiwix"]})==batch
-wait_job(batch["ids"][0],"kiwix initial install")
+kiwix_job=next(j["id"] for j in api("/api/admin/jobs") if j["id"] in batch["ids"] and j["module"]=="kiwix")
+wait_job(kiwix_job,"kiwix initial install")
 assert module()["status"]=="running"
 # Fail early on native form/session compatibility before long module lifecycles.
 notes_setup_path="/api/admin/modules/notes/native-setup"
