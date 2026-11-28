@@ -57,6 +57,7 @@ function syncPortal(name){
   selectPortalSection(portalSelection||fragmentSection()||portalDefault());
 }
 window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){selectPortalSection(section);document.getElementById(location.hash.slice(1))?.scrollIntoView();}}});
+narrowPortal.addEventListener("change",()=>{if(!$("dashboard").hidden){portalSelection=null;selectPortalSection(portalDefault());}});
 function view(name){ for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -77,6 +78,7 @@ async function refresh(){
   if(!status.setup_required){
     if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
     await renderModules();
+    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection)deepLink.scrollIntoView();
     await refreshPreparedness();
     await refreshHouseholds();
   }
