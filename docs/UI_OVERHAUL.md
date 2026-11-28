@@ -1,6 +1,6 @@
 # Phase 4 — UI overhaul and theme extensibility
 
-Status: approved planning direction, not implemented. Begin implementation after Phase 3 functional closeout (or explicit operator-approved deferral of remaining gates). Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
+Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production integration is underway in focused slices. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
 
 ## Product direction
 
@@ -13,7 +13,7 @@ One AfterGrid portal, two experiences: a welcoming household launcher organized 
 | Fortress | Industrial/rugged; graphite, steel, amber, sharper corners | Graphite #15181B, steel #30353A, amber #ECAA39 |
 | Overwatch | Tactical operations center; charcoal, olive, green, subtle grid/topographic patterns | Near-black #101713, olive #233829, green #9ECB85, slate #35483A |
 
-Final default theme to be selected after prototypes and accessibility testing; all four available without download. Shared logo across themes. No invented telemetry: mockup readiness percentage, battery/power, mesh connectivity and inventory counts are illustrative, not acceptance claims. Show observed state, source, timestamp, unavailable/not configured/not installed distinctly; distinguish internet reachability, LAN access, app readiness and offline content presence. Do not expose private inventory, backup metadata or diagnostics to anonymous LAN visitors.
+Approved default theme: Overwatch (dark), with all four available without download. Shared logo across themes. No invented telemetry: mockup readiness percentage, battery/power, mesh connectivity and inventory counts are illustrative, not acceptance claims. Show observed state, source, timestamp, unavailable/not configured/not installed distinctly; distinguish internet reachability, LAN access, app readiness and offline content presence. Do not expose private inventory, backup metadata or diagnostics to anonymous LAN visitors.
 
 ## Information architecture
 
@@ -29,11 +29,11 @@ Use semantic CSS custom properties generated from a small validated declarative 
 
 Support browser-local preference per device, system mode using prefers-color-scheme, admin-defined installation default for new visitors, reset to built-in safe theme, and resilience to unknown IDs, invalid data or missing package. Store only non-sensitive preferences in browser storage; no new user identity model. Persist installed custom themes and admin default in reviewed core storage; include them in existing backup/recovery coverage and migration tests. Theme import/export restricted to appropriate admin installation and nonprivileged local selection; validate schema, size, identifiers, versions, token types/values, duplicate paths and safe storage; no overwriting built-ins or path traversal. Use plain JSON import first; defer package archives, custom font upload and theme editor until needed. Export round-trip and fallback must work without WAN. Provide documented example/schema and contributor guide before 1.0, but do not promise indefinitely stable pre-release schema. Future marketplace uses this same validated import path.
 
-## Master checklist (0/20 initially; planning is not implementation)
+## Master checklist (prototype approval complete; runtime acceptance tracked separately)
 
 ### 4A — Design foundation
 - [ ] Inventory existing routes, DOM components, API/security boundaries and UX evidence; map current features to the new navigation without losing functionality.
-- [ ] Approve representative household/admin/first-run desktop and mobile prototypes; select default theme.
+- [x] Approve representative household/admin/first-run desktop and mobile prototypes; select default theme.
 - [ ] Implement shared tokens, shell, semantic status, cards, forms, buttons, accessible dialog, navigation and error components; local fonts/icons.
 - [ ] Implement versioned theme schema, renderer, four built-ins and light/dark/system preference with safe fallback.
 
@@ -62,3 +62,8 @@ Support browser-local preference per device, system mode using prefers-color-sch
 - [ ] Publish user screenshots/appearance docs and acceptance evidence (revision, environment, actual results, remaining exceptions); update release readiness and hand off to 1.0 gates.
 
 Do not mark checks complete based on design images or unrun tests. Use focused PRs and keep real-machine validation separate. Existing [Phase 3 roadmap](ROADMAP.md#phase-3-master-checklist--installation-and-deployment) remains authoritative for current deployment work. Native application theme settings are optional upstream features, not part of the core theme guarantee. No marketplace polling, community module admission, content marketplace, theme editor or additional infrastructure is required to complete Phase 4 or 1.0.
+
+
+## Runtime integration — first slice (2026-11-28)
+
+Phase 3 is closed; no need to reopen deferred acceptance. Approved prototype PR #23 is merged at 4eeba67d558cf3a87b22b10f4f1d0ea8c82a7f66. I1 adds explicit local CSS/JS assets and fixed built-in preferences to all four existing core-served pages. All eight palettes match the approved prototype; unknown or malformed preferences safely return to Overwatch dark. No custom imports, admin default persistence, schema migrations, new authentication, API writes, or native UI changes in this slice. Existing map styles and tiles are not themed. The original portal structure and IDs remain intact. Source-level palette/persistence/asset assertion bodies passed; actual built-image, core browser regression and real LAN validation remain outstanding. Do not mark the broader shared-shell, versioned custom-theme or appearance acceptance items complete from this limited change.
