@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let status;
-let pending=new Set(), jobSignature="";
+let pending=new Set(), jobSignature="",jobRenderSignature="",installationRenderSignature="";
 function error(message){ $("error").textContent=message; $("error").hidden=!message; }
 // Navigation changes presentation only. The server remains the authority for
 // administrative access; the existing hidden attributes and handlers stay intact.
@@ -284,7 +284,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
@@ -1166,8 +1166,10 @@ async function renderInstallationSummary(){
   try{
     const report=await api("/api/admin/installation-summary");
     if(!status?.admin)return;
-    root.replaceChildren();
     const rows=report.applications;
+    const signature=JSON.stringify([rows,!!status.recovery_maintenance,!!status.recovery_core_only,!!status.recovery_offline]);
+    if(signature===installationRenderSignature)return;
+    installationRenderSignature=signature;root.replaceChildren();
     if(!rows.length){root.textContent="No optional applications have been selected for installation.";return;}
     const counts={queued:0,running:0,succeeded:0,failed:0,interrupted:0};
     for(const item of rows)if(Object.hasOwn(counts,item.state))counts[item.state]++;
@@ -1191,16 +1193,21 @@ async function renderInstallationSummary(){
       }
       root.append(row);
     }
-  }catch(e){if(status?.admin)root.textContent="Installation summary unavailable: "+e.message;}
+  }catch(e){installationRenderSignature="";if(status?.admin)root.textContent="Installation summary unavailable: "+e.message;}
 }
 async function renderJobs(){
   const jobs=await api("/api/admin/jobs");
+  if(!status?.admin)return false;
   const parent=$("jobs");
   const signature=JSON.stringify(jobs.map(j=>[j.id,j.state]));
   const changed=signature!==jobSignature;
   jobSignature=signature;
   pending=new Set(jobs.filter(j=>["queued","running"].includes(j.state)).map(j=>j.module));
+  const renderSignature=JSON.stringify([jobs,!!status.recovery_maintenance,!!status.recovery_core_only,!!status.recovery_offline]);
+  if(renderSignature===jobRenderSignature)return changed;
+  jobRenderSignature=renderSignature;
   const open=new Set([...parent.querySelectorAll("details[open]")].map(d=>d.dataset.job));
+  const focusedJob=parent.contains(document.activeElement)?document.activeElement.closest("details[data-job]")?.dataset.job:null;
   parent.replaceChildren();
   if(!jobs.length){parent.textContent="No installation activity yet.";return changed;}
   for(const job of jobs.slice(0,8)){
@@ -1214,6 +1221,7 @@ async function renderJobs(){
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
     const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
   }
+  if(focusedJob){const details=[...parent.querySelectorAll("details[data-job]")].find(d=>d.dataset.job===focusedJob);details?.querySelector("summary")?.focus({preventScroll:true});}
   return changed;
 }
 let polling=false;
