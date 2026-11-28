@@ -57,7 +57,8 @@ batch=api("/api/admin/first-run",{"modules":["kiwix","homebox"]})
 assert len(batch["ids"])==2
 assert not api("/api/status")["selection_pending"]
 assert api("/api/admin/first-run",{"modules":["homebox","kiwix"]})==batch
-wait_job(batch["ids"][0],"kiwix initial install")
+kiwix_job=next(j["id"] for j in api("/api/admin/jobs") if j["id"] in batch["ids"] and j["module"]=="kiwix")
+wait_job(kiwix_job,"kiwix initial install")
 assert module()["status"]=="running"
 # Fail early on native form/session compatibility before long module lifecycles.
 notes_setup_path="/api/admin/modules/notes/native-setup"
