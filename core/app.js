@@ -16,9 +16,10 @@ const portalSections=[
   ["all","All","All accessible sections"]
 ];
 let portalSelection=null,portalRole=null,portalModules=[];
-let catalogLayout="grid",selectedApplication=null,applicationSection="service";
+let catalogLayout="grid",selectedApplication=null,applicationSection="service",credentialGeneration=0;
 const applicationSections=[["service","Service"],["maintenance","Maintenance"],["advanced","Advanced"]];
 function clearRevealedCredentials(){
+  credentialGeneration++;
   for(const pre of $("catalog").querySelectorAll("[data-ag-credential]")){
     pre.textContent="";pre.hidden=true;
     const button=pre.previousElementSibling;if(button?.dataset.agReveal)button.textContent=button.dataset.agReveal;
@@ -57,7 +58,7 @@ function openApplication(id,focus=true){
   if(focus){$("ag-app-detail-name").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 $("ag-app-back").addEventListener("click",()=>{
-  const previous=selectedApplication;clearRevealedCredentials();selectedApplication=null;syncApplicationView();
+  const previous=selectedApplication;clearRevealedCredentials();selectedApplication=null;syncApplicationView();applyCatalogFilters();
   const button=previous&&$("app-"+previous)?.querySelector("[data-ag-open-app]");
   if(button&&!button.closest("[hidden]"))button.focus();else $("ag-catalog-query").focus();
 });
@@ -196,7 +197,7 @@ function syncPortal(name){
 }
 window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);document.getElementById(location.hash.slice(1))?.scrollIntoView();}}});
 narrowPortal.addEventListener("change",()=>{if(!$("dashboard").hidden){portalSelection=null;selectPortalSection(portalDefault());}});
-function view(name){ for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
+function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const result=await response.json();
@@ -263,7 +264,7 @@ async function renderModules(){
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show initial MeshMonitor credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("Initial credentials will travel over unencrypted HTTP. Continue only on a trusted LAN?"))return;
-            try{const c=await api("/api/admin/meshmonitor/credentials",{});if(!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
+            try{const generation=credentialGeneration;const c=await api("/api/admin/meshmonitor/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
         if(mod.id==="kopia" && mod.status==="running"){
@@ -272,7 +273,7 @@ async function renderModules(){
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show backup credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("These backup credentials will travel over unencrypted HTTP. Continue only on your trusted LAN?"))return;
-            try{const c=await api("/api/admin/kopia/credentials",{});if(!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
+            try{const generation=credentialGeneration;const c=await api("/api/admin/kopia/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
             catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
@@ -499,7 +500,7 @@ async function renderModules(){
       for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
       $("catalog").append(card);
     }
-    syncCatalogFilters(modules);syncApplicationView();
+    syncCatalogFilters(modules);syncApplicationView();applyCatalogFilters();
 }
 let reviewedUpdate=null,coreUpdateBusy=false;
 async function refreshCoreUpdate(){
