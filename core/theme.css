@@ -1,0 +1,28 @@
+/* Local, approved palette tokens. No remote fonts or runtime CSS injection. */
+:root{--ag-bg:#101713;--ag-panel:#1C2820;--ag-sidebar:#151E18;--ag-text:#E3ECDD;--ag-muted:#A4B5A0;--ag-accent:#A1CE88;--ag-onAccent:#142014;--ag-border:#526752;--ag-hero:#233829;--ag-radius:6px;color-scheme:dark;--ag-error:#ffb4a9;--ag-error-border:#a85a50}
+:root[data-ag-theme="overwatch"][data-ag-mode="light"]{--ag-bg:#E9EDE5;--ag-panel:#FAFCF7;--ag-sidebar:#DCE4D8;--ag-text:#203126;--ag-muted:#4C6250;--ag-accent:#365E38;--ag-onAccent:#FFFFFF;--ag-border:#859985;--ag-hero:#D1DFC8;--ag-radius:6px;color-scheme:light}
+:root[data-ag-theme="overwatch"][data-ag-mode="dark"]{--ag-bg:#101713;--ag-panel:#1C2820;--ag-sidebar:#151E18;--ag-text:#E3ECDD;--ag-muted:#A4B5A0;--ag-accent:#A1CE88;--ag-onAccent:#142014;--ag-border:#526752;--ag-hero:#233829;--ag-radius:6px;color-scheme:dark}
+:root[data-ag-theme="outpost"][data-ag-mode="light"]{--ag-bg:#F2EFE6;--ag-panel:#FFFDF7;--ag-sidebar:#E6E8DC;--ag-text:#263F34;--ag-muted:#526653;--ag-accent:#416A45;--ag-onAccent:#FFFFFF;--ag-border:#899782;--ag-hero:#DEE8D5;--ag-radius:12px;color-scheme:light}
+:root[data-ag-theme="outpost"][data-ag-mode="dark"]{--ag-bg:#17231C;--ag-panel:#23342A;--ag-sidebar:#1C2B22;--ag-text:#F3F0E4;--ag-muted:#B7C4AE;--ag-accent:#B8D59F;--ag-onAccent:#213322;--ag-border:#64775F;--ag-hero:#304B38;--ag-radius:12px;color-scheme:dark}
+:root[data-ag-theme="essential"][data-ag-mode="light"]{--ag-bg:#F4F6FA;--ag-panel:#FFFFFF;--ag-sidebar:#EEF1F6;--ag-text:#202B3A;--ag-muted:#526176;--ag-accent:#245FC3;--ag-onAccent:#FFFFFF;--ag-border:#8492A7;--ag-hero:#E3EAFA;--ag-radius:14px;color-scheme:light}
+:root[data-ag-theme="essential"][data-ag-mode="dark"]{--ag-bg:#141A24;--ag-panel:#202938;--ag-sidebar:#19212E;--ag-text:#F0F4FC;--ag-muted:#ACBBD0;--ag-accent:#91B5FF;--ag-onAccent:#17243A;--ag-border:#60718A;--ag-hero:#293C58;--ag-radius:14px;color-scheme:dark}
+:root[data-ag-theme="fortress"][data-ag-mode="light"]{--ag-bg:#E9EBED;--ag-panel:#FAFAFA;--ag-sidebar:#DDE0E3;--ag-text:#242A30;--ag-muted:#505B66;--ag-accent:#795008;--ag-onAccent:#FFFFFF;--ag-border:#828C96;--ag-hero:#F3E6CA;--ag-radius:3px;color-scheme:light}
+:root[data-ag-theme="fortress"][data-ag-mode="dark"]{--ag-bg:#202327;--ag-panel:#2B3035;--ag-sidebar:#15181B;--ag-text:#F0F1F2;--ag-muted:#B5C0CA;--ag-accent:#ECAA39;--ag-onAccent:#251B08;--ag-border:#66717B;--ag-hero:#3C3528;--ag-radius:3px;color-scheme:dark}
+:root[data-ag-mode="light"]{--ag-error:#962b21;--ag-error-border:#a34237}
+.ag-appearance{position:relative;flex:none;font-size:.82rem;max-width:100%}
+.ag-appearance summary{cursor:pointer;display:flex;align-items:center;min-height:44px;padding:8px 12px;color:var(--ag-accent);border:1px solid var(--ag-border);border-radius:var(--ag-radius);list-style:none}
+.ag-appearance summary::after{content:"▾";margin-left:8px}
+.ag-appearance[open] summary::after{content:"▴"}
+.ag-appearance-fields{position:absolute;right:0;top:calc(100% + 5px);width:min(260px,calc(100vw - 24px));z-index:30;background:var(--ag-panel);color:var(--ag-text);border:1px solid var(--ag-border);border-radius:var(--ag-radius);padding:12px;display:grid;gap:10px;box-shadow:0 6px 18px #0003}
+.ag-appearance-fields label{display:grid;gap:4px}
+.ag-appearance-fields select,.ag-appearance-fields button{font:inherit;min-height:44px;max-width:100%;padding:8px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);color:var(--ag-text);background:var(--ag-bg)}
+.ag-appearance-fields .ag-motion{display:flex;align-items:center;gap:8px;min-height:44px}
+.ag-appearance-fields input[type=checkbox]{width:18px;height:18px;accent-color:var(--ag-accent)}
+.ag-appearance-fields p{margin:0;color:var(--ag-muted);font-size:.75rem}
+:focus-visible{outline:3px solid var(--ag-accent);outline-offset:3px}
+:root[data-ag-density=compact] main article,:root[data-ag-density=compact] main aside{padding:.75rem}
+:root[data-ag-density=compact] main section{margin-bottom:1.3rem}
+:root[data-ag-motion=reduced] *, :root[data-ag-motion=reduced] *::before,:root[data-ag-motion=reduced] *::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media(max-width:540px){header{flex-wrap:wrap}.ag-appearance{margin-left:auto}}
+@media(forced-colors:active){.ag-appearance summary,:focus-visible{outline:2px solid Highlight}}
