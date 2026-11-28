@@ -196,3 +196,24 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
   #backup-manager [data-ag-backup] button,#core-update-manager button,#update-manager button{max-width:100%;white-space:normal}
 }
 @media(forced-colors:active){#ag-system-tabs button[aria-pressed=true],#ag-activity-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
+
+
+/* First-run setup uses the existing browser forms and real installation jobs. */
+.ag-first-run{max-width:900px;margin:1rem auto;padding:clamp(1rem,3vw,2rem);background:var(--ag-panel);border:1px solid var(--ag-border);border-radius:var(--ag-radius)}
+.ag-setup-eyebrow{font-size:.75rem;letter-spacing:.09em;font-weight:700;color:var(--ag-accent)}
+.ag-setup-steps{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:0 0 1.2rem}
+.ag-setup-steps li{flex:1 1 120px;padding:10px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);color:var(--ag-muted);font-size:.84rem}
+.ag-setup-steps [aria-current=step]{color:var(--ag-text);border-color:var(--ag-accent);background:var(--ag-hero);font-weight:700}
+#wizard-form{max-width:none}
+#wizard-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.wizard-option{border:1px solid var(--ag-border);padding:.85rem;min-width:0;cursor:pointer}
+.wizard-option:has(input:checked){border-color:var(--ag-accent);background:var(--ag-hero)}
+.wizard-option input{width:1.2rem;height:1.2rem;min-height:0;margin:.2rem 0 0}
+.wizard-option span{min-width:0;overflow-wrap:anywhere}
+.wizard-option small{margin-top:.4rem}
+#ag-wizard-review-list{padding:1rem 1rem 1rem 2rem;background:var(--ag-bg);border:1px solid var(--ag-border);border-radius:var(--ag-radius)}
+#ag-wizard-review-list li+li{margin-top:.6rem}
+#ag-wizard-back,#ag-wizard-clear,#essentials,#skip-wizard{background:var(--ag-bg);color:var(--ag-text);border-color:var(--ag-border)}
+#wizard-form .controls button{text-transform:none;padding:.65rem .8rem}
+@media(max-width:850px){#wizard-options{grid-template-columns:minmax(0,1fr)}.ag-setup-steps li{flex:1 1 85px;font-size:.72rem;padding:7px}.ag-first-run{padding:.85rem}#wizard-form .controls button{flex:1 1 130px}}
+@media(forced-colors:active){.ag-setup-steps [aria-current=step],.wizard-option:has(input:checked){outline:2px solid Highlight}}
