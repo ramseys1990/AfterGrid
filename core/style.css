@@ -281,3 +281,8 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 }
 @media(max-width:340px){.ag-brand svg{width:24px;height:24px}.ag-brand strong{font-size:1rem}#preparedness-grid h3{align-items:flex-start}}
 @media(forced-colors:active){.ag-overview-heading{background-image:none!important}}
+
+/* Avoid splitting a long heading into an orphan letter on narrow phones. */
+.ag-comms-short{display:none}
+@media(max-width:850px){.ag-comms-long{display:none}.ag-comms-short{display:inline}}
+#ag-wizard-refresh{background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border);min-height:44px;margin:.5rem 0}
