@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AfterGrid Themes</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/custom-themes.css"><script defer src="/appearance.js"></script><script defer src="/theme-manager.js"></script></head>
+<body class="ag-themes"><header><a href="/">AfterGrid</a><strong>Appearance</strong></header><main>
+<h1>Installed themes</h1><p>Choose a theme from Appearance. Your selection stays in this browser. Installed packages are shared locally; only administrators can change the installation default or import and remove packages.</p>
+<p id="theme-message" role="status"></p><button id="theme-refresh" type="button">Refresh installed themes</button>
+<section><h2>Available themes</h2><div id="theme-list"></div></section>
+<section id="theme-admin" hidden><h2>Installation default</h2><p>Applies to browsers without an explicit preference. Reset appearance restores Overwatch dark in the current browser.</p>
+<form id="theme-default-form"><label>Default theme<select id="theme-default"></select></label><button>Save installation default</button></form>
+<h2>Import a theme package</h2><p>Only v1 declarative JSON packages up to 16 KiB, with both light and dark palettes and readable contrast. No CSS, scripts, HTML, remote assets or archives. Maximum 16 installed custom themes.</p>
+<label>Choose JSON file<input id="theme-file" type="file" accept=".json,application/json"></label><form id="theme-import-form"><label>Or paste JSON<textarea id="theme-package" rows="12" maxlength="16384" required spellcheck="false"></textarea></label><button>Validate and install</button></form><p>Export a built-in theme as a starting point, edit its namespaced ID and colors, then import. Local themes are not published to a marketplace.</p></section>
+<p id="theme-guest"><a href="/">Return to the portal to sign in as administrator</a></p>
+</main></body></html>
