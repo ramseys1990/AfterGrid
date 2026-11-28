@@ -177,6 +177,15 @@ function portalIcon(id){
   path.setAttribute("d",portalIcons[id]);svg.append(path);return svg;
 }
 for(const card of document.querySelectorAll("[data-ag-tile]"))card.querySelector("h3").prepend(portalIcon(card.dataset.agTile));
+// Launcher shortcuts work on repeat visits even when the current fragment is unchanged.
+for(const link of $("preparedness").querySelectorAll('a[href="#households"],a[href="#ag-applications"]')){
+  link.addEventListener("click",event=>{
+    if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    if(link.hash==="#households"){resourceSelection="directory";selectPortalSection("resources",true);}
+    else{clearCatalogFilters();selectPortalSection("apps",true);}
+  });
+}
 let compactRail=false;
 try{compactRail=localStorage.getItem("aftergrid-portal-rail-v1")==="compact";}catch{}
 function applyPortalRail(){
@@ -584,7 +593,7 @@ async function renderModules(){
       for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
       $("catalog").append(card);
     }
-    syncCatalogFilters(modules);syncApplicationView();applyCatalogFilters();
+    syncCatalogFilters(status?.admin?modules:modules.filter(launchable));syncApplicationView();applyCatalogFilters();
 }
 let reviewedUpdate=null,coreUpdateBusy=false;
 async function refreshCoreUpdate(){
@@ -1007,7 +1016,7 @@ function renderPreparednessApps(modules){
   const count=modules.filter(launchable).length;
   const available=modules.some(m=>m.installable);
   $("ag-launch-summary").textContent=available?count+" accessible app"+(count===1?"":"s"):"App status unavailable";
-  $("ag-learning-state").textContent=$("prep-learning-apps").children.length?$("prep-learning-apps").children.length+" accessible":"No accessible apps";
+  $("ag-learning-state").textContent=!available?"App status unavailable":$("prep-learning-apps").children.length?$("prep-learning-apps").children.length+" accessible":"No accessible apps";
 }
 async function refreshPreparedness(){
   const button=$("preparedness-refresh");button.disabled=true;
