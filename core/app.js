@@ -5,7 +5,6 @@ let pending=new Set(), jobSignature="",jobRenderSignature="",installationRenderS
 function error(message){ $("error").textContent=message; $("error").hidden=!message; }
 // Navigation changes presentation only. The server remains the authority for
 // administrative access; the existing hidden attributes and handlers stay intact.
-const narrowPortal=matchMedia("(max-width: 850px)");
 const portalSections=[
   ["home","Overview","Household overview"],
   ["apps","Apps","Application catalog"],
@@ -280,7 +279,8 @@ function syncPortal(name){
   selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
 }
 window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
-narrowPortal.addEventListener("change",()=>{if(!$("dashboard").hidden){portalSelection=null;selectPortalSection(portalDefault());}});
+// The shell is responsive through CSS. Resizing must not reset the active page,
+// resource tab, app details or unsaved form state.
 function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
