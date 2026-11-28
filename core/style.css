@@ -138,3 +138,21 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
   #ag-app-detail-tabs button{flex:1;min-width:80px;font-size:.8rem}
 }
 @media(forced-colors:active){#ag-app-detail-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
+
+
+/* Resource views: independent focused sections, shared forms and live results. */
+#ag-resource-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;margin-bottom:12px;border-bottom:1px solid var(--ag-border)}
+#ag-resource-tabs button{background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border);font-size:.82rem;padding:8px 12px}
+#ag-resource-tabs button[aria-pressed=true]{background:var(--ag-accent);color:var(--ag-onAccent)}
+[data-ag-resource-hidden]{display:none!important}
+#households [data-ag-household]+[data-ag-household]{margin-top:1.1rem}
+#households h3{margin-top:.8rem}
+#households #household-list,#households #location-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+#households #location-list article,#households #household-list article{overflow-wrap:anywhere;min-width:0}
+#households #inventory-overview-results{display:grid;gap:8px;margin:.7rem 0}
+#households #inventory-connections,#households #native-locations{display:grid;gap:8px;margin:.7rem 0}
+@media(max-width:850px){
+  #ag-resource-tabs{gap:4px}
+  #ag-resource-tabs button{flex:1 0 auto;font-size:.75rem;padding:7px 9px;min-height:44px}
+}
+@media(forced-colors:active){#ag-resource-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
