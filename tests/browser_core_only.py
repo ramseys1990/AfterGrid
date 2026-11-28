@@ -74,6 +74,10 @@ def main():
                     expect(page.locator("#preparedness")).to_be_visible(timeout=20000)
                     assert not page.request.get(BASE+"/api/status").json()["selection_pending"]
                     expect(page.locator('[data-ag-section="setup"]')).to_have_count(0)
+                    assert page.locator("#preparedness-grid article").count()==6
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
+                    assert page.locator("body > header").evaluate("e => getComputedStyle(e).flexWrap")=="nowrap"
+                    assert page.locator("#preparedness-grid").evaluate("e => e.getBoundingClientRect().height") < 750
                     shot("mobile-core-only-overview")
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
@@ -84,6 +88,15 @@ def main():
                     page.locator("#auth").click()
                     expect(page.locator("#auth")).to_have_text("Administrator login")
                     expect(page.locator('[data-ag-section="system"]')).to_have_count(0)
+                    page.locator('[data-ag-section="apps"]').click()
+                    expect(page.locator("#catalog article")).to_have_count(0)
+                    expect(page.locator("#ag-catalog-count")).to_have_text("No accessible apps yet.")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
+                    page.locator('[data-ag-section="all"]').click()
+                    expect(page.locator("#ag-applications")).to_be_visible()
+                    page.locator('[data-ag-section="home"]').click()
                     for width,height,label in ((390,844,"mobile"),(1440,900,"desktop")):
                         page.set_viewport_size({"width":width,"height":height})
                         page.locator('[data-ag-section="home"]').click()
