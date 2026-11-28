@@ -15,7 +15,42 @@ const portalSections=[
   ["setup","Setup","Optional application setup"],
   ["all","All","All accessible sections"]
 ];
-let portalSelection=null,portalRole=null,portalModules=[];
+let portalSelection=null,portalRole=null,portalModules=[],resourceSelection=null;
+const resourceSections=[["library","Library",true],["maps","Map downloads",true],["routing","Routing",true],["downloads","Downloads",true],["directory","Households",false],["inventory","Live inventory",true],["connections","Connections",true],["all","All",false]];
+function resourceTarget(target){
+  if(!target)return null;
+  return target.closest("[data-ag-household]")?.dataset.agHousehold|| (target.closest("[data-ag-resource]")?.dataset.agResource==="household"?"directory":target.closest("[data-ag-resource]")?.dataset.agResource)||null;
+}
+function syncResourceView(){
+  const active=portalSelection==="resources",nav=$("ag-resource-tabs");
+  const allowed=resourceSections.filter(([, ,adminOnly])=>!adminOnly||status?.admin);
+  if(!allowed.some(([id])=>id===resourceSelection))resourceSelection=status?.admin?"library":"directory";
+  nav.hidden=!active;
+  const signature=allowed.map(([id])=>id).join(",");
+  if(nav.dataset.signature!==signature){
+    nav.dataset.signature=signature;nav.replaceChildren();
+    for(const [id,label] of allowed){
+      const b=document.createElement("button");b.type="button";b.dataset.agResourceTab=id;b.textContent=label;
+      b.addEventListener("click",()=>{selectResource(id);});nav.append(b);
+    }
+  }
+  for(const b of nav.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.agResourceTab===resourceSelection));
+  const selected=active?resourceSelection:"all",household=["directory","inventory","connections"].includes(selected);
+  for(const node of $("dashboard").querySelectorAll("[data-ag-resource]"))node.toggleAttribute("data-ag-resource-hidden",selected!=="all"&&(node.dataset.agResource==="household"?!household:node.dataset.agResource!==selected));
+  for(const node of $("households").querySelectorAll("[data-ag-household]"))node.toggleAttribute("data-ag-resource-hidden",selected!=="all"&&node.dataset.agHousehold!==selected);
+  // Avoid a large empty administrative container in a household-only section.
+  if(active)$("admin").toggleAttribute("data-ag-page-hidden",!status?.admin||household);
+}
+function selectResource(id){
+  if(!resourceSections.some(([key,,adminOnly])=>key===id&&(!adminOnly||status?.admin)))return;
+  resourceSelection=id;
+  if(portalSelection!=="resources")selectPortalSection("resources");
+  syncResourceView();
+}
+function revealResource(target){
+  const id=resourceTarget(target);
+  if(portalSelection==="resources"&&id)selectResource(id);
+}
 let catalogLayout="grid",selectedApplication=null,applicationSection="service",credentialGeneration=0;
 const applicationSections=[["service","Service"],["maintenance","Maintenance"],["advanced","Advanced"]];
 function clearRevealedCredentials(){
@@ -131,7 +166,7 @@ function renderPortalSearch(){
       if(entry.group==="apps"&&entry.target){clearCatalogFilters();openApplication(entry.target.slice(4));return;}
       selectPortalSection(entry.group,true);
       const target=entry.target&&$(entry.target);
-      if(target){target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
+      if(target){revealResource(target);target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
     });results.append(b);
   }
   if(!matches.length){const p=document.createElement("p");p.textContent="No matching portal pages.";results.append(p);}
@@ -170,7 +205,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
   $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
   $("ag-workspace").textContent=status?.admin?"Administration · "+allowed.find(([key])=>key===id)[2]:"Household · "+allowed.find(([key])=>key===id)[2];
-  syncApplicationView();applyCatalogFilters();
+  syncApplicationView();applyCatalogFilters();syncResourceView();
   if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 function fragmentSection(){
@@ -183,7 +218,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;portalModules=[];selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -195,7 +230,7 @@ function syncPortal(name){
   }
   selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
 }
-window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);document.getElementById(location.hash.slice(1))?.scrollIntoView();}}});
+window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);target?.scrollIntoView();}}});
 narrowPortal.addEventListener("change",()=>{if(!$("dashboard").hidden){portalSelection=null;selectPortalSection(portalDefault());}});
 function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
@@ -217,7 +252,7 @@ async function refresh(){
   if(!status.setup_required){
     if(status.admin){refreshCoreUpdate().catch(()=>{});await renderJobs();await renderInstallationSummary();refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;});}
     await renderModules();
-    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-"))openApplication(location.hash.slice(5),false);else deepLink.scrollIntoView();}
+    const deepLink=document.getElementById(location.hash.slice(1));if(deepLink&&fragmentSection()===portalSelection){if(location.hash.startsWith("#app-"))openApplication(location.hash.slice(5),false);else{revealResource(deepLink);deepLink.scrollIntoView();}}
     await refreshPreparedness();
     await refreshHouseholds();
   }
@@ -1351,7 +1386,7 @@ function showNativeLocations(module,locations){
       const form=$("location-form");form.reset();
       form.elements.module.value=module;form.elements.native_id.value=l.native_id;form.elements.label.value=l.label;
       if(existing)for(const key of ["id","owner_id","storage_id"])form.elements[key].value=existing[key]??"";
-      form.scrollIntoView();
+      revealResource(form);form.scrollIntoView();
     });
     root.append(row);
   }
