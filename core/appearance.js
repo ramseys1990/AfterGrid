@@ -48,7 +48,11 @@
   function mount(){
     const header=doc.querySelector("body > header");if(!header||doc.getElementById("ag-appearance"))return;
     const box=doc.createElement("details");box.className="ag-appearance";box.id="ag-appearance";
-    const summary=doc.createElement("summary");summary.textContent="Appearance";box.append(summary);
+    const summary=doc.createElement("summary");summary.setAttribute("aria-label","Appearance");summary.title="Appearance";
+    const icon=doc.createElementNS("http://www.w3.org/2000/svg","svg"),shape=doc.createElementNS("http://www.w3.org/2000/svg","path");
+    for(const [k,v] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.7","stroke-linecap":"round","aria-hidden":"true"}))icon.setAttribute(k,v);
+    shape.setAttribute("d","M12 3a9 9 0 1 0 9 9A9 9 0 0 0 12 3z M12 3v18 M12 7a5 5 0 0 1 0 10");icon.append(shape);
+    const label=doc.createElement("span");label.textContent="Appearance";summary.append(icon,label);box.append(summary);
     const fields=doc.createElement("div");fields.className="ag-appearance-fields";box.append(fields);
     function select(label,key,items){
       const wrap=doc.createElement("label");wrap.textContent=label;
