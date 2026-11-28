@@ -283,6 +283,14 @@ def create_app(data_dir=None):
     def style():
         return FileResponse(ROOT / "style.css", media_type="text/css")
 
+    @api.get("/theme.css")
+    def theme_stylesheet():
+        return FileResponse(ROOT / "theme.css", media_type="text/css")
+
+    @api.get("/appearance.js")
+    def appearance_script():
+        return FileResponse(ROOT / "appearance.js", media_type="text/javascript")
+
     @api.get("/app.js")
     def javascript():
         return FileResponse(ROOT / "app.js", media_type="text/javascript")
