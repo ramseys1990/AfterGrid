@@ -174,3 +174,25 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 @media(max-width:850px){.ag-pace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#ag-comms-tabs button{flex:1 0 auto;font-size:.8rem}}
 @media(max-width:340px){.ag-pace-grid{grid-template-columns:1fr}}
 @media(forced-colors:active){#ag-comms-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
+
+
+/* System and activity views retain the original operations and evidence. */
+#ag-system-tabs,#ag-activity-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;margin-bottom:12px;border-bottom:1px solid var(--ag-border)}
+#ag-system-tabs button,#ag-activity-tabs button{background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border);font-size:.82rem;padding:8px 12px}
+#ag-system-tabs button[aria-pressed=true],#ag-activity-tabs button[aria-pressed=true]{background:var(--ag-accent);color:var(--ag-onAccent)}
+[data-ag-maintenance-hidden]{display:none!important}
+#backup-manager [data-ag-backup]+[data-ag-backup], [data-ag-activity]+[data-ag-activity]{margin-top:1.2rem}
+#backup-manager [data-ag-backup]{min-width:0;overflow-wrap:anywhere}
+#backup-manager [data-ag-backup] button,#core-update-manager button,#update-manager button{margin:.25rem .2rem .25rem 0}
+#backup-health-result details,#installation-summary article,#jobs article{padding:12px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);background:var(--ag-bg);margin:.6rem 0}
+#backup-health-result summary,#jobs summary{cursor:pointer;padding:6px 0;overflow-wrap:anywhere}
+#backup-health-result details p{margin:.5rem 0}
+#installation-summary article,#jobs article{min-width:0;overflow-wrap:anywhere}
+#jobs pre{max-height:280px;overflow:auto;white-space:pre-wrap}
+#core-update-result:not(:empty),#backup-core-result:not(:empty),#backup-schedule-result:not(:empty){border-left:3px solid var(--ag-accent);padding:8px 12px;background:var(--ag-bg);overflow-wrap:anywhere}
+@media(max-width:850px){
+  #ag-system-tabs,#ag-activity-tabs{gap:4px}
+  #ag-system-tabs button,#ag-activity-tabs button{flex:1 0 auto;font-size:.75rem;padding:7px 9px;min-height:44px}
+  #backup-manager [data-ag-backup] button,#core-update-manager button,#update-manager button{max-width:100%;white-space:normal}
+}
+@media(forced-colors:active){#ag-system-tabs button[aria-pressed=true],#ag-activity-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
