@@ -2,6 +2,15 @@
 (()=>{
   const $=id=>document.getElementById(id);
   let canEdit=false;
+  const mobileComms=matchMedia("(max-width: 850px)");
+  function selectComms(id){
+    if(!["plans","devices","services","all"].includes(id))return;
+    for(const section of document.querySelectorAll("[data-ag-comms-section]"))section.toggleAttribute("data-ag-comms-hidden",id!=="all"&&section.dataset.agCommsSection!==id);
+    for(const button of $("ag-comms-tabs").querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.agCommsTab===id));
+  }
+  for(const button of $("ag-comms-tabs").querySelectorAll("button"))button.addEventListener("click",()=>selectComms(button.dataset.agCommsTab));
+  selectComms(mobileComms.matches?"plans":"all");
+  mobileComms.addEventListener("change",()=>selectComms(mobileComms.matches?"plans":"all"));
   async function api(path,body){
     const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const data=await r.json();if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed");return data;
@@ -28,7 +37,12 @@
     }
     for(const p of data.plans){
       const card=document.createElement("article");add(card,"h3",p.name);add(card,"p",p.scope||"Shared plan");
-      for(const level of ["primary","alternate","contingency","emergency"]){add(card,"h4",level.toUpperCase());add(card,"p",p.steps[level]);}
+      const steps=document.createElement("div");steps.className="ag-pace-grid";
+      for(const level of ["primary","alternate","contingency","emergency"]){
+        const stage=document.createElement("div");stage.className="ag-pace-stage";
+        add(stage,"h4",level.charAt(0).toUpperCase()+" · "+level.charAt(0).toUpperCase()+level.slice(1));add(stage,"p",p.steps[level]);steps.append(stage);
+      }
+      card.append(steps);
       add(card,"small","Updated "+new Date(p.updated*1000).toLocaleString());
       if(canEdit){button(card,"Edit",()=>edit("plan",p));button(card,"Delete",()=>remove("plan",p.id));}$("plans").append(card);
     }
