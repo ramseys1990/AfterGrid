@@ -141,3 +141,7 @@ Physical phone navigation and WAN-isolated LAN checks are pending. The Kiwix art
 ### Household favorites
 
 PR #33 completes the household landing row. The app catalog offers a browser-local favorite toggle and the household overview links to favorites that are currently accessible. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46194205646) passed for adding, removing, reloading, stopped apps and administrator-only app visibility using disposable catalog fixtures. Phase 4 is now 11/20. Live CT115 and phone acceptance remain open.
+
+### Polling and keyboard focus
+
+PR #34 preserves focus on matching activity and download controls when rows change. When a focused action disappears, focus moves to its containing panel without scrolling. Unchanged download responses leave the rendered controls in place. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46196005807) verified that job logs stay open, retry focus survives a job update, and focus falls back to the panel when retry becomes unavailable. Broader polling, operation-specific error guidance and backup coverage wording remain open. Phase 4 stays at 11/20.
