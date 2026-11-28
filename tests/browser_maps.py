@@ -3,10 +3,18 @@
 Block every off-server browser request. This is not a physical WAN outage or
 server-side network isolation test. Uses the pinned raster fixture and OSM PBF.
 """
+import os
+from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 
 BASE="http://127.0.0.1:8080"
+
+def capture(page,name):
+    directory=os.environ.get("AFTERGRID_UI_SCREENSHOTS")
+    if not directory:return
+    root=Path(directory);root.mkdir(parents=True,exist_ok=True)
+    page.screenshot(path=str(root/(name+".png")),full_page=True,animations="disabled")
 
 def browser_first_run():
     """Exercise real selection review before the disposable first-run batch."""
@@ -26,6 +34,7 @@ def browser_first_run():
             expect(page.locator('#wizard-options input[value="kiwix"]')).to_be_visible(timeout=30000)
             expect(page.locator("#wizard-options input:checked")).to_have_count(0)
             expect(page.locator("#ag-wizard-count")).to_contain_text("Core only")
+            capture(page,"native-mobile-setup-selection")
             page.locator("#skip-wizard").click()
             expect(page.locator("#ag-wizard-review")).to_be_visible()
             expect(page.locator("#ag-wizard-review-list")).to_contain_text("Core only")
@@ -41,6 +50,7 @@ def browser_first_run():
             expect(page.locator("#wizard")).to_be_visible()
             page.locator('#wizard-form button[type="submit"]').click()
             expect(page.locator("#ag-wizard-review-list li")).to_have_count(2)
+            capture(page,"native-desktop-setup-review")
             page.locator("#ag-wizard-back").click()
             expect(page.locator("#wizard-options input:checked")).to_have_count(2)
             page.locator('#wizard-form button[type="submit"]').click()
@@ -139,6 +149,7 @@ def browser_maps():
             expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
             expect(page.locator("#preparedness")).to_be_visible()
             expect(page.locator("#catalog")).to_be_hidden()
+            capture(page,"native-mobile-household")
             page.locator('[data-ag-section="apps"]').click()
             expect(page.locator("#catalog")).to_be_visible()
             expect(page.locator("#catalog article").first).to_be_visible()
@@ -236,6 +247,7 @@ def browser_maps():
             page.locator('[data-ag-system-tab="recovery"]').click()
             expect(page.locator("#backup-core-snapshot")).to_be_visible()
             expect(page.locator("#backup-core-verify")).to_be_visible()
+            capture(page,"native-desktop-recovery")
             expect(page.locator("#backup-manifest-generate")).to_be_visible()
             expect(page.locator("#backup-schedule-load")).to_be_hidden()
             page.locator('[data-ag-system-tab="all"]').click()
@@ -260,6 +272,7 @@ def browser_maps():
             expect(page.locator("#inventory-connect")).to_be_hidden()
             page.locator('[data-ag-resource-tab="inventory"]').click()
             expect(page.locator("#inventory-overview-form")).to_be_visible()
+            capture(page,"native-desktop-inventory")
             expect(page.locator("#household-form")).to_be_hidden()
             page.locator('[data-ag-resource-tab="connections"]').click()
             expect(page.locator("#inventory-connect")).to_be_visible()
@@ -283,11 +296,13 @@ def browser_maps():
             page.locator('[data-ag-section="apps"]').click()
             page.locator("#app-kiwix [data-ag-open-app]").click()
             expect(page.locator("#ag-app-detail-name")).to_have_text(page.locator("#app-kiwix h3").inner_text())
+            capture(page,"native-desktop-app-detail")
             expect(page.locator("#catalog article:visible")).to_have_count(1)
             expect(page.locator('#app-kiwix [data-ag-app-section="service"]')).to_be_visible()
             expect(page.locator('#app-kiwix [data-ag-app-section="maintenance"]')).to_be_hidden()
             page.locator('[data-ag-app-tab="maintenance"]').click()
             expect(page.locator('#app-kiwix [data-ag-app-section="maintenance"]')).to_be_visible()
+            capture(page,"native-desktop-app-maintenance")
             expect(page.locator('#app-kiwix [data-ag-app-section="service"]')).to_be_hidden()
             page.locator('[data-ag-app-tab="advanced"]').click()
             expect(page.locator('#app-kiwix [data-ag-app-section="advanced"]')).to_contain_text("Existing application data is retained")
@@ -320,6 +335,7 @@ def browser_maps():
             expect(page.locator("#plan")).to_be_visible(timeout=30000)
             page.set_viewport_size({"width":390,"height":844})
             expect(page.locator('[data-ag-comms-tab="plans"]')).to_have_attribute("aria-pressed","true")
+            capture(page,"native-mobile-pace")
             page.locator("#plan [name=name]").fill("Unsaved draft")
             page.locator('[data-ag-comms-tab="devices"]').click()
             expect(page.locator("#device")).to_be_visible()
@@ -342,6 +358,7 @@ def browser_maps():
             expect(page.locator("#ag-appearance summary")).to_be_focused()
 
             expect(page.locator("#map canvas.maplibregl-canvas")).to_be_visible()
+            capture(page,"native-desktop-map")
             assert 206 in range_responses,range_responses
             page.locator("#route-form [name=start]").fill("9.5209,47.1394")
             page.locator("#route-form [name=end]").fill("9.5238,47.1417")
@@ -365,6 +382,7 @@ def browser_maps():
             page.locator("#route-form button").first.click()
             expect(page.locator("#route-message")).to_contain_text("Primary route:",timeout=45000)
             expect(page.locator("body")).to_have_attribute("data-route-ready","true",timeout=30000)
+            capture(page,"native-desktop-route")
             page.locator("#route-details summary").click()
             expect(page.locator("#route-directions li").first).to_be_visible()
             page.locator("#place-panel summary").click()
