@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="210" viewBox="0 0 960 210" role="img" aria-labelledby="title desc">
+  <title id="title">AfterGrid — Life beyond the grid.</title>
+  <desc id="desc">AfterGrid wordmark and hexagonal mountain symbol on the Overwatch dark palette.</desc>
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#35483A" stroke-width="1" opacity=".35"/></pattern>
+    <linearGradient id="bg"><stop stop-color="#101713"/><stop offset="1" stop-color="#233829"/></linearGradient>
+  </defs>
+  <rect x="1" y="1" width="958" height="208" rx="16" fill="url(#bg)" stroke="#35483A" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="206" rx="15" fill="url(#grid)"/>
+  <g transform="translate(76 46) scale(2.9)" color="#9ECB85">
+    <path d="M20 2.5 36.5 12v16L20 37.5 3.5 28V12Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M8 29 20 9l12 20h-7l-5-9-5 9Z" fill="currentColor"/>
+    <path d="M17 32h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="218" y="108" font-size="70" font-weight="700" fill="#F1F5EE">After<tspan fill="#9ECB85">Grid</tspan></text>
+    <text x="222" y="146" font-size="25" letter-spacing=".4" fill="#CFDCCD">Life beyond the grid.</text>
+    <text x="223" y="174" font-size="12" letter-spacing="2.6" fill="#9ECB85">OFFLINE-FIRST  /  SELF-HOSTED  /  OPEN SOURCE</text>
+  </g>
+</svg>
