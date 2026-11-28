@@ -63,7 +63,7 @@
     controls={theme:select("Theme","theme",available.map(t=>[t.id,t.name])),mode:select("Color mode","mode",[["dark","Dark"],["light","Light"],["system","Follow system"]]),density:select("Density","density",[["comfortable","Comfortable"],["compact","Compact"]])};
     const motionLabel=doc.createElement("label");motionLabel.className="ag-motion";
     const motion=doc.createElement("input");motion.type="checkbox";motion.id="ag-motion";controls.motion=motion;motionLabel.append(motion,doc.createTextNode("Reduce motion"));fields.append(motionLabel);
-    motion.addEventListener("change",()=>{prefs=normalize({...prefs,motion:motion.checked});save();});
+    motion.addEventListener("change",()=>{prefs=normalize({...prefs,motion:motion.checked},available,defaultId);save();});
     const reset=doc.createElement("button");reset.type="button";reset.id="ag-appearance-reset";reset.textContent="Reset appearance";reset.addEventListener("click",()=>{prefs=normalize(null);save();});fields.append(reset);
     const hint=doc.createElement("p");hint.textContent="Applies to this browser only. Native applications keep their own appearance.";fields.append(hint);const manage=doc.createElement("a");manage.href="/themes";manage.textContent="Installed themes and management";fields.append(manage);
     box.addEventListener("keydown",e=>{if(e.key==="Escape"&&box.open){e.preventDefault();e.stopPropagation();box.open=false;summary.focus();}});
