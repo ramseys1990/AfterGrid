@@ -1,4 +1,4 @@
-name: Marketplace staged content acceptance
+name: Marketplace published content acceptance
 on:
   workflow_dispatch:
   pull_request:
@@ -17,16 +17,16 @@ jobs:
           persist-credentials: false
       - name: Build existing core image
         run: docker build -t aftergrid-m2-staged:smoke core
-      - name: Fetch exact draft and acquire both archives through actual core API
+      - name: Refresh actual published main catalog and acquire both archives through core API
         run: |
           mkdir "$RUNNER_TEMP/m2-staged"
-          docker run --rm --user "$(id -u):$(id -g)" \
+          docker run --rm -e AFTERGRID_TEST_PUBLISHED_CONTENT=1 --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-staged:/fixture" \
             -v "$PWD/tests:/tests:ro" \
             aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py prepare /fixture
       - name: Verify exported catalog and restored library in network-none container
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" \
+          docker run --rm --network none -e AFTERGRID_TEST_PUBLISHED_CONTENT=1 --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-staged:/fixture" \
             -v "$PWD/tests:/tests:ro" \
             aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py verify /fixture
