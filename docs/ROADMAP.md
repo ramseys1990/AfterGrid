@@ -31,6 +31,10 @@ After 1.0, build the [curated GitHub-hosted marketplace](MARKETPLACE.md) in six 
 
 These are planning additions only. Preserve existing Phase 3/4 and release acceptance records; do not make marketplace availability a v1.0 release gate. Marketplace development implementation and hosted checks are recorded in the marketplace plan; actual appliance acceptance remains pending.
 
+## Geographic discovery and regional packs — M2 follow-on
+
+Operator-requested 2026-11-29: [G1–G6 plan and checklist](GEOGRAPHIC_DISCOVERY.md). Official Geofabrik lightweight/full geographic indexes, global searchable region hierarchy with offline cache, accessible world picker, editable Southeast/Northeast/Midwest/PNW and other regional presets, official combined extracts where appropriate, bounded native multi-region estimates/downloads and verified map/graph readiness. Use current native limits until measured capacity and recovery checks justify changes. Track separately from the existing marketplace master 28 items, after baseline M2 and before broad regional catalog rollout; no new v1.0 gate or service. All six follow-on items are planned, not implemented.
+
 ## Optional usability enhancements — post-1.0
 
 Operator-approved additions to the roadmap. These are separately tracked future enhancements, not new 1.0 gates; basic accessible navigation, favorites, truthful status, job progress, documentation and four core themes remain in Phase 4. Sequence the following alongside the proposed 1.1–1.6 marketplace releases according to dependencies and maintainer capacity, without assigning mandatory release dates.
