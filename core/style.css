@@ -303,3 +303,7 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 #marketplace-list summary{cursor:pointer;min-height:32px;font-weight:650}
 #marketplace-status,#marketplace-count{font-size:.85rem;overflow-wrap:anywhere}
 @media(max-width:600px){#marketplace-list{grid-template-columns:minmax(0,1fr)}#marketplace-refresh{min-height:44px;font-size:.85rem;padding:8px 12px}}
+
+.ag-market-auto{display:flex;align-items:center;gap:8px;font-size:.85rem;margin:.5rem 0 .2rem;min-height:44px}
+.ag-market-auto input{width:20px;height:20px;flex:none;accent-color:var(--ag-accent)}
+#marketplace-auto-status{margin-bottom:.6rem}
