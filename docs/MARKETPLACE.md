@@ -81,6 +81,8 @@ Exit: an ordinary administrator can discover and install a reviewed theme and us
 - [ ] Test bad checksum, unsupported format, traversal, insufficient space, interrupted download, offline reading, removal/retention and backup coverage. Document USB/local import where supported.
 Exit: discover and acquire a reviewed pack, verify native use offline, preserve prior content through failure and removal.
 
+Operator workflow: [Offline content download, local/USB import, retention and recovery](OFFLINE_CONTENT.md).
+
 **Operator-requested geographic discovery follow-on (2026-11-29):** [G1–G6 — Geofabrik index, searchable world catalog and multi-region presets](GEOGRAPHIC_DISCOVERY.md). Use official lightweight/full indexes, cached offline search, curated US regional groups and global multi-selection, actual native estimates and independently verified map/routing readiness. Sequence after the current M2 baseline, track separately from the 28-item checklist, preserve existing native limits and do not mark planned work implemented. Coordinate with M2 acceptance and complete before broad regional marketplace rollout.
 
 ### M3 — Reviewed community modules (proposed 1.3)
