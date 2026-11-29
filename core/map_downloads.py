@@ -8,11 +8,34 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 RESERVE=512*1024**2
 LIMIT=4*1024**3
 ACTIVE={"estimating","downloading","verifying"}
+
+BUILD_ORIGIN = "https://build.protomaps.com/"
+
+
+def latest_build(today=None):
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for days_ago in range(7):
+        build = (today - datetime.timedelta(days=days_ago)).strftime("%Y%m%d")
+        request = urllib.request.Request(BUILD_ORIGIN + build + ".pmtiles", method="HEAD")
+        try:
+            with opener.open(request, timeout=4) as response:
+                if response.status == 200:
+                    return build
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise ValueError("Map source unavailable. Retry or choose a build date under Advanced.") from exc
+        except (OSError, urllib.error.URLError) as exc:
+            raise ValueError("Map source unavailable. Retry or choose a build date under Advanced.") from exc
+    raise ValueError("No recent published map build found. Choose a build date under Advanced.")
+
 
 def validate(build,bbox,zoom):
     if not re.fullmatch(r"[0-9]{8}",build):
@@ -42,7 +65,7 @@ def estimate_bytes(log):
 
 def command(job,path,dry=False):
     validate(job["build"],job["bbox"],job["zoom"])
-    args=["pmtiles","extract","https://build.protomaps.com/"+job["build"]+".pmtiles",
+    args=["pmtiles","extract",BUILD_ORIGIN+job["build"]+".pmtiles",
           str(path),"--bbox="+",".join(str(x) for x in job["bbox"]),
           "--maxzoom="+str(job["zoom"]),"--download-threads=2"]
     if dry: args.append("--dry-run")
@@ -109,7 +132,7 @@ class MapDownloads:
         self.thread.start()
 
     def estimate(self,build,bbox,zoom):
-        validate(build,bbox,zoom)
+        validate(build or datetime.date.today().strftime("%Y%m%d"),bbox,zoom)
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("A map operation is running")
@@ -160,6 +183,8 @@ class MapDownloads:
             with tempfile.TemporaryDirectory(prefix=".extract-",dir=self.content) as tmp:
                 path=Path(tmp)/"archive.pmtiles"
                 if phase=="estimating":
+                    if not job["build"]:
+                        job={**job,"build":latest_build()}
                     self.run(command(job,path,True),300)
                     size=estimate_bytes(self.log.read_text(errors="replace"))
                     with self.lock:

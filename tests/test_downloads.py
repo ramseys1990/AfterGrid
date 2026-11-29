@@ -146,3 +146,35 @@ def test_local_remove_restore_and_purge(tmp_path,monkeypatch):
     try:
         with pytest.raises(ValueError,match="running"):manager.local_action("test.zim","index")
     finally:manager.operation.release()
+
+
+def test_browser_import_preserves_existing_archives(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from core import downloads as library
+    from core.app import create_app
+
+    content = tmp_path / "kiwix"
+    content.mkdir()
+    monkeypatch.setenv("AFTERGRID_KIWIX_CONTENT", str(content))
+    (tmp_path / "setup-token").write_text("test-token")
+    archive = b"ZIM\x04" + bytes(96)
+    headers = {"Origin": "http://testserver", "Content-Type": "application/octet-stream"}
+    endpoint = "/api/admin/content/import"
+    monkeypatch.setattr(library, "index_archive", lambda *_: None)
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(endpoint, params={"name": "local.zim"}, content=archive, headers=headers).status_code == 401
+        setup = {"username": "admin", "password": "long test password", "token": "test-token"}
+        assert client.post("/api/setup", json=setup, headers=headers | {"Content-Type": "application/json"}).status_code == 201
+        assert client.post(endpoint, params={"name": "local.zim"}, content=archive, headers={"Content-Type": headers["Content-Type"]}).status_code == 403
+        assert client.post(endpoint, params={"name": "../local.zim"}, content=archive, headers=headers).status_code == 409
+        assert client.post(endpoint, params={"name": "local.zim"}, content=bytes(100), headers=headers).status_code == 409
+        assert client.post(endpoint, params={"name": "local.zim"}, content=archive, headers=headers).status_code == 201
+        assert client.post(endpoint, params={"name": "local.zim"}, content=archive + b"x", headers=headers).status_code == 409
+        assert (content / "local.zim").read_bytes() == archive
+
+        def reject(*_):
+            raise ValueError("Malformed archive")
+        monkeypatch.setattr(library, "index_archive", reject)
+        assert client.post(endpoint, params={"name": "broken.zim"}, content=archive, headers=headers).status_code == 409
+        assert not (content / "broken.zim").exists()
+        assert not (content / ".browser-upload.part").exists()

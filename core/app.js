@@ -12,7 +12,7 @@ const portalSections=[
   ["system","System","Updates and backup"],
   ["activity","Activity","Installation and activity"],
   ["setup","Setup","Optional application setup"],
-  ["all","All","All accessible sections"]
+  ["all","All","Browse all sections"]
 ];
 let portalSelection=null,portalRole=null,portalModules=[],resourceSelection=null;
 const resourceSections=[["library","Library",true],["maps","Map downloads",true],["routing","Routing",true],["downloads","Downloads",true],["directory","Households",false],["inventory","Live inventory",true],["connections","Connections",true],["all","All",false]];
@@ -74,6 +74,7 @@ function syncMaintenanceViews(){
 function selectSystem(id){
   if(!status?.admin||!systemSections.some(([key])=>key===id))return;
   systemSelection=id;if(portalSelection!=="system")selectPortalSection("system");syncMaintenanceViews();
+  if(id==="schedules")void loadBackupSchedules();
 }
 function selectActivity(id){
   if(!status?.admin||!activitySections.some(([key])=>key===id))return;
@@ -102,8 +103,9 @@ function syncApplicationView(){
   const active=portalSelection==="apps"&&!!selectedApplication;
   $("ag-app-detail-heading").hidden=!active;
   $("ag-catalog-heading").hidden=active;$("ag-catalog-intro").hidden=active;
-  $("ag-applications").querySelector(".ag-catalog-filters").hidden=active;
-  $("ag-catalog-count").hidden=active;$("ag-catalog-refresh").hidden=active;
+  const simpleCatalog=!status?.admin&&$("catalog").children.length<=3;
+  $("ag-applications").querySelector(".ag-catalog-filters").hidden=active||simpleCatalog;
+  $("ag-catalog-count").hidden=active;$("ag-catalog-refresh").hidden=active||simpleCatalog;
   $("catalog").dataset.agDetail=active?"true":"false";
   $("catalog").dataset.agBrowse=portalSelection==="apps"&&!active?"true":"false";
   if(active){
@@ -127,11 +129,12 @@ function openApplication(id,focus=true){
   const card=$("app-"+id);if(!card)return;
   clearRevealedCredentials();selectedApplication=id;applicationSection="service";
   selectPortalSection("apps",false,true);
+  if(focus)writePortalHash("app-"+id);
   syncApplicationView();
   if(focus){$("ag-app-detail-name").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 $("ag-app-back").addEventListener("click",()=>{
-  const previous=selectedApplication;clearRevealedCredentials();selectedApplication=null;syncApplicationView();applyCatalogFilters();
+  const previous=selectedApplication;clearRevealedCredentials();selectedApplication=null;writePortalHash("ag-applications");syncApplicationView();applyCatalogFilters();
   const button=previous&&$("app-"+previous)?.querySelector("[data-ag-open-app]");
   if(button&&!button.closest("[hidden]"))button.focus();else $("ag-catalog-query").focus();
 });
@@ -169,7 +172,7 @@ for(const b of document.querySelectorAll("[data-ag-layout]"))b.addEventListener(
   try{localStorage.setItem("aftergrid-catalog-layout-v1",catalogLayout);}catch{}
 });
 applyCatalogLayout();
-const portalIcons={knowledge:"M12 6C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 2v15",navigation:"M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",communications:"M12 10v11 M8 21h8 M8 7a6 6 0 0 0 0 7 M16 7a6 6 0 0 1 0 7 M5 4a10 10 0 0 0 0 13 M19 4a10 10 0 0 1 0 13 M12 10h.01",learning:"M3 8l9-5 9 5-9 5z M6 10v7l6 4 6-4v-7 M21 8v7",account:"M20 21v-2a8 8 0 0 0-16 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8",home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
+const portalIcons={favorite:"m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z",knowledge:"M12 6C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 2v15",navigation:"M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",communications:"M12 10v11 M8 21h8 M8 7a6 6 0 0 0 0 7 M16 7a6 6 0 0 1 0 7 M5 4a10 10 0 0 0 0 13 M19 4a10 10 0 0 1 0 13 M12 10h.01",learning:"M3 8l9-5 9 5-9 5z M6 10v7l6 4 6-4v-7 M21 8v7",account:"M20 21v-2a8 8 0 0 0-16 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8",home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
 function portalIcon(id){
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
   for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.7","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))svg.setAttribute(key,value);
@@ -181,6 +184,7 @@ for(const link of $("preparedness").querySelectorAll('a[href="#households"],a[hr
   link.addEventListener("click",event=>{
     if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     event.preventDefault();
+    writePortalHash(link.hash.slice(1));
     if(link.hash==="#households"){resourceSelection="directory";selectPortalSection("resources",true);}
     else{clearCatalogFilters();selectPortalSection("apps",true);}
   });
@@ -198,7 +202,7 @@ let searchReturn=null;
 function portalSearchEntries(){
   const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
   entries.push({label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
-  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
+  if(status?.admin)entries.push(...[["Kiwix content manager","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
   entries.push(...portalModules.filter(m=>status?.admin||m.accessible).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
   return entries;
 }
@@ -217,7 +221,7 @@ function renderPortalSearch(){
       if(target){revealResource(target);revealMaintenance(target);target.scrollIntoView({block:"start"});target.setAttribute("tabindex","-1");target.focus({preventScroll:true});}
     });results.append(b);
   }
-  if(!matches.length){const p=document.createElement("p");p.textContent="No matching portal pages.";results.append(p);}
+  if(!matches.length){const p=document.createElement("p");p.textContent="No matching apps or pages.";results.append(p);}
 }
 function openPortalSearch(){
   if($("dashboard").hidden||searchDialog.open)return;
@@ -239,18 +243,25 @@ const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system",
 function portalDefault(){
   return status?.admin&&status.selection_pending?"setup":"home";
 }
+function writePortalHash(value){
+  if(location.hash!=="#"+value)history.pushState(null,"","#"+value);
+}
 function selectPortalSection(id,moveFocus=false,keepApplication=false){
   if(!keepApplication){clearRevealedCredentials();selectedApplication=null;}
 
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   if(!allowed.some(([key])=>key===id))id=portalDefault();
   portalSelection=id;
-  const adminOnly=new Set(["system","activity","setup"]);
+  if(moveFocus&&!keepApplication){
+    const fragment=fragmentSection();
+    if(fragment!==id||location.hash.startsWith("#app-"))writePortalHash("section-"+id);
+  }
+  $("ag-section-index").hidden=id!=="all";
   for(const node of $("dashboard").querySelectorAll("[data-ag-group]")){
     const group=node.dataset.agGroup;
-    node.toggleAttribute("data-ag-page-hidden",(adminOnly.has(group)&&!status?.admin)||(id!=="all"&&id!==group));
+    node.toggleAttribute("data-ag-page-hidden",id!==group);
   }
-  $("admin").toggleAttribute("data-ag-page-hidden",id!=="all"&&!["resources","system","activity","setup"].includes(id));
+  $("admin").toggleAttribute("data-ag-page-hidden",!["resources","system","activity","setup"].includes(id));
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
   $("ag-workspace").textContent=status?.admin?"Administrator":"Household";
   syncApplicationView();applyCatalogFilters();syncResourceView();syncMaintenanceViews();
@@ -258,6 +269,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
 }
 function fragmentSection(){
   const hash=location.hash.slice(1);
+  if(hash.startsWith("section-"))return hash.slice(8);
   if(hash.startsWith("app-"))return "apps";
   if(hash==="households")return "resources";
   const target=document.getElementById(hash);
@@ -271,14 +283,20 @@ function syncPortal(name){
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
     nav.dataset.signature=signature;nav.replaceChildren();
+    const index=$("ag-section-index").querySelector("nav");index.replaceChildren();
     for(const [id,label,description] of allowed){
       const b=document.createElement("button");b.type="button";b.dataset.agSection=id;b.title=description;b.setAttribute("aria-label",label);b.setAttribute("aria-pressed","false");const span=document.createElement("span");span.className="ag-nav-label";span.textContent=label;b.append(portalIcon(id),span);
       b.addEventListener("click",()=>selectPortalSection(id,true));nav.append(b);
+      if(id!=="all"){
+        const link=document.createElement("button");link.type="button";link.className="ag-secondary";
+        link.dataset.agIndexSection=id;link.textContent=label;
+        link.addEventListener("click",()=>selectPortalSection(id,true));index.append(link);
+      }
     }
   }
-  selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
+  selectPortalSection(portalSelection||(status?.admin&&status.selection_pending?"setup":fragmentSection())||portalDefault(),false,true);
 }
-window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
+window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection()||portalDefault();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
 // The shell is responsive through CSS. Resizing must not reset the active page,
 // resource tab, app details or unsaved form state.
 function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
@@ -329,12 +347,21 @@ async function renderModules(){
       for(const [tag,value] of [["small",mod.category],["h3",mod.name],["p",mod.description],["small",mod.status]]){
         const node=document.createElement(tag);node.textContent=value;node.className="ag-app-meta";if(tag==="h3"){node.prepend(portalIcon(moduleIcon(mod.id)));}card.append(node);
       }
-      const open=document.createElement("button");open.type="button";open.dataset.agOpenApp=mod.id;open.textContent="View details";open.setAttribute("aria-label","View details for "+mod.name);open.addEventListener("click",()=>openApplication(mod.id));card.append(open);
+      const open=document.createElement("button");open.type="button";open.dataset.agOpenApp=mod.id;open.textContent="View details";open.setAttribute("aria-label","View details for "+mod.name);open.addEventListener("click",()=>openApplication(mod.id));const cardActions=document.createElement("div");cardActions.className="ag-app-card-actions";
+      if(launchable(mod)){
+        const launch=preparednessAppLink(mod);
+        if(mod.id==="routing"||mod.id==="maps"){launch.href="/maps";launch.removeAttribute("target");}
+        launch.textContent=mod.id==="kiwix"?"Open offline library":mod.id==="tak"?"Open communications":"Open app";
+        launch.setAttribute("aria-label",launch.textContent+" — "+mod.name);
+        cardActions.append(launch);open.className="ag-secondary";
+      }
+      cardActions.append(open);card.append(cardActions);
       if(launchable(mod)){
         const favorite=document.createElement("button");
-        favorite.type="button";
+        favorite.type="button";favorite.className="ag-secondary";
         favorite.dataset.agFavorite=mod.id;
-        favorite.textContent="Favorite";
+        favorite.append(portalIcon("favorite"));
+        favorite.title="Favorite "+mod.name;
         favorite.setAttribute("aria-label","Favorite "+mod.name);
         favorite.setAttribute("aria-pressed",String(favoriteApps.has(mod.id)));
         favorite.addEventListener("click",()=>{
@@ -344,7 +371,7 @@ async function renderModules(){
           favorite.setAttribute("aria-pressed",String(favoriteApps.has(mod.id)));
           renderFavoriteApps(modules);
         });
-        card.append(favorite);
+        cardActions.append(favorite);
       }
       const service=document.createElement("div");service.dataset.agAppSection="service";card.append(service);
       if(mod.installable && mod.status==="running" && (!mod.admin_only||status.admin) && (!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname))){
@@ -354,7 +381,7 @@ async function renderModules(){
         }else{
           const link=document.createElement("a");
           const url=new URL(mod.shared&&mod.lan_url?mod.lan_url:location.href);if(mod.loopback_only)url.protocol="http:";url.port=mod.port;url.pathname="/";url.search="";url.hash="";
-          link.href=mod.id==="routing"?"/maps":url.href;link.textContent=mod.id==="routing"?"Open route planner":mod.id==="maps"?"Open native tile viewer":"Open application";link.target="_blank";link.rel="noopener noreferrer";service.append(link);
+          link.className="ag-service-launch";link.href=mod.id==="routing"?"/maps":url.href;link.textContent=mod.id==="routing"?"Open route planner":mod.id==="maps"?"Open native tile viewer":"Open application";link.target="_blank";link.rel="noopener noreferrer";service.append(link);
         }
         if(mod.id==="maps"){const styled=document.createElement("a");styled.href="/maps";styled.textContent="Open styled offline map";service.append(styled);}
       }
@@ -591,7 +618,7 @@ async function renderModules(){
         else if(mod.share_available&&mod.status==="running")actions.push("share");
         const controls=document.createElement("div");controls.className="controls";const maintenanceControls=document.createElement("div");maintenanceControls.className="controls";const removalControls=document.createElement("div");removalControls.className="controls";
         for(const action of actions){
-          const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action;b.addEventListener("click",async()=>{
+          const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action[0].toUpperCase()+action.slice(1);if(["stop","restart","unshare"].includes(action))b.className="ag-secondary";b.addEventListener("click",async()=>{
             if(action==="share"){
               const warning=mod.id==="homebox"?"Confirm you created your Homebox account. Sharing closes public registration.":mod.id==="grocy"?"Confirm you changed Grocy's default administrator password.":mod.id==="meshmonitor"?"MeshMonitor has a generated administrator password and disables anonymous access. Save the initial credentials (or use your existing native password), then sign in after sharing. Review native users and permissions before adding radios.":mod.id==="tak"?"Confirm native administrator enrollment and secure storage of the CA and credentials. Only authenticated TLS endpoints will be shared.":mod.id==="kolibri"?"Confirm Kolibri facility and administrator setup is complete and learner permissions are configured.":mod.id==="media"?"Confirm Jellyfin setup is complete, administrator password is set, remote access is disabled and local library permissions are configured.":mod.id==="notes"?"Confirm DokuWiki native setup is complete, ACLs are enabled, Closed Wiki is selected, public registration is disabled and users have appropriate access.":"Kopia uses its generated native administrator password. Keep it private.";
               if(!await confirmPortalAction(warning+" "+(mod.lan_dns?"Confirm local DNS is configured. ":"")+(mod.id==="tak"?"Continue only on a trusted LAN?":"LAN HTTP is unencrypted. Continue only on a trusted LAN?")))return;
@@ -796,7 +823,9 @@ $("backup-health-refresh").addEventListener("click",async()=>{
     const excluded=report.sources.length-supported.length;
     const attention=supported.filter(s=>["failed","interrupted","unknown","dispatching"].includes(s.schedule.result)||[s.latest_attempt,s.latest_verification_attempt].some(a=>a&&["failed","interrupted"].includes(a.state))||s.repository_at_inventory==="unavailable");
     const due=supported.filter(s=>s.schedule.enabled&&s.schedule.next_due<=report.observed_at);
-    line(root,supported.filter(s=>s.verified).length+" of "+supported.length+" reviewed sources have recorded verification of their latest successful capture. "+attention.length+" need review; "+due.length+" schedules due (may be deferred). The total includes supported optional sources even if they are not installed. "+excluded+" unsupported sources are excluded.");
+    const recorded=supported.filter(s=>s.snapshot_job||s.latest_attempt||s.schedule.enabled||attention.includes(s));
+    line(root,recorded.filter(s=>s.verified).length+" of "+recorded.length+" sources with backup activity verified. "+attention.length+" need review; "+due.length+" schedules due.");
+    line(root,(supported.length-recorded.length)+" supported sources without backup activity · "+excluded+" excluded.");
     if(report.maintenance_active||!report.managed_execution_enabled)line(root,"Managed scheduling deferred or disabled by recovery mode.");
     if(report.latest_retention_attempt)line(root,"Last retention operation: "+attempt(report.latest_retention_attempt));
     for(const s of report.sources){
@@ -824,7 +853,7 @@ $("kopia-status-check").addEventListener("click",async()=>{
   try{
     const result=await api("/api/admin/kopia/status");
     if(!status?.admin)return;
-    root.textContent="Repository: "+result.connection+(result.storage_type?" · "+result.storage_type:"")+". Snapshot and restore verification pending.";
+    root.textContent="Repository: "+result.connection+(result.storage_type?" · "+result.storage_type:"")+". See Backup health for recorded verification.";
     create.disabled=result.connection!=="not connected";
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
@@ -883,30 +912,51 @@ $("backup-policy-check").addEventListener("click",async()=>{
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{if(status?.admin){button.disabled=false;select.disabled=false;}}
 });
+let scheduleSources=null;
+function syncScheduleControls(){
+  const key=$("backup-schedule-source").value,row=scheduleSources?.sources[key];
+  const available=!!key&&!!scheduleSources?.execution_enabled;
+  $("backup-schedule-interval").value=row?.interval||"daily";
+  $("backup-schedule-interval").disabled=!available;
+  $("backup-schedule-enable").disabled=!available;
+  $("backup-schedule-enable").textContent=row?.enabled?"Save schedule":"Enable schedule";
+  $("backup-schedule-disable").disabled=!available||!row?.enabled;
+  $("backup-protected-create").disabled=!available;
+}
+$("backup-schedule-source").addEventListener("change",syncScheduleControls);
+function backupSourceLabel(key){
+  const [group,id]=key.split("/");
+  if(!id)return key==="core"?"AfterGrid settings":key==="worker"?"Module manager records":key;
+  const name=portalModules.find(module=>module.id===id)?.name||id;
+  return name+(group==="content"?" offline content":" app data");
+}
 async function loadBackupSchedules(){
   const root=$("backup-schedule-result"),select=$("backup-schedule-source");
+  const refresh=$("backup-schedule-load");
+  if(refresh.disabled)return;
+  refresh.disabled=true;
   const previous=select.value;
+  scheduleSources=null;
   select.disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;
   try{
     const result=await api("/api/admin/backups/schedules");
     if(!status?.admin)return;
     select.replaceChildren();root.replaceChildren();
     for(const key of result.available){
-      const o=document.createElement("option");o.value=key;o.textContent=key;select.append(o);
+      const o=document.createElement("option");o.value=key;o.textContent=backupSourceLabel(key);select.append(o);
     }
     if(result.available.includes(previous))select.value=previous;
     const line=text=>{const p=document.createElement("p");p.textContent=text;root.append(p);};
     for(const [key,row] of Object.entries(result.sources)){
-      line(key+": "+(row.enabled?row.interval+" · next eligible "+new Date(row.next_due*1000).toLocaleString():"disabled")+" · "+row.phase+" "+row.result+(row.job?" (job "+row.job+")":"")+" · verification "+row.verification+(row.source_job?" (snapshot job "+row.source_job+")":""));
+      line(backupSourceLabel(key)+": "+(row.enabled?row.interval+" · next eligible "+new Date(row.next_due*1000).toLocaleString():"disabled")+" · "+row.phase+" "+row.result+(row.job?" (job "+row.job+")":"")+" · verification "+row.verification+(row.source_job?" (snapshot job "+row.source_job+")":""));
     }
     if(!Object.keys(result.sources).length)line("No schedules configured.");
     if(!result.execution_enabled)line("Managed schedules are disabled in recovery mode.");
-    select.disabled=!result.execution_enabled;
-    $("backup-schedule-interval").disabled=!result.execution_enabled;
-    $("backup-schedule-enable").disabled=!result.execution_enabled;
-    $("backup-schedule-disable").disabled=!result.execution_enabled;
-    $("backup-protected-create").disabled=!result.execution_enabled;
+    scheduleSources=result;
+    select.disabled=!result.execution_enabled||!result.available.length;
+    syncScheduleControls();
   }catch(e){if(status?.admin)root.textContent=e.message;}
+  finally{refresh.disabled=false;}
 }
 $("backup-schedule-load").addEventListener("click",loadBackupSchedules);
 async function changeBackupSchedule(enabled){
@@ -1242,6 +1292,31 @@ async function refreshLocalContent(){
   if(!info.files.length){const p=document.createElement("p");p.textContent="No local ZIM files found.";root.append(p);}
 }
 $("local-content").addEventListener("click",()=>refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;}));
+$("library-import").addEventListener("submit",event=>{
+  event.preventDefault();
+  const form=event.currentTarget,file=form.elements.archive.files[0],button=form.querySelector("button");
+  if(!file||button.disabled)return;
+  const progress=$("library-import-progress"),message=$("library-import-status"),upload=new XMLHttpRequest();
+  button.disabled=true;progress.hidden=false;progress.max=file.size||1;progress.value=0;
+  message.textContent="Uploading archive…";
+  upload.open("POST","/api/admin/content/import?name="+encodeURIComponent(file.name));
+  upload.setRequestHeader("Content-Type","application/octet-stream");
+  upload.upload.onprogress=e=>{progress.value=e.loaded;};
+  upload.upload.onload=()=>{message.textContent="Checking and indexing the archive in Kiwix…";};
+  upload.onload=async()=>{
+    if(upload.status===201){
+      form.reset();message.textContent="Archive added to Kiwix.";
+      await refreshLocalContent().catch(()=>{message.textContent="Archive added. Refresh the list to see it.";});
+    }else{
+      let detail;
+      try{detail=JSON.parse(upload.responseText).detail;}catch{}
+      message.textContent=typeof detail==="string"?detail:"Import failed. Choose the archive and retry.";
+    }
+  };
+  upload.onerror=()=>{message.textContent="Connection lost. Check the library before retrying.";};
+  upload.onloadend=()=>{button.disabled=false;progress.hidden=true;};
+  upload.send(file);
+});
 let contentQuery=null, contentOffset=0, contentBusy=false;
 async function searchContent(offset){
   if(contentBusy||!contentQuery||!status?.admin)return;
@@ -1363,17 +1438,21 @@ async function renderJobs(){
   const open=new Set([...parent.querySelectorAll("details[open]")].map(d=>d.dataset.job));
   const focused=pollFocusKey(parent);
   parent.replaceChildren();
-  if(!jobs.length){parent.textContent="No installation activity yet.";restorePollFocus(parent,focused);return changed;}
+  if(!jobs.length){parent.textContent="No recent jobs.";restorePollFocus(parent,focused);return changed;}
   for(const job of jobs.slice(0,8)){
     const row=document.createElement("article");
     const title=document.createElement("strong");title.textContent=job.module+" · "+job.action+" · "+job.state;row.append(title);
     const stage=document.createElement("p");stage.textContent=job.stage;row.append(stage);
+    if(Number.isFinite(job.created)){
+      const date=new Date(job.created*1000),time=document.createElement("time");
+      time.dateTime=date.toISOString();time.textContent=date.toLocaleString();row.append(time);
+    }
     if(job.action==="install"&&["failed","interrupted"].includes(job.state)&&!pending.has(job.module)&&jobs.find(j=>j.module===job.module)?.id===job.id&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance){
       const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="retry-"+job.id;retry.textContent="Retry this application";
       retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await api("/api/admin/modules/"+job.module+"/install",{});await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
     }
-    if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
-    const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
+    if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label",job.action==="install"?"Completed installation stages":"Completed job stages");row.append(progress);}
+    const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="View job log";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
   }
   restorePollFocus(parent,focused);
   return changed;
@@ -1385,7 +1464,7 @@ pollStatus.className="status";
 pollStatus.setAttribute("role","status");
 pollStatus.hidden=true;
 $("error").after(pollStatus);
-const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
+const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.className="ag-secondary";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
 setInterval(async()=>{
   if(polling||!status?.admin||$("dashboard").hidden||document.getElementById("ag-action-confirmation")?.open)return;
   polling=true;
@@ -1418,10 +1497,10 @@ for(const [id,path] of [["setup-form","/api/setup"],["login-form","/api/login"]]
 }
 $("auth").addEventListener("click",async()=>{
   error("");
-  try{if(status.admin){await api("/api/logout",{});await refresh();}else view("login");}
+  try{if(status.admin){await api("/api/logout",{});await refresh();}else{view("login");$("login-form").elements.username.focus();}}
   catch(e){error(e.message);}
 });
-$("cancel").addEventListener("click",()=>{error("");view("dashboard");});
+$("cancel").addEventListener("click",()=>{error("");view("dashboard");$("auth").focus();});
 
 
 let directory={households:[],locations:[]};
@@ -1574,6 +1653,7 @@ $("household-form").addEventListener("submit",async event=>{
   event.preventDefault();const form=event.currentTarget;const v=Object.fromEntries(new FormData(form));
   try{await changeDirectory("",{id:v.id?Number(v.id):null,name:v.name});form.reset();}catch(e){$("household-message").textContent=e.message;}
 });
+$("location-connections").addEventListener("click",()=>{selectResource("connections");$("inventory-connect").elements.module.focus();});
 $("location-form").addEventListener("submit",async event=>{
   event.preventDefault();const form=event.currentTarget;const v=Object.fromEntries(new FormData(form));
   for(const key of ["id","owner_id","storage_id"])v[key]=v[key]?Number(v[key]):null;
@@ -1608,7 +1688,7 @@ function showNativeLocations(module,locations){
       const form=$("location-form");form.reset();
       form.elements.module.value=module;form.elements.native_id.value=l.native_id;form.elements.label.value=l.label;
       if(existing)for(const key of ["id","owner_id","storage_id"])form.elements[key].value=existing[key]??"";
-      revealResource(form);form.scrollIntoView();
+      revealResource(form);form.scrollIntoView();form.elements.label.focus({preventScroll:true});
     });
     root.append(row);
   }
@@ -1624,22 +1704,45 @@ async function refreshMaps(){
   const result=await api("/api/admin/maps");
   if(!status?.admin)return;
   const root=$("map-status");root.replaceChildren();
-  const state=document.createElement("p");state.textContent="Map operation: "+result.state+" — "+(result.detail||"");root.append(state);
+  const labels={idle:"Choose a map region to get started.",estimating:"Checking download size…",estimated:"Size checked. Review storage before downloading.",downloading:"Downloading regional map…",verifying:"Checking the downloaded map…",complete:"Map downloaded. Restart Offline maps to load it.",failed:"Map operation failed."};
+  const state=document.createElement("p");state.textContent=labels[result.state]||result.state;root.append(state);
+  if(result.detail&&result.state==="failed"){const p=document.createElement("p");p.textContent=result.detail;root.append(p);}
+  if(result.build&&result.estimate_bytes!==undefined){
+    const p=document.createElement("p");p.textContent="Source build: "+result.build+" · detail level "+result.zoom;root.append(p);
+  }
+  if(result.state==="estimated"&&result.bbox?.length===4){
+    const p=document.createElement("p");
+    p.textContent="Estimated coverage (west, south, east, north): "+result.bbox.join(", ");
+    root.append(p);
+  }
   if(result.estimate_bytes!==undefined){const p=document.createElement("p");p.textContent="Estimated archive: "+bytes(result.estimate_bytes)+" (approximate; extra space required)";root.append(p);}
   const free=document.createElement("p");free.textContent="Available storage: "+bytes(result.free_bytes);root.append(free);
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
-  if(result.output){const pre=document.createElement("pre");pre.textContent=result.output;root.append(pre);}
+  if(result.output){
+    const details=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
+    summary.textContent="Download details";pre.textContent=result.output;details.append(summary,pre);root.append(details);
+  }
   $("map-download").hidden=result.state!=="estimated";
 }
 $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
-  try{await api("/api/admin/maps/estimate",{build:v.build,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
+  if(!v.west||!v.south||!v.east||!v.north){$("map-advanced").open=true;error("Choose a named region or provide all four boundaries.");return;}
+  error("");
+  try{await api("/api/admin/maps/estimate",{build:v.build?v.build.replaceAll("-",""):null,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
   catch(e){error(e.message);}
 });
 $("map-download").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Download this regional archive? Internet and free storage are required."))return;
-  try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
+  try{
+    const estimate=await api("/api/admin/maps"),form=$("map-estimate").elements;
+    const bounds=["west","south","east","north"].map(key=>form[key].value);
+    if(bounds.some(Boolean)&&(!estimate.bbox||bounds.some((value,index)=>!value||Number(value)!==estimate.bbox[index])||Number(form.zoom.value)!==estimate.zoom||(form.build.value&&form.build.value.replaceAll("-","")!==estimate.build))){
+      error("The region or settings changed. Check the download size again.");
+      return;
+    }
+    if(!await confirmPortalAction("Download the estimated regional archive? Internet and free storage are required."))return;
+    await api("/api/admin/maps/download",{});await refreshMaps();
+  }catch(e){error(e.message);}
 });
 async function refreshRoutingData(){
   const r=await api("/api/admin/routing-data");if(!status?.admin)return;

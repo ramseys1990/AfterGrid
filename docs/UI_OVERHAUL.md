@@ -2,6 +2,8 @@
 
 Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production UI integration merged in PR #28 on 2026-11-28. Disposable browser and full native integration passed for the merged implementation; CT115 deployment and the physical phone LAN check passed. The operator verified phone and desktop LAN access with internet disabled. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
 
+The [offline map download plan](MAP_DOWNLOAD_PLAN.md) tracks the named-region workflow and follow-up map packs during UI refinement.
+
 ## Product direction
 
 One AfterGrid portal, two experiences: a welcoming household launcher organized by tasks, and an authenticated operations/administration workspace. Use a shared shell, components, icons and consistent AfterGrid wordmark/tagline (Life beyond the grid). The tactical operations-center concept is the reference for the first visual implementation, not a mandate for a military-looking default. Support all four built-in themes, each in light and dark plus system-following mode. Theme and density change presentation, not permissions, data or functionality. No new service, frontend framework or identity provider is assumed; start from the existing bundled HTML/CSS/JS and FastAPI endpoints. Keep native app UIs and security intact. No public exposure or mandatory accounts for existing shared LAN resources.
