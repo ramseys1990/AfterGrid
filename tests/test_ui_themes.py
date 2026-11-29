@@ -2,6 +2,7 @@
 import copy
 import json
 import sqlite3
+import shutil
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,13 @@ def test_admin_theme_lifecycle_and_core_export(tmp_path):
         assert t.packages(con)==[pkg]
         assert t.default_theme(con,[pkg])==ident
         assert con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]==0
+    restored=tmp_path/"restored"
+    restored.mkdir()
+    shutil.copyfile(exported/"core.sqlite3",restored/"core.sqlite3")
+    with TestClient(create_app(restored)) as client:
+        assert client.get("/api/themes").json()=={"packages":[pkg],"default":ident}
+        assert client.get("/custom-themes.css").text==t.stylesheet([pkg])
+        assert client.post("/api/login",json=creds,headers=origin).status_code==200
     clear_export(tmp_path,1)
     with TestClient(create_app(tmp_path)) as client:
         assert client.get("/api/themes").json()=={"packages":[pkg],"default":ident}
