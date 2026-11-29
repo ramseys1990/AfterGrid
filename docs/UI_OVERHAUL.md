@@ -1,6 +1,6 @@
 # Phase 4 — UI overhaul and theme extensibility
 
-Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production UI integration merged in PR #28 on 2026-11-28. Disposable browser and full native integration passed for the merged implementation; CT115 deployment and the physical phone LAN check passed. The operator also verified phone LAN access with internet disabled. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
+Status: Phase 3 closed at 13/13 on 2026-11-28. Operator approved the standalone UI design and Overwatch default; PR #23 merged. Production UI integration merged in PR #28 on 2026-11-28. Disposable browser and full native integration passed for the merged implementation; CT115 deployment and the physical phone LAN check passed. The operator verified phone and desktop LAN access with internet disabled. Target 0.9, before 1.0. See [marketplace roadmap](MARKETPLACE.md). Keep Phase 3 evidence and acceptance separate.
 
 ## Product direction
 
@@ -58,7 +58,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 ### 4E — Release acceptance
 - [ ] Test all eight theme/mode combinations, system switching, high contrast, keyboard/focus, reduced motion, mobile/tablet/desktop and no horizontal overflow.
 - [ ] Run shared functional regression: guest/admin boundaries, setup, native LAN sharing, lifecycle, maps, content, updates, backup/restore, jobs, error/retry and destructive confirmations; no regressions to existing guards.
-- [ ] Verify physical LAN phone and desktop on designated test host with WAN unavailable; no CDN/external asset requests, themes load, native tools retain access, and core-only update isolation remains intact. Distinguish disposable/browser network blocking from physical acceptance.
+- [x] Verify physical LAN phone and desktop on designated test host with WAN unavailable; no CDN/external asset requests, themes load, native tools retain access, and core-only update isolation remains intact. Distinguish disposable/browser network blocking from physical acceptance.
 - [ ] Publish user screenshots/appearance docs and acceptance evidence (revision, environment, actual results, remaining exceptions); update release readiness and hand off to 1.0 gates.
 
 Do not mark checks complete based on design images or unrun tests. Use focused PRs and keep real-machine validation separate. Existing [Phase 3 roadmap](ROADMAP.md#phase-3-master-checklist--installation-and-deployment) remains authoritative for current deployment work. Native application theme settings are optional upstream features, not part of the core theme guarantee. No marketplace polling, community module admission, content marketplace, theme editor or additional infrastructure is required to complete Phase 4 or 1.0.
@@ -136,7 +136,7 @@ The protected browser updater verified both backups, sealed the recovery invento
 
 [PR #29 targeted UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385699) and the [full Core rerun](https://github.com/ramseys1990/AfterGrid/actions/runs/46182385757) passed. These runs supplement the live deployment evidence.
 
-The operator confirmed on a physical phone over the LAN that AfterGrid displayed its bottom navigation and Kiwix displayed and opened an article. This verifies post-deployment phone access. The Kiwix browser check during activation was inconclusive. The operator repeated the phone check with internet access disabled and confirmed both bottom navigation and Kiwix article loading. Desktop verification with WAN unavailable remains open. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. At deployment, the checklist was 10/20.
+The operator confirmed on a physical phone over the LAN that AfterGrid displayed its bottom navigation and Kiwix displayed and opened an article. This verifies post-deployment phone access. The Kiwix browser check during activation was inconclusive. The operator repeated the phone check with internet access disabled and confirmed both bottom navigation and Kiwix article loading. The operator also confirmed the desktop portal, theme switching and Kiwix article loading with internet access disabled. Together with the earlier container identity comparison and disposable browser checks for external requests, this completes the LAN acceptance row. Phase 4 is now 12/20. Live guest navigation, appearance interactions and persistence, custom theme recovery and update continuity, and representative native, map and PACE workflows remain open. At deployment, the checklist was 10/20.
 
 ### Household favorites
 
