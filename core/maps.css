@@ -1,62 +1,88 @@
-html,body{height:100%;margin:0;font-family:system-ui,sans-serif;color:var(--ag-text);background:var(--ag-bg)}body{display:flex;flex-direction:column}header,footer{padding:.65rem;display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;font-size:.9rem}header a,footer a{color:var(--ag-accent)}#map{flex:1;min-height:0}#map-status{font-size:.85rem}footer{font-size:.75rem}
-
-#route-panel{padding:.45rem .7rem;max-height:42vh;overflow:auto;background:var(--ag-panel)}#route-form{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}#route-form label{display:grid;gap:.2rem;font-size:.8rem}#route-form input,#route-form select,#route-form button{font:inherit;padding:.4rem;max-width:100%}#route-message{font-size:.85rem;padding-top:.3rem}#route-directions{font-size:.85rem}
-
-#plans-panel{margin-top:.5rem;font-size:.85rem}#plans-panel form{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end;margin:.5rem 0}#plans-panel form label{display:grid;gap:.2rem}#plans-panel input,#plans-panel select,#plans-panel button{font:inherit;padding:.3rem}#plans-panel a{color:var(--ag-accent)}#waypoints-list>div,#routes-list>div{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.4rem 0}#plans-panel p{margin:.5rem 0}
-
-#place-panel{margin-top:.5rem;font-size:.85rem}#place-search{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end;margin:.5rem 0}#place-results>div{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin:.3rem 0}#route-choices button[aria-pressed=true]{font-weight:bold;outline:2px solid var(--ag-accent)}#route-choices button{margin:.25rem .25rem 0 0}
-
-/* Theme portal chrome only: local map tiles, styles and route geometry stay unchanged. */
-#route-panel input,#route-panel select,#route-panel button{color:var(--ag-text);background:var(--ag-bg);border:1px solid var(--ag-border);border-radius:var(--ag-radius);min-height:36px}#route-panel button{cursor:pointer}header .ag-appearance{margin-left:auto}header .ag-appearance-fields{font-size:.82rem}
-
-
-/* Keep the native map visible while switching tool panels. */
-*{box-sizing:border-box}
-[hidden],[data-ag-map-hidden]{display:none!important}
-#ag-map-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:6px .7rem;border-block:1px solid var(--ag-border);background:var(--ag-sidebar)}
-#ag-map-tabs button{font:inherit;font-size:.8rem;min-height:44px;padding:7px 12px;color:var(--ag-text);background:var(--ag-panel);border:1px solid var(--ag-border);border-radius:var(--ag-radius);cursor:pointer}
-#ag-map-tabs button[aria-pressed=true]{color:var(--ag-onAccent);background:var(--ag-accent);border-color:var(--ag-accent)}
-#route-message:not(:empty){padding:.4rem .7rem;overflow-wrap:anywhere;background:var(--ag-panel)}
-#route-message:empty{display:none}
-#route-panel{max-height:42vh;flex:0 1 auto}
-#map{min-height:120px}
-@media(max-width:850px){
-  #ag-map-tabs{gap:4px;padding:4px}
-  #ag-map-tabs button{flex:1 0 auto;padding:5px 8px;font-size:.75rem}
-  #route-panel{max-height:38vh}
-  #route-panel input,#route-panel select,#route-panel button{min-height:44px}
-  #route-form label{min-width:0;max-width:100%}
-  #route-form input{width:min(100%,220px)}
-  header,footer{gap:.4rem;padding:.4rem}
+.ag-maps {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
 }
-@media(forced-colors:active){#ag-map-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
-
-.ag-maps { min-height: 100dvh; height: auto; }
 .ag-maps > header { flex: none; }
-.ag-maps .ag-tool-heading { padding: 12px var(--ag-page-gutter); }
-.ag-maps #ag-map-tabs {
-  gap: var(--ag-control-gap);
-  padding: 8px var(--ag-page-gutter);
+.ag-maps > .ag-tool-heading { padding: 12px var(--ag-page-gutter); }
+#map-status { font-size: .85rem; }
+.ag-maps > .ag-tool-tabs {
+  padding-inline: var(--ag-page-gutter);
+  background: var(--ag-sidebar);
 }
-.ag-maps #ag-map-tabs button { flex: 0 1 auto; }
-.ag-maps #route-panel { padding: 10px var(--ag-page-gutter); }
-.ag-maps #route-panel:not([hidden]) { margin-bottom: 0; }
-.ag-maps #route-form, .ag-maps #route-panel form { max-width: none; }
-.ag-maps #route-panel form button { align-self: end; }
-.ag-maps #route-panel button[type=submit], .ag-maps #route-form > button:not([type]) {
-  background: var(--ag-accent);
-  color: var(--ag-onAccent);
+[data-ag-map-hidden] { display: none !important; }
+
+#route-panel {
+  flex: 0 1 auto;
+  max-height: 42dvh;
+  overflow: auto;
+  padding: 12px var(--ag-page-gutter);
+  margin: 0;
+  border-bottom: 1px solid var(--ag-border);
+  background: var(--ag-panel);
 }
-.ag-maps #map { width: 100%; max-width: none; margin: 0; padding: 0; min-height: 230px; }
-.ag-map-empty { margin: 16px var(--ag-page-gutter) auto; max-width: 560px; }
-.ag-maps footer { padding: 10px var(--ag-page-gutter); }
-.ag-maps footer a { margin: 0; }
+#route-panel form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  max-width: none;
+}
+#route-panel label { min-width: 0; font-size: .85rem; }
+#route-panel input, #route-panel select { background: var(--ag-bg); }
+#route-panel button:not([type=submit]) {
+  color: var(--ag-text);
+  background: var(--ag-bg);
+}
+#route-panel button, #route-panel input, #route-panel select { max-width: 100%; }
 .ag-map-route-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#route-message:not(:empty) {
+  padding: 8px var(--ag-page-gutter);
+  background: var(--ag-panel);
+  overflow-wrap: anywhere;
+}
+#route-message:empty { display: none; }
+#route-choices button { margin: 4px 4px 0 0; }
+#route-choices button[aria-pressed=true] { outline: 2px solid var(--ag-accent); }
+#route-panel > details {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-bg);
+}
+#route-panel > details > summary { cursor: pointer; padding-block: 4px; }
+#route-panel details form { margin: 8px 0; }
+#waypoints-list > div, #routes-list > div, #place-results > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.ag-maps #map {
+  flex: 1 0 230px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.ag-maps #map .maplibregl-ctrl button { min-height: 0; padding: 0; }
+.ag-map-empty { margin: 16px var(--ag-page-gutter) auto; max-width: 560px; }
+.ag-maps footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 10px var(--ag-page-gutter);
+  text-align: start;
+}
+.ag-maps footer a { display: inline; margin: 0; }
 @media (max-width: 600px) {
-  .ag-maps #route-form {
+  #route-panel { max-height: 40dvh; }
+  #route-panel #route-form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ag-maps #route-form input { width: 100%; }
   .ag-map-route-actions { grid-column: 1 / -1; }
 }
