@@ -81,6 +81,8 @@ Exit: an ordinary administrator can discover and install a reviewed theme and us
 - [ ] Test bad checksum, unsupported format, traversal, insufficient space, interrupted download, offline reading, removal/retention and backup coverage. Document USB/local import where supported.
 Exit: discover and acquire a reviewed pack, verify native use offline, preserve prior content through failure and removal.
 
+**Operator-requested geographic discovery follow-on (2026-11-29):** [G1–G6 — Geofabrik index, searchable world catalog and multi-region presets](GEOGRAPHIC_DISCOVERY.md). Use official lightweight/full indexes, cached offline search, curated US regional groups and global multi-selection, actual native estimates and independently verified map/routing readiness. Sequence after the current M2 baseline, track separately from the 28-item checklist, preserve existing native limits and do not mark planned work implemented. Coordinate with M2 acceptance and complete before broad regional marketplace rollout.
+
 ### M3 — Reviewed community modules (proposed 1.3)
 - [ ] Extend the existing reviewed module.yaml/compose.yaml contract only where needed: ID/category/upstream, dependencies, supported architectures, readiness, bounded configuration, ports, persistent storage, native auth/LAN policy, backup/restore and update constraints.
 - [ ] Design separately authenticated executable distribution (or core-shipped reviewed module definitions), admin admission and fixed worker review boundary for versioned installed definitions; review and validate fully resolved Compose configuration (including interpolation, dependencies, paths, profiles/extends/includes), not only raw YAML. Do not allow a downloaded manifest to authorize itself or alter worker guards.
