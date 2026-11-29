@@ -4,13 +4,14 @@ on:
   pull_request:
     paths:
       - tests/marketplace_live_smoke.py
+      - tests/marketplace_disconnected_upgrade.py
       - .github/workflows/marketplace-live.yml
 permissions:
   contents: read
 jobs:
   live:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,6 +22,20 @@ jobs:
       - run: python tests/marketplace_live_smoke.py
         env:
           AFTERGRID_UI_SCREENSHOTS: ${{ runner.temp }}/marketplace-live-screenshots
+      - name: Checkout previously verified marketplace core
+        uses: actions/checkout@v4
+        with:
+          ref: 2bee550223194855cfee1d6b1f9844d1a2f04ebf
+          path: prior-marketplace-core
+          persist-credentials: false
+      - name: Install the actual published theme on the previous core
+        run: python tests/marketplace_disconnected_upgrade.py prepare "$RUNNER_TEMP/marketplace-upgrade" --prior prior-marketplace-core
+      - name: Upgrade and restore with only loopback networking
+        run: |
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            exec runuser -u "$1" -- "$2" "$3" verify "$4"
+          ' _ "$USER" "$(command -v python)" "$GITHUB_WORKSPACE/tests/marketplace_disconnected_upgrade.py" "$RUNNER_TEMP/marketplace-upgrade"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
