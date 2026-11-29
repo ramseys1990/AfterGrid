@@ -1,6 +1,6 @@
 # AfterGrid community marketplace — post-1.0 roadmap
 
-Status: M1.1 repository/source-contract foundation and M1.2a deterministic unsigned catalog candidate merged; hosted source checks passed (2026-11-28). No signed public catalog, live package installation or distribution infrastructure is active. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
+Status: M1.1 repository/source-contract foundation and M1.2a deterministic unsigned catalog candidate and M1.2b disposable authenticated TUF tests merged; hosted source checks passed (2026-11-28). No signed public catalog, live package installation or distribution infrastructure is active. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
 
 ## Goals and scope
 
@@ -116,6 +116,10 @@ Exit: offline installations can import a verified package collection with all re
 ## M1.2a evidence — deterministic catalog candidate
 
 [Marketplace PR #2](https://github.com/ramseys1990/AfterGrid-Marketplace/pull/2) merged at `9ea90d1bfe1dd34b264007ea24b32e037addbbe9`. [Source checks run 46225829526](https://github.com/ramseys1990/AfterGrid-Marketplace/actions/runs/46225829526) passed on PR head `53fe3bc0322193b9ca39dc60fd77c0183fd356fc`. Adds the versioned candidate schema, deterministic local generator from explicit review records, manifest and artifact checks, content-addressed targets, monotonic candidate revision/timestamp, persistent immutable history across delisting and fourteen additional unit tests. It does not authenticate review records, verify the asserted source commit or authenticate a previous catalog; the trusted release process must supply those inputs from verified history and a clean immutable source checkout. No catalog publication, production trust root, signing or core client behavior is enabled. Proposed authenticated distribution uses The Update Framework (TUF) rather than custom crypto; verify with disposable fixtures before approving any real root. Master checklist remains 1/28, M1 1/6; the combined M1.2 trust/publishing item is not yet complete.
+
+## M1.2b evidence — disposable authenticated catalog
+
+[Marketplace PR #3](https://github.com/ramseys1990/AfterGrid-Marketplace/pull/3) merged at `306bb98022f940b55d3c4dc09442639c63d0d469`. [Source checks run 46225995921](https://github.com/ramseys1990/AfterGrid-Marketplace/actions/runs/46225995921) passed at exact head `1decdc5ba7bf42b661d42e8a5601c256abb5aa43`. Ten new tests use Python TUF and ephemeral generated keys, an in-memory repository and client fetcher, pinned fixture root and actual candidate/theme bytes. Verified exact signed targets, corrupt catalog/theme/snapshot rejection, expired and incorrectly signed timestamp rejection, trusted and untrusted root rotation, cached-client timestamp rollback refusal, and signed target delisting with retained immutable history. No production root, key ceremony, reviewer/source-commit binding, signed revocation advisory, release publication or core trust/cache integration is implemented. The test root uses a single key per role; production threshold and key custody remain open. No runtime or WAN acceptance is claimed. Keep M1.2 combined checklist item open; next implement authenticated release inputs and advisory policy, followed by protected publication and client trust provisioning.
 
 ## First implementation slices (M1)
 
