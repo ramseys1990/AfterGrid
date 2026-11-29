@@ -53,3 +53,24 @@ def test_invalid_preset_and_cycle():
         resolve_preset([], "unknown")
     with pytest.raises(ValueError):
         resolve_selection([row("a", parent="b"), row("b", parent="a")], ["a"])
+
+
+def test_preset_api_requires_admin_and_explicit_review(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from core.app import create_app
+    from core import geographic_index as g
+    origin={"Origin":"http://testserver"}
+    (tmp_path/"setup-token").write_text("token")
+    rows=[row("one",["US-WA"]),row("two",["US-OR"]),row("three",["US-ID"])]
+    monkeypatch.setattr(g,"fallback",lambda:rows)
+    with TestClient(create_app(tmp_path)) as client:
+        endpoint="/api/admin/geography"
+        assert client.get(endpoint+"/presets").status_code==401
+        assert client.post("/api/setup",json={"token":"token","username":"admin","password":"disposable test password"},headers=origin).status_code==201
+        result=client.get(endpoint+"/presets").json()
+        pnw=next(p for p in result["presets"] if p["id"]=="pnw")
+        assert pnw["complete"] and len(pnw["members"])==3
+        assert client.post(endpoint+"/selection",json={"regions":["one","two"]}).status_code==403
+        result=client.post(endpoint+"/selection",json={"regions":["one","two","one"]},headers=origin).json()
+        assert result["duplicates_removed"]==1 and result["overlap_unverified"]
+        assert client.post(endpoint+"/selection",json={"regions":["unknown"]},headers=origin).status_code==400
