@@ -95,3 +95,39 @@ def test_cache_and_admin_guards(tmp_path,monkeypatch):
         assert result["regions"]==saved["regions"] and result["refresh_allowed"] is False
         assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==409
         assert len(calls)==before
+
+
+def geometry_fixture():
+    doc=fixture()
+    doc["features"][2]["geometry"]={"type":"MultiPolygon","coordinates":[[[[-83,32],[-79,32],[-79,35],[-83,35],[-83,32]]]]}
+    return doc
+
+def test_boundary_validation():
+    doc=geometry_fixture()
+    result=g.boundaries(doc)
+    assert result["us/sc"]["bbox"]==[-83,32,-79,35]
+    assert result["us/sc"]["polygons"][0][0][0]==result["us/sc"]["polygons"][0][0][-1]
+    bad=copy.deepcopy(doc);bad["features"][2]["geometry"]["coordinates"][0][0][1]=[181,32]
+    with pytest.raises(ValueError):g.boundaries(bad)
+    bad=copy.deepcopy(doc);bad["features"][2]["geometry"]["coordinates"][0][0][-1]=[-82,32]
+    with pytest.raises(ValueError):g.boundaries(bad)
+
+def test_saved_boundary_api(tmp_path,monkeypatch):
+    (tmp_path/"setup-token").write_text("token")
+    rows=g.normalize(fixture())
+    monkeypatch.setattr(g,"fetch",lambda *args:(rows,None,None))
+    monkeypatch.setattr(g,"request_index",lambda *args:(geometry_fixture(),None,None))
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).status_code==401
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).status_code==404
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        assert client.post(PATH+"/boundaries/refresh").status_code==403
+        assert client.post(PATH+"/boundaries/refresh",headers=ORIGIN).status_code==200
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).json()["bbox"]==[-83,32,-79,35]
+        assert client.get(PATH+"/boundary",params={"id":"../bad"}).status_code==400
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE","1")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/login",json=CREDS,headers=ORIGIN).status_code==200
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).json()["bbox"]==[-83,32,-79,35]
+        assert client.post(PATH+"/boundaries/refresh",headers=ORIGIN).status_code==409

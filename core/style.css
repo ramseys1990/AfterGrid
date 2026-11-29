@@ -317,3 +317,5 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 #marketplace-auto-status{margin-bottom:.6rem}
 
 .ag-coverage-key{display:flex;flex-wrap:wrap;gap:8px 16px;margin:.5rem 0;font-size:.8rem}.ag-coverage-key span{display:inline-flex;align-items:center;gap:6px}.ag-coverage-key i{display:inline-block;width:16px;height:16px;border:1px solid var(--ag-border);border-radius:3px}.ag-coverage-verified{background:#427e4b}.ag-coverage-unavailable{background:repeating-linear-gradient(135deg,#dce3cc 0 4px,#aa682d 4px 5px)}.ag-coverage-selected{background:#bdd7e5;border-color:#123e61!important}
+
+.ag-geography-result{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.35rem 0}.ag-geography-result small{color:var(--ag-muted);overflow-wrap:anywhere}.ag-geography-result button{width:auto;min-height:40px;text-align:left}

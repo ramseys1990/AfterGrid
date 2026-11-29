@@ -188,6 +188,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS geographic_boundaries (id INTEGER PRIMARY KEY CHECK(id=1), geometry_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS geographic_index (id INTEGER PRIMARY KEY CHECK(id=1), rows_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_content_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
@@ -986,6 +987,29 @@ def create_app(data_dir=None):
             count=geographic_index.refresh(db)
         except (ValueError,OSError,sqlite3.Error):
             raise HTTPException(502,"Geographic index unavailable; saved regions retained") from None
+        return {"regions":count}
+
+    @api.get("/api/admin/geography/boundary")
+    def geography_boundary(request: Request,id: str):
+        require_admin(request)
+        try:geographic_index.identifier(id)
+        except ValueError:raise HTTPException(400,"Invalid region identifier") from None
+        with db() as con:
+            saved=geographic_index.cached(con)
+            geometry=geographic_index.cached_boundaries(con)
+        if not saved or not geometry or not any(row["id"]==id for row in saved["rows"]):
+            raise HTTPException(404,"No saved region boundary")
+        value=geometry["geometry"].get(id)
+        if value is None:raise HTTPException(404,"No saved region boundary")
+        return {**value,"checked_at":geometry["checked_at"]}
+
+    @api.post("/api/admin/geography/boundaries/refresh")
+    def geography_boundaries_refresh(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:count=geographic_index.refresh_boundaries(db)
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Boundaries unavailable; saved regions retained") from None
         return {"regions":count}
 
     class RoutingEstimate(BaseModel):
