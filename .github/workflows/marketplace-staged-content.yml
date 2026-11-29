@@ -1,0 +1,35 @@
+name: Marketplace staged content acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/marketplace_staged_content_smoke.py
+      - .github/workflows/marketplace-staged-content.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build existing core image
+        run: docker build -t aftergrid-m2-staged:smoke core
+      - name: Fetch exact draft and acquire both archives through actual core API
+        run: |
+          mkdir "$RUNNER_TEMP/m2-staged"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-staged:/fixture" \
+            -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py prepare /fixture
+      - name: Verify exported catalog and restored library in network-none container
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-staged:/fixture" \
+            -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py verify /fixture
+      - name: Clean disposable fixture
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/m2-staged"
