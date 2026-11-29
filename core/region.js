@@ -8,7 +8,7 @@
   const extents={world:[-180,-85,180,85],us:[-130,20,-60,55],southeast:[-91,24,-73,39],europe:[-15,30,45,72]};
   const presets={sc:[-83.4,31.9,-78.4,35.3],nc:[-84.4,33.7,-75.3,36.7],ga:[-85.7,30.3,-80.7,35.1],tn:[-90.4,34.9,-81.6,36.7],va:[-83.7,36.5,-75.1,39.5],fl:[-87.7,24.3,-79.8,31.1],liechtenstein:[9.45,47.04,9.63,47.28],southeast:[-89,29,-75,37]};
   const fields=["west","south","east","north"];
-  let land=[],box=null,anchor=null,coverage=null;
+  let land=[],box=null,anchor=null,coverage=null,requested=null;
   function projection(lon,lat){const [w,s,e,n]=extents[view.value];return [(lon-w)/(e-w)*canvas.width,(n-lat)/(n-s)*canvas.height];}
   function coordinate(event){
     const r=canvas.getBoundingClientRect(),[w,s,e,n]=extents[view.value];
@@ -36,18 +36,26 @@
       ctx.fillStyle="#427e4b99";ctx.fillRect(x,y,x2-x,y2-y);
       ctx.strokeStyle="#2e6738";ctx.lineWidth=2;ctx.strokeRect(x,y,x2-x,y2-y);
     }
+    if(requested){
+      ctx.strokeStyle="#123e61";ctx.lineWidth=2;ctx.fillStyle="#184d6933";
+      for(const polygon of requested.polygons){
+        ctx.beginPath();
+        for(const ring of polygon){ring.forEach((point,i)=>{const [x,y]=projection(...point);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);});ctx.closePath();}
+        ctx.fill("evenodd");ctx.stroke();
+      }
+    }
     if(box){const [x,y]=projection(box[0],box[3]),[x2,y2]=projection(box[2],box[1]);ctx.fillStyle="#184d6955";ctx.fillRect(x,y,x2-x,y2-y);ctx.strokeStyle="#123e61";ctx.lineWidth=2;ctx.strokeRect(x,y,x2-x,y2-y);}
   }
   function setBox(next){box=next;fields.forEach((field,i)=>form.elements[field].value=next[i].toFixed(4));draw();}
   function fromInputs(){const next=fields.map(f=>form.elements[f].value===""?NaN:Number(form.elements[f].value));box=next.every(Number.isFinite)&&next[0]<next[2]&&next[1]<next[3]?next:null;draw();}
   function selection(a,b){return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];}
-  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
+  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;requested=null;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
   canvas.addEventListener("pointermove",event=>{if(anchor){box=selection(anchor,coordinate(event));draw();}});
   canvas.addEventListener("pointerup",event=>{if(!anchor)return;const next=selection(anchor,coordinate(event));anchor=null;if(next[2]-next[0]>.0001&&next[3]-next[1]>.0001)setBox(next);else fromInputs();});
   canvas.addEventListener("pointercancel",()=>{anchor=null;fromInputs();});
-  preset.addEventListener("change",()=>{if(presets[preset.value]){view.value=preset.value==="liechtenstein"?"europe":"southeast";setBox(presets[preset.value]);}});
+  preset.addEventListener("change",()=>{if(presets[preset.value]){requested=null;view.value=preset.value==="liechtenstein"?"europe":"southeast";setBox(presets[preset.value]);}});
   view.addEventListener("change",draw);
-  for(const field of fields)form.elements[field].addEventListener("input",()=>{preset.value="";fromInputs();});
+  for(const field of fields)form.elements[field].addEventListener("input",()=>{requested=null;preset.value="";fromInputs();});
   window.addEventListener("aftergrid-map-coverage",event=>{
     coverage=event.detail.coverage;
     const note=document.getElementById("region-coverage");
@@ -64,6 +72,58 @@
     const r=event.detail;
     document.getElementById("region-routing").textContent=(r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?"Selected graph prepared; geographic match and application availability not established.":"Selected graph not prepared.");
   });
+  const searchForm=document.getElementById("geography-search");
+  const result=document.getElementById("geography-results"),note=document.getElementById("geography-status");
+  const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
+  let q="",offset=0,generation=0,selection=0,loading=false;
+  function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
+  async function choose(row){
+    const token=++selection;
+    requested=null;draw();
+    try{
+      const value=await api("/api/admin/geography/boundary?id="+encodeURIComponent(row.id));
+      if(token!==selection)return;
+      requested=value;view.value="world";preset.value="";
+      const [w,s,e,n]=value.bbox;
+      const supported=w<e&&s<n&&s>=-85&&n<=85&&e-w<=25&&n-s<=25&&(e-w)*(n-s)<=200;
+      if(supported){setBox(value.bbox);note.textContent=row.name+" selected. Review approximate map bounds before estimating.";}
+      else{box=null;fields.forEach(field=>form.elements[field].value="");draw();note.textContent=row.name+" is too large for one map extract. Select a smaller area or drag a custom box.";}
+    }catch(e){if(token===selection)note.textContent=row.name+": no saved boundary. Refresh regions while online or select a custom area.";}
+  }
+  async function load(){
+    const token=++generation;
+    loading=true;prev.disabled=true;next.disabled=true;
+    try{
+      const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");
+      if(token!==generation)return;
+      result.replaceChildren();
+      note.textContent=(value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
+      refresh.disabled=!value.refresh_allowed;
+      for(const row of value.regions){
+        const line=document.createElement("div");line.className="ag-geography-result";
+        const button=node("button",row.name);button.type="button";button.addEventListener("click",()=>choose(row));
+        line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?" · Routing dataset available":" · Browse area")));
+        result.append(line);
+      }
+      if(!value.regions.length)result.append(node("p","No matching regions."));
+      prev.disabled=offset===0;next.disabled=offset+20>=value.total;
+    }catch(e){if(token===generation)note.textContent="Region search unavailable.";}
+    finally{if(token===generation)loading=false;}
+  }
+  searchForm.addEventListener("submit",event=>{event.preventDefault();q=searchForm.elements.q.value;offset=0;load();});
+  prev.addEventListener("click",()=>{if(!loading){offset=Math.max(0,offset-20);load();}});
+  next.addEventListener("click",()=>{if(!loading){offset+=20;load();}});
+  refresh.addEventListener("click",async()=>{
+    if(loading||refresh.disabled)return;
+    refresh.disabled=true;note.textContent="Refreshing official regions…";
+    try{
+      await api("/api/admin/geography/refresh",{});
+      try{await api("/api/admin/geography/boundaries/refresh",{});}
+      catch(e){note.textContent="Region names saved; boundaries could not be refreshed.";}
+      await load();
+    }catch(e){note.textContent="Refresh failed. Saved regions retained.";refresh.disabled=false;}
+  });
+  // Local search is explicit; no WAN contact merely by opening Maps.
   draw();
   fetch("/map-assets/land.geojson").then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{if(!Array.isArray(data.features))throw Error();land=data.features;draw();}).catch(()=>{document.getElementById("region-help").textContent="Local overview unavailable. Use numeric fields or presets; selection still works on the coordinate grid.";});
 })();
