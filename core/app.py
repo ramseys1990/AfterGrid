@@ -1016,6 +1016,17 @@ def create_app(data_dir=None):
             raise HTTPException(400,str(exc))
         return {"queued":True}
 
+    @api.post("/api/admin/maps/verify-local",status_code=202)
+    def map_verify_local(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                maps.verify_local()
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc))
+        return {"queued":True}
+
     @api.post("/api/admin/maps/download",status_code=202)
     def map_download(request: Request):
         require_admin(request)
