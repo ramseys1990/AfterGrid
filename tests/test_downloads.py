@@ -146,3 +146,66 @@ def test_local_remove_restore_and_purge(tmp_path,monkeypatch):
     try:
         with pytest.raises(ValueError,match="running"):manager.local_action("test.zim","index")
     finally:manager.operation.release()
+
+
+def test_reviewed_identity_survives_native_retry_and_metadata_change(tmp_path,monkeypatch):
+    from core import downloads
+    content=tmp_path/"content";content.mkdir()
+    manager=Downloads(tmp_path,content)
+    with manager.db() as con:
+        con.execute("CREATE TABLE downloads (key TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,state TEXT NOT NULL,size INTEGER,digest TEXT,detail TEXT NOT NULL DEFAULT '',updated INTEGER NOT NULL)")
+    monkeypatch.setattr(downloads,"RESERVE",0)
+    expected=(3,hashlib.sha256(b"abc").hexdigest())
+    manager.enqueue(KEY,expected=expected)
+    manager.enqueue(KEY,expected=expected)
+    with pytest.raises(ValueError,match="different or unverified"):
+        manager.enqueue(KEY,expected=(4,expected[1]))
+    manager.update(KEY,"failed","Interrupted")
+    manager.enqueue(KEY)
+    with manager.db() as con:
+        row=con.execute("SELECT * FROM downloads").fetchone()
+        assert (row["size"],row["digest"])==expected
+    partial=content/"test.zim.part"
+    partial.write_bytes(b"ab")
+    indexed=[]
+    monkeypatch.setattr(downloads,"index_archive",lambda directory,name:indexed.append(name))
+    monkeypatch.setattr(downloads,"metadata",lambda key:(4,expected[1]))
+    with pytest.raises(ValueError,match="identity retained"):
+        manager.execute(row)
+    monkeypatch.setattr(downloads,"metadata",lambda key:(3,"b"*64))
+    with pytest.raises(ValueError,match="identity retained"):
+        manager.execute(row)
+    assert partial.read_bytes()==b"ab" and not indexed
+    assert not (content/"test.zim").exists()
+    with manager.db() as con:
+        row=con.execute("SELECT * FROM downloads").fetchone()
+        assert (row["size"],row["digest"])==expected
+    partial.write_bytes(b"abc")
+    monkeypatch.setattr(downloads,"metadata",lambda key:expected)
+    manager.execute(row)
+    assert (content/"test.zim").read_bytes()==b"abc"
+    assert indexed==["test.zim"]
+    assert manager.list()[0]["state"]=="complete"
+
+def test_reviewed_admission_refuses_unbound_existing_and_insufficient_space(tmp_path,monkeypatch):
+    from core import downloads
+    from types import SimpleNamespace
+    content=tmp_path/"content";content.mkdir()
+    manager=Downloads(tmp_path,content)
+    with manager.db() as con:
+        con.execute("CREATE TABLE downloads (key TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,state TEXT NOT NULL,size INTEGER,digest TEXT,detail TEXT NOT NULL DEFAULT '',updated INTEGER NOT NULL)")
+    expected=(3,hashlib.sha256(b"abc").hexdigest())
+    for invalid in [(True,expected[1]),(3,"a"*63),(0,expected[1]),(downloads.LIMIT+1,expected[1])]:
+        with pytest.raises(ValueError,match="Invalid reviewed"):
+            manager.enqueue(KEY,expected=invalid)
+    monkeypatch.setattr(downloads.shutil,"disk_usage",lambda p:SimpleNamespace(free=2))
+    monkeypatch.setattr(downloads,"RESERVE",0)
+    with pytest.raises(ValueError,match="Insufficient free space"):
+        manager.enqueue(KEY,expected=expected)
+    assert manager.list()==[]
+    manager.enqueue(KEY)
+    with pytest.raises(ValueError,match="different or unverified"):
+        manager.enqueue(KEY,expected=expected)
+    with manager.db() as con:
+        row=con.execute("SELECT * FROM downloads").fetchone()
+        assert row["size"] is None and row["digest"] is None
