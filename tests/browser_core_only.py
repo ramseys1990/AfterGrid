@@ -212,6 +212,42 @@ def main():
                     page.unroute("**/api/admin/marketplace/content")
                     page.unroute("**/api/admin/marketplace/content/refresh")
 
+                    # Geographic coverage stays independent of the current selection and graph readiness.
+                    page.locator('[data-ag-section="resources"]').click()
+                    page.locator('[data-ag-resource-tab="maps"]').click()
+                    map_state={"state":"idle","detail":"","free_bytes":1024**3,"files":[],
+                        "coverage":{"state":"declared","bbox":[9.45,47.04,9.63,47.28],"min_zoom":0,"max_zoom":12}}
+                    routing_state={"state":"complete","detail":"","free_bytes":1024**3,"files":[],
+                        "regions":[{"id":"liechtenstein","name":"Liechtenstein"}],
+                        "verified_dataset":{"region":"liechtenstein","name":"Liechtenstein","slot":"region.osm.pbf"},
+                        "selected_slot":"tiles","graph_ready":False,"original_ready":False,"candidate_ready":False}
+                    page.route("**/api/admin/maps",lambda route:route.fulfill(json=map_state))
+                    page.route("**/api/admin/routing-data",lambda route:route.fulfill(json=routing_state))
+                    page.evaluate("async()=>{await refreshMaps();await refreshRoutingData();}")
+                    expect(page.locator("#region-coverage")).to_contain_text("verify before marking coverage")
+                    expect(page.locator("#region-verify")).to_be_visible()
+                    expect(page.locator("#region-routing")).to_contain_text("Selected graph not prepared")
+                    page.locator("#region-preset").select_option("sc")
+                    assert float(page.locator('#map-estimate [name="west"]').input_value())==-83.4
+                    expect(page.locator("#region-coverage")).to_contain_text("9.450")
+                    map_state["coverage"]["state"]="verified"
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#region-coverage")).to_contain_text("Verified local map extent")
+                    expect(page.locator("#region-verify")).to_be_hidden()
+                    page.locator("#region-view").select_option("world")
+                    assert page.locator("#region-canvas").evaluate("e=>e.getBoundingClientRect().width<=innerWidth")
+                    shot("mobile-world-coverage")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator("#region-view")).to_have_value("world")
+                    shot("desktop-world-coverage")
+                    map_state["coverage"]={"state":"missing"}
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#region-coverage")).to_contain_text("No local PMTiles archive")
+                    expect(page.locator("#region-routing")).to_contain_text("Verified routing dataset")
+                    page.unroute("**/api/admin/maps")
+                    page.unroute("**/api/admin/routing-data")
+                    page.set_viewport_size({"width":390,"height":844})
+
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
