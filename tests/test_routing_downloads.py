@@ -179,3 +179,27 @@ def test_snapshot_change_requires_new_estimate(tmp_path,monkeypatch):
     assert manager.read()["state"]=="failed"
     assert "changed" in manager.read()["detail"]
     assert not (content/"region.osm.pbf").exists()
+
+
+def test_two_slot_receipts_survive_next_job_and_restart(tmp_path,monkeypatch):
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,digest))
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
+    first={"region":"sc","source_url":m.url_for("sc"),"size_bytes":3,"digest":digest,"slot":"region.osm.pbf"}
+    manager.execute(first,"downloading")
+    second={"region":"nc","source_url":m.url_for("nc"),"size_bytes":3,"digest":digest,"slot":"incoming.osm.pbf"}
+    manager.write({**second,"state":"estimated"})
+    assert [r["region"] for r in manager.status()["verified_sources"]]==["sc"]
+    manager.execute(second,"downloading")
+    reopened=m.RoutingDownloads(tmp_path,content)
+    assert {r["region"] for r in reopened.status()["verified_sources"]}=={"sc","nc"}
+    reopened.write({"state":"failed","detail":"Interrupted"})
+    assert len(reopened.status()["verified_sources"])==2
+    (content/"incoming.osm.pbf").unlink()
+    (content/"incoming.osm.pbf").symlink_to(content/"region.osm.pbf")
+    assert [r["region"] for r in reopened.status()["verified_sources"]]==["sc"]
+    (content/"region.osm.pbf").write_bytes(b"changed")
+    assert reopened.status()["verified_sources"]==[]
