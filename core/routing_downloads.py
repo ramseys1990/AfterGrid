@@ -58,6 +58,33 @@ def verified_source(content,job):
         return None
     return {"region":job["region"],"name":REGIONS[job["region"]][0],"slot":job["slot"]}
 
+def retained_receipts(content, job):
+    """Bounded two-slot receipt inventory. Identity changes revoke verification.
+
+    A receipt certifies the downloaded source, not the graph made from it.
+    Legacy last-job receipts are admitted only through the same identity check.
+    """
+    raw = job.get("source_receipts")
+    records = dict(raw) if isinstance(raw, dict) else {}
+    if verified_source(content, job):
+        records[job["slot"]] = {k: job.get(k) for k in
+            ("region", "source_url", "digest", "size_bytes", "verified_source")}
+    valid = {}
+    for slot in ("region.osm.pbf", "incoming.osm.pbf"):
+        receipt = records.get(slot)
+        if not isinstance(receipt, dict) or receipt.get("region") not in REGIONS:
+            continue
+        try:
+            identity = source_identity(content / slot)
+            if receipt.get("verified_source") != identity:
+                continue
+        except (OSError, ValueError):
+            continue
+        valid[slot] = {k: receipt.get(k) for k in
+            ("region", "source_url", "digest", "size_bytes", "verified_source")}
+    return valid
+
+
 def url_for(region):
     if region not in REGIONS:raise ValueError("Choose a supported routing region")
     directory=REGIONS[region][1]
@@ -121,6 +148,11 @@ class RoutingDownloads:
         return json.loads(self.record.read_text()) if self.record.exists() else {"state":"idle"}
 
     def write(self,job):
+        # Keep the prior working source receipt when another job starts or fails.
+        previous = retained_receipts(self.content, self.read())
+        current = retained_receipts(self.content, job)
+        receipts = {**previous, **current}
+        job = {**job, "source_receipts": receipts}
         temp=self.record.with_suffix(".tmp")
         temp.write_text(json.dumps(job))
         os.replace(temp,self.record)
@@ -187,7 +219,12 @@ class RoutingDownloads:
                         archives.append({"name":folder.name,"complete":any((folder/g/".aftergrid-ready").is_file() and (folder/p).is_file() for g,p in (("tiles","region.osm.pbf"),("tiles-next","incoming.osm.pbf")))})
             original=ready("tiles")
             candidate=ready("tiles-next")
-            return {**{k:v for k,v in job.items() if k!="verified_source"},"verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
+            verified_sources = [
+                {"region": receipt["region"], "name": REGIONS[receipt["region"]][0],
+                 "slot": slot, "size_bytes": receipt["size_bytes"]}
+                for slot, receipt in retained_receipts(self.content, job).items()
+            ]
+            return {**{k:v for k,v in job.items() if k not in ("verified_source","source_receipts")}, "verified_sources": verified_sources, "verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
                     "storage_estimate":storage_estimate(job["size_bytes"],free) if job.get("state")=="estimated" else None,
                     "selected_slot":selected,"original_ready":original,"candidate_ready":candidate,
                     "candidate_occupied":(self.content/"tiles-next").exists() or (self.content/"tiles-next").is_symlink(),
