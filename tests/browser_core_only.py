@@ -195,6 +195,19 @@ def main():
                     expect(retry).to_have_count(0)
                     expect(page.locator("#jobs")).to_be_focused()
                     page.unroute("**/api/admin/jobs")
+                    page.route("**/api/admin/jobs", lambda route: route.abort())
+                    page.route("**/api/admin/content/downloads", lambda route: route.fulfill(json=[
+                        {"key": "test", "name": "Independent download", "state": "running",
+                         "detail": "Still refreshing", "bytes": 1, "size": 2}
+                    ]))
+                    poll_status = page.locator("#ag-poll-status")
+                    expect(poll_status).to_contain_text("Could not refresh activity")
+                    expect(page.locator("#downloads")).to_contain_text("Independent download")
+                    page.unroute("**/api/admin/jobs")
+                    page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[]))
+                    expect(poll_status).not_to_contain_text("activity")
+                    page.unroute("**/api/admin/jobs")
+                    page.unroute("**/api/admin/content/downloads")
                     page.locator("#auth").click()
                     expect(page.locator("#auth")).to_have_text("Administrator login")
                     expect(page.locator('[data-ag-section="system"]')).to_have_count(0)
