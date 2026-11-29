@@ -39,7 +39,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content
+    from . import ui_themes, marketplace, marketplace_content, geographic_index
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -56,7 +56,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content
+    import ui_themes, marketplace, marketplace_content, geographic_index
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -188,6 +188,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS geographic_index (id INTEGER PRIMARY KEY CHECK(id=1), rows_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_content_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
                 CREATE TABLE IF NOT EXISTS marketplace_theme_receipts (id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, package_sha256 TEXT NOT NULL, commit_sha TEXT NOT NULL);
@@ -964,6 +965,28 @@ def create_app(data_dir=None):
         location=next((r for r in households.view()["locations"] if r["id"]==ident),None)
         if location is None: raise HTTPException(404,"Location mapping not found")
         return inventory_result(lambda: inventory.report(location))
+
+    @api.get("/api/admin/geography")
+    def geography_search(request: Request,q: str="",offset: int=0,limit: int=30):
+        require_admin(request)
+        if len(q)>120 or not 0<=offset<=2048 or not 1<=limit<=100:
+            raise HTTPException(400,"Invalid region search")
+        with db() as con:saved=geographic_index.cached(con)
+        rows=saved["rows"] if saved else geographic_index.fallback()
+        return {**geographic_index.search(rows,q,offset,limit),
+                "source":"cached" if saved else "built-in",
+                "checked_at":saved["checked_at"] if saved else None,
+                "refresh_allowed":not (recovery_core_only or recovery_offline)}
+
+    @api.post("/api/admin/geography/refresh")
+    def geography_refresh(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            count=geographic_index.refresh(db)
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Geographic index unavailable; saved regions retained") from None
+        return {"regions":count}
 
     class RoutingEstimate(BaseModel):
         region: str = Field(max_length=40)
