@@ -1012,6 +1012,27 @@ def create_app(data_dir=None):
             raise HTTPException(502,"Boundaries unavailable; saved regions retained") from None
         return {"regions":count}
 
+    class CatalogRoutingEstimate(BaseModel):
+        id: str = Field(min_length=1,max_length=160)
+
+    @api.post("/api/admin/geography/routing-estimate",status_code=202)
+    def geographic_routing_estimate(payload: CatalogRoutingEstimate,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            geographic_index.identifier(payload.id)
+            with db() as con:
+                saved=geographic_index.cached(con)
+            rows=saved["rows"] if saved else geographic_index.fallback()
+            row=next((r for r in rows if r["id"]==payload.id and r["path"]),None)
+            if row is None:
+                raise ValueError("Choose an available catalog region")
+            with content_admission(data):
+                routing_data.estimate_catalog(row)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,str(exc)) from None
+        return {"queued":True}
+
     class RoutingEstimate(BaseModel):
         region: str = Field(max_length=40)
 

@@ -1,5 +1,6 @@
 """Explicit Geofabrik PBF acquisition; never modify an existing graph."""
 from datetime import datetime, timezone
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -28,6 +29,53 @@ LIMIT=2*1024**3
 RESERVE=512*1024**2
 ACTIVE={"estimating","downloading","verifying"}
 
+@dataclass(frozen=True)
+class CatalogRegion:
+    id: str
+    name: str
+    path: str
+
+
+def catalog_region(row):
+    """Revalidate a server-selected catalog entry for native routing admission.
+
+    No browser-supplied URL, generic downloader or alternate host.
+    """
+    try:
+        from .geographic_index import identifier, name, public_path
+    except ImportError:
+        from geographic_index import identifier, name, public_path
+    if not isinstance(row,dict):
+        raise ValueError("Invalid catalog region")
+    ident=identifier(row.get("id"))
+    label=name(row.get("name"))
+    path=row.get("path")
+    if not isinstance(path,str) or public_path(HOST+path)!=path:
+        raise ValueError("Unsupported catalog extract")
+    # Native directory/file contract must agree; public_path may normalize
+    # a legacy link but the stored path must already be canonical.
+    parts=path.strip("/").split("/")
+    if len(parts)<2 or len(parts)>12 or parts[-1]!=parts[-2]+"-latest.osm.pbf":
+        raise ValueError("Unsupported catalog extract")
+    return CatalogRegion(ident,label,path)
+
+
+def job_region(job):
+    if job.get("catalog") is not None:
+        spec=catalog_region(job["catalog"])
+        if spec.id!=job.get("region"):
+            raise ValueError("Catalog region changed; estimate again")
+        return spec
+    ident=job.get("region")
+    if not isinstance(ident,str) or ident not in REGIONS:
+        raise ValueError("Choose a supported routing region")
+    return ident
+
+
+def region_label(spec):
+    return spec.name if isinstance(spec,CatalogRegion) else REGIONS[spec][0]
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
@@ -49,14 +97,15 @@ def source_identity(path):
     return [info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns]
 
 def verified_source(content,job):
-    if job.get("state")!="complete" or job.get("region") not in REGIONS or job.get("slot") not in ("region.osm.pbf","incoming.osm.pbf"):
+    if job.get("state")!="complete" or job.get("slot") not in ("region.osm.pbf","incoming.osm.pbf"):
         return None
     try:
+        spec=job_region(job)
         if source_identity(content/job["slot"])!=job.get("verified_source"):
             return None
     except (OSError,ValueError):
         return None
-    return {"region":job["region"],"name":REGIONS[job["region"]][0],"slot":job["slot"]}
+    return {"region":job["region"],"name":region_label(spec),"slot":job["slot"]}
 
 def retained_receipts(content, job):
     """Bounded two-slot receipt inventory. Identity changes revoke verification.
@@ -68,24 +117,28 @@ def retained_receipts(content, job):
     records = dict(raw) if isinstance(raw, dict) else {}
     if verified_source(content, job):
         records[job["slot"]] = {k: job.get(k) for k in
-            ("region", "source_url", "digest", "size_bytes", "verified_source")}
+            ("region", "source_url", "digest", "size_bytes", "verified_source", "catalog")}
     valid = {}
     for slot in ("region.osm.pbf", "incoming.osm.pbf"):
         receipt = records.get(slot)
-        if not isinstance(receipt, dict) or receipt.get("region") not in REGIONS:
+        if not isinstance(receipt, dict):
             continue
         try:
+            job_region(receipt)
             identity = source_identity(content / slot)
             if receipt.get("verified_source") != identity:
                 continue
         except (OSError, ValueError):
             continue
         valid[slot] = {k: receipt.get(k) for k in
-            ("region", "source_url", "digest", "size_bytes", "verified_source")}
+            ("region", "source_url", "digest", "size_bytes", "verified_source", "catalog")}
     return valid
 
 
 def url_for(region):
+    if isinstance(region,CatalogRegion):
+        spec=catalog_region({"id":region.id,"name":region.name,"path":region.path})
+        return HOST+spec.path
     if region not in REGIONS:raise ValueError("Choose a supported routing region")
     directory=REGIONS[region][1]
     return HOST+"/"+directory+"/"+directory.rsplit("/",1)[-1]+"-latest.osm.pbf"
@@ -220,7 +273,7 @@ class RoutingDownloads:
             original=ready("tiles")
             candidate=ready("tiles-next")
             verified_sources = [
-                {"region": receipt["region"], "name": REGIONS[receipt["region"]][0],
+                {"region": receipt["region"], "name": region_label(job_region(receipt)),
                  "slot": slot, "size_bytes": receipt["size_bytes"]}
                 for slot, receipt in retained_receipts(self.content, job).items()
             ]
@@ -243,6 +296,19 @@ class RoutingDownloads:
             if self.read()["state"] in ACTIVE:raise ValueError("Routing download already active")
             self.slot()
             self.launch({"region":region},"estimating")
+
+    def estimate_catalog(self,row):
+        spec=catalog_region(row)
+        # Keep existing seven-key jobs compatible when the provider path is
+        # the same, regardless of catalog ID.
+        legacy=next((ident for ident in REGIONS if url_for(ident)==url_for(spec)),None)
+        if legacy is not None:
+            return self.estimate(legacy)
+        with self.lock:
+            if self.read()["state"] in ACTIVE:
+                raise ValueError("Routing download already active")
+            self.slot()
+            self.launch({"region":spec.id,"catalog":{"id":spec.id,"name":spec.name,"path":spec.path}},"estimating")
 
     def download(self):
         with self.lock:
@@ -270,7 +336,7 @@ class RoutingDownloads:
 
     def execute(self,job,phase):
         try:
-            region=job["region"]
+            region=job_region(job)
             url,size,digest=metadata(region)
             if phase=="estimating":
                 with self.lock:self.write({**job,"state":"estimated","source_url":url,"size_bytes":size,"digest":digest,"slot":self.slot(),"detail":"Confirm regional PBF download; graph construction needs additional space and RAM"})

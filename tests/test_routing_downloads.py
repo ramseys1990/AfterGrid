@@ -203,3 +203,52 @@ def test_two_slot_receipts_survive_next_job_and_restart(tmp_path,monkeypatch):
     assert [r["region"] for r in reopened.status()["verified_sources"]]==["sc"]
     (content/"region.osm.pbf").write_bytes(b"changed")
     assert reopened.status()["verified_sources"]==[]
+
+
+def test_catalog_routing_admission_keeps_existing_contract_and_checks(tmp_path,monkeypatch):
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    row={"id":"europe/example","name":"Example region","path":"/europe/example/example-latest.osm.pbf"}
+    spec=m.catalog_region(row)
+    assert m.url_for(spec)==m.HOST+row["path"]
+    assert m.dated_url(spec,"example-261101.osm.pbf")==m.HOST+"/europe/example/example-261101.osm.pbf"
+    for path in ("https://evil.invalid/x","/europe/../example-latest.osm.pbf",
+                 "/europe/example/example-latest.osm.pbf?x=1",
+                 "/europe/example-latest.osm.pbf","/europe/example/example-latest.osh.pbf"):
+        with pytest.raises(ValueError):
+            m.catalog_region({**row,"path":path})
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,digest))
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    monkeypatch.setattr(manager,"launch",lambda job,phase:manager.execute(job,phase))
+    monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
+    manager.estimate_catalog(row)
+    assert manager.read()["state"]=="estimated"
+    assert manager.read()["catalog"]==row
+    assert not (content/"region.osm.pbf").exists()
+    manager.download()
+    assert manager.status()["verified_dataset"]["region"]==row["id"]
+    assert manager.status()["verified_sources"][0]["name"]==row["name"]
+    manager.estimate_catalog({"id":"us/sc","name":"South Carolina","path":m.url_for("sc").removeprefix(m.HOST)})
+    assert manager.read()["region"]=="sc" and "catalog" not in manager.read()
+
+
+def test_catalog_routing_api_resolves_only_saved_ids(tmp_path,monkeypatch):
+    from core import geographic_index as g
+    from core.app import create_app
+    from fastapi.testclient import TestClient
+    origin={"Origin":"http://testserver"}
+    row={"id":"europe/example","name":"Example region","path":"/europe/example/example-latest.osm.pbf"}
+    monkeypatch.setattr(g,"fallback",lambda:[row])
+    admitted=[]
+    monkeypatch.setattr(m.RoutingDownloads,"estimate_catalog",lambda self,row:admitted.append(row))
+    (tmp_path/"setup-token").write_text("token")
+    endpoint="/api/admin/geography/routing-estimate"
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post(endpoint,json={"id":row["id"]},headers=origin).status_code==401
+        assert c.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert c.post(endpoint,json={"id":row["id"]}).status_code==403
+        assert c.post(endpoint,json={"id":"https://evil.invalid"},headers=origin).status_code==400
+        assert c.post(endpoint,json={"id":"unknown"},headers=origin).status_code==400
+        assert c.post(endpoint,json={"id":row["id"],"url":"https://evil.invalid"},headers=origin).status_code==202
+        assert admitted==[row]
