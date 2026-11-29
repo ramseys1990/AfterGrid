@@ -53,7 +53,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 - [x] Redesign first-run wizard, progress, independent retries and interrupted-session/resume behavior; core-only default.
 - [x] Add Appearance settings (theme, light/dark/system, comfortable/compact, reduced motion, reset); independent browser choices and admin default.
 - [x] Implement bounded admin local theme import/export, schema/example and compatibility docs; invalid import and safe fallback tests.
-- [ ] Verify custom-theme storage, core updates, backup/restore and browser preference persistence without adding a new service.
+- [x] Verify custom-theme storage, core updates, backup/restore and browser preference persistence without adding a new service.
 
 ### 4E — Release acceptance
 - [x] Test all eight theme/mode combinations, system switching, high contrast, keyboard/focus, reduced motion, mobile/tablet/desktop and no horizontal overflow.
@@ -161,3 +161,7 @@ On CT115 at `3890999a50ea8e676e283ac4879c979f30d78dbd`, all four built-in themes
 PR #36 shares the in-page confirmation dialog across the portal, maps, communications and theme management. Confirmation copy and server-side checks remain in place. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46208188365) passed for all eight palettes at phone, tablet and desktop sizes without horizontal overflow, system color change, forced colors, keyboard search and confirmation focus, reduced-motion preference, and custom-theme storage and SQLite export recovery.
 
 The [README screenshots](../README.md#screenshots--themes) identify the rendered revision and disposable environment. The CT115 deployment sections above record the actual live revisions and offline access tests. Phase 4 is 17/20. The open items are polling and error guidance, native custom-theme recovery and update continuity, and the complete functional regression. The [roadmap](ROADMAP.md) retains disconnected and clean-machine recovery and release documentation as 1.0 gates. PR #36 awaits live deployment on CT115.
+
+### Custom-theme native continuity
+
+The guided native step of [Core checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46208188360) verified that an imported theme and its administrator default survived detached core promotion and a clean replacement restored from native Kopia snapshots. Browser-local preference persistence was verified separately in the Production UI suite. Phase 4 is 18/20.
