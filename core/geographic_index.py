@@ -53,6 +53,20 @@ def pairs(items):
 
 def parse(raw):
     if not isinstance(raw,bytes) or not 0<len(raw)<=MAX_BYTES:raise ValueError("Geographic index exceeds limit")
+    # Explicit pre-parse nesting bound: the decoder recursion limit varies
+    # by Python version. Ignore brackets inside JSON strings.
+    depth=0
+    quoted=escaped=False
+    for char in raw:
+        if quoted:
+            if escaped:escaped=False
+            elif char==92:escaped=True
+            elif char==34:quoted=False
+        elif char==34:quoted=True
+        elif char in (91,123):
+            depth+=1
+            if depth>32:raise ValueError("Geographic index exceeds nesting limit")
+        elif char in (93,125):depth-=1
     try:return json.loads(raw,object_pairs_hook=pairs,parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Invalid number")))
     except (UnicodeError,RecursionError) as exc:raise ValueError("Invalid geographic index") from exc
 
