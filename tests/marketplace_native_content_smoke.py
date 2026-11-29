@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from urllib.parse import quote
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0,"/app")
@@ -90,11 +90,23 @@ def read_offline(content):
         else:raise RuntimeError("Offline reader startup timeout")
         entries=ET.fromstring(raw).findall(".//{http://www.w3.org/2005/Atom}entry")
         assert len(entries)==len(books),"Offline catalog is missing indexed archives"
-        for book in books:
-            name=book.get("name") or Path(book.get("path")).stem
-            page=fetch("/content/"+quote(name,safe="")+"/")
+        # Follow the reader's own OPDS HTML links rather than assuming the
+        # ZIM metadata book name is the filename-derived server identifier.
+        # See https://kiwix-tools.readthedocs.io/en/latest/kiwix-serve.html
+        ns="{http://www.w3.org/2005/Atom}"
+        expected_ids={book.get("id") for book in books}
+        observed_ids=set()
+        for entry in entries:
+            ident=entry.findtext(ns+"id","").removeprefix("urn:uuid:")
+            observed_ids.add(ident)
+            links=[link.get("href","") for link in entry.findall(ns+"link") if link.get("type")=="text/html"]
+            assert len(links)==1, "Missing unique local reader link"
+            target=urlsplit(links[0])
+            assert not target.scheme and not target.netloc and target.path.startswith("/") and not target.path.startswith("//")
+            page=fetch(links[0])
             assert len(page)>500 and b"<html" in page.lower(),"No article HTML from local archive"
-            print("Offline article HTML served:",name)
+            print("Offline article HTML served:",entry.findtext(ns+"title",""))
+        assert observed_ids==expected_ids,"Reader archive IDs differ from native library"
     finally:
         proc.terminate()
         try:proc.wait(timeout=10)
