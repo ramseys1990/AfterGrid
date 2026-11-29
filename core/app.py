@@ -168,7 +168,7 @@ def create_app(data_dir=None):
                     pass
                 try:
                     if maintenance() is None:
-                        await asyncio.to_thread(marketplace.scheduled_refresh,db)
+                        await asyncio.to_thread(marketplace.scheduled_refresh,db,also_refresh=marketplace_content.refresh)
                 except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     pass
 
