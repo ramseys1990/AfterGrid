@@ -18,7 +18,7 @@
   function add(root,tag,value){const n=document.createElement(tag);n.textContent=value;root.append(n);return n;}
   function button(root,label,fn){const b=add(root,"button",label);b.type="button";b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>$("message").textContent=e.message));}
   function edit(kind,record){const f=$(kind);for(const [key,value] of Object.entries({...record,...(record.steps||{})})){if(f.elements.namedItem(key))f.elements.namedItem(key).value=value??"";}f.scrollIntoView({block:"start"});}
-  async function remove(kind,id){if(confirm("Delete this shared "+kind+"?")){await api("/api/admin/communications/delete",{kind,id});await refresh();}}
+  async function remove(kind,id){if(await confirmPortalAction("Delete this shared "+kind+"?")){await api("/api/admin/communications/delete",{kind,id});await refresh();}}
   async function refresh(){
     const status=await api("/api/status");
     canEdit=!!status.admin;$("plan").hidden=!canEdit;$("device").hidden=!canEdit;
@@ -49,7 +49,7 @@
     for(const d of data.devices){
       const card=document.createElement("article");add(card,"h3",d.label);add(card,"p",[d.method,d.assigned,d.callsign].filter(Boolean).join(" · "));add(card,"p",d.notes);
       add(card,"small",d.checked?"Manually checked "+new Date(d.checked*1000).toLocaleString():"Not manually checked");
-      if(canEdit){button(card,"Edit",()=>edit("device",d));button(card,"Record manual check",async()=>{if(confirm("Confirm you have actually checked this device outside AfterGrid?")){await api("/api/admin/communications/checked",{id:d.id});await refresh();}});button(card,"Delete",()=>remove("device",d.id));}$("devices").append(card);
+      if(canEdit){button(card,"Edit",()=>edit("device",d));button(card,"Record manual check",async()=>{if(await confirmPortalAction("Confirm you have actually checked this device outside AfterGrid?")){await api("/api/admin/communications/checked",{id:d.id});await refresh();}});button(card,"Delete",()=>remove("device",d.id));}$("devices").append(card);
     }
     if(!data.plans.length)add($("plans"),"p","No shared PACE plans.");
     if(!data.devices.length)add($("devices"),"p","No registered devices.");
