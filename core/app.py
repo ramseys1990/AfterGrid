@@ -1,6 +1,7 @@
 """Small local portal. No Docker access or external identity dependencies."""
 import asyncio
 import hashlib
+import shutil
 import stat
 import tempfile
 import hmac
@@ -21,15 +22,17 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from pydantic import BaseModel, Field
 
 try:
     from .worker_client import call, WorkerUnavailable
     from .content import search_catalog, local_inventory, CatalogUnavailable
-    from .content_backup_guard import content_admission
+    from .content_backup_guard import content_admission, upload_admission
     from .backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
     from .update_preferences import UpdatePreferences
-    from .downloads import Downloads
+    from .downloads import Downloads, LIMIT, RESERVE, safe_name
     from .households import Households
     from .inventory import Inventory, InventoryError
     from .native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
@@ -43,10 +46,10 @@ try:
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
-    from content_backup_guard import content_admission
+    from content_backup_guard import content_admission, upload_admission
     from backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
     from update_preferences import UpdatePreferences
-    from downloads import Downloads
+    from downloads import Downloads, LIMIT, RESERVE, safe_name
     from households import Households
     from inventory import Inventory, InventoryError
     from native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
@@ -860,6 +863,60 @@ def create_app(data_dir=None):
             raise HTTPException(503,"Local library operation failed; inspect content storage")
         except Exception:
             raise HTTPException(422,"Native library operation failed; archive retained")
+
+    @api.post("/api/admin/content/import",status_code=201)
+    async def import_content(request: Request, name: str):
+        require_admin(request)
+        same_origin(request)
+        if request.headers.get("content-type")!="application/octet-stream":
+            raise HTTPException(415,"Choose a local ZIM archive")
+        length=request.headers.get("content-length","")
+        if not re.fullmatch(r"[0-9]{1,12}",length) or not 80<=int(length)<=LIMIT:
+            raise HTTPException(413,"Archive size is missing or outside the supported range")
+        size=int(length)
+        staged=downloads.content/".browser-upload.part"
+        try:
+            safe_name(name)
+            with upload_admission(data):
+                staged.unlink(missing_ok=True)
+                if size+RESERVE>shutil.disk_usage(downloads.content).free:
+                    raise HTTPException(507,"Not enough free space for this archive")
+                received=0
+                next_space_check=64*1024**2
+                signature=b""
+                try:
+                    fd=os.open(staged,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+                    with os.fdopen(fd,"wb") as out:
+                        async for chunk in request.stream():
+                            received+=len(chunk)
+                            if received>size:
+                                raise ValueError("Upload exceeded the declared size")
+                            if len(signature)<4:
+                                signature=(signature+chunk[:4])[:4]
+                                if len(signature)==4 and signature!=b"ZIM\x04":
+                                    raise ValueError("The file is not a ZIM archive")
+                            if received>=next_space_check:
+                                if shutil.disk_usage(downloads.content).free<RESERVE:
+                                    raise HTTPException(507,"Storage reserve reached; free space and retry")
+                                next_space_check=received+64*1024**2
+                            if chunk:
+                                await run_in_threadpool(out.write,chunk)
+                    if received!=size:
+                        raise ValueError("Upload incomplete; choose the file and retry")
+                    await run_in_threadpool(downloads.publish_import,staged,name)
+                finally:
+                    staged.unlink(missing_ok=True)
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        except ClientDisconnect as exc:
+            raise HTTPException(400,"Upload interrupted") from exc
+        except (OSError,sqlite3.Error) as exc:
+            raise HTTPException(503,"Library storage unavailable; check free space and retry") from exc
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(422,"Kiwix could not open this archive") from exc
+        return {"name":name,"indexed":True}
 
     @api.get("/api/admin/content/local")
     def content_local(request: Request):

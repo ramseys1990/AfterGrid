@@ -107,6 +107,31 @@ def main():
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
+                    with page.expect_response("**/api/admin/backups/schedules"):
+                        page.locator('[data-ag-system-tab="schedules"]').click()
+                    expect(page.locator("#backup-schedule-source")).to_be_enabled()
+                    expect(page.locator("#backup-schedule-disable")).to_be_disabled()
+                    shot("mobile-schedule-setup")
+                    page.locator('[data-ag-section="resources"]').click()
+                    page.locator('[data-ag-resource-tab="library"]').click()
+                    archive = page.locator('#library-import input[type="file"]')
+                    archive.set_input_files({"name":"invalid.zim","mimeType":"application/octet-stream","buffer":bytes(100)})
+                    page.locator("#library-import button").click()
+                    expect(page.locator("#library-import-status")).to_have_text("The file is not a ZIM archive")
+                    expect(page.locator("#library-import button")).to_be_enabled()
+                    shot("mobile-library-import")
+                    page.locator('[data-ag-resource-tab="maps"]').click()
+                    page.locator("#region-preset").select_option("sc")
+                    page.locator('#map-estimate [name="build"]').fill("2025-01-02")
+                    page.route("**/api/admin/maps/estimate", lambda route: route.fulfill(status=202,json={}))
+                    with page.expect_request("**/api/admin/maps/estimate") as estimate:
+                        page.locator("#map-estimate button").click()
+                    assert estimate.value.post_data_json["build"]=="20250102"
+                    page.unroute("**/api/admin/maps/estimate")
+                    page.locator('[data-ag-resource-tab="directory"]').click()
+                    page.locator("#location-connections").click()
+                    expect(page.locator("#inventory-connect select")).to_be_focused()
+                    page.locator('[data-ag-section="system"]').click()
                     page.locator('[data-ag-system-tab="core"]').click()
                     release = "a" * 40
                     update_requests = []
@@ -300,6 +325,7 @@ def main():
                     page.keyboard.press("Escape")
                     page.locator('[data-ag-section="all"]').click()
                     expect(page.locator("#ag-section-index")).to_be_visible()
+                    expect(page.locator('[data-ag-index-section="apps"]')).to_be_visible()
                     expect(page.locator("#ag-applications")).to_be_hidden()
                     page.locator('[data-ag-section="home"]').click()
                     for width,height,label in ((390,844,"mobile"),(768,1024,"tablet"),(1440,900,"desktop")):

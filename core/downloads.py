@@ -193,6 +193,35 @@ class Downloads:
             con.execute("""INSERT INTO downloads(key,name,state,updated) VALUES (?,?,'queued',?)
                 ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",(key,name,int(time.time())))
 
+    def publish_import(self, staged, name):
+        safe_name(name)
+        if not self.admission.acquire(blocking=False):
+            raise ValueError("Local library maintenance in progress; retry shortly")
+        try:
+            if not self.operation.acquire(blocking=False):
+                raise ValueError("A download is running; retry after it completes")
+            try:
+                with self.db() as con:
+                    if con.execute("SELECT 1 FROM downloads WHERE name=? AND state IN ('queued','downloading','verifying','indexing')",(name,)).fetchone():
+                        raise ValueError("Archive has an active download")
+                destination=self.content/name
+                trash=self.content/".removed"
+                if trash.is_symlink() or (trash/name).exists() or (trash/name).is_symlink():
+                    raise ValueError("Restore or purge the removed archive before importing again")
+                try:
+                    os.link(staged,destination)
+                except FileExistsError as exc:
+                    raise ValueError("Archive already exists; refusing overwrite") from exc
+                try:
+                    index_archive(self.content,name)
+                except BaseException:
+                    destination.unlink()
+                    raise
+            finally:
+                self.operation.release()
+        finally:
+            self.admission.release()
+
     def local_action(self,name,action):
         safe_name(name)
         if action not in ("index","remove","restore","purge"):

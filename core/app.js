@@ -28,7 +28,6 @@ function syncResourceView(){
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
     nav.dataset.signature=signature;nav.replaceChildren();
-    const index=$("ag-section-index").querySelector("nav");index.replaceChildren();
     for(const [id,label] of allowed){
       const b=document.createElement("button");b.type="button";b.dataset.agResourceTab=id;b.textContent=label;
       b.addEventListener("click",()=>{selectResource(id);});nav.append(b);
@@ -75,6 +74,7 @@ function syncMaintenanceViews(){
 function selectSystem(id){
   if(!status?.admin||!systemSections.some(([key])=>key===id))return;
   systemSelection=id;if(portalSelection!=="system")selectPortalSection("system");syncMaintenanceViews();
+  if(id==="schedules")void loadBackupSchedules();
 }
 function selectActivity(id){
   if(!status?.admin||!activitySections.some(([key])=>key===id))return;
@@ -912,30 +912,51 @@ $("backup-policy-check").addEventListener("click",async()=>{
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{if(status?.admin){button.disabled=false;select.disabled=false;}}
 });
+let scheduleSources=null;
+function syncScheduleControls(){
+  const key=$("backup-schedule-source").value,row=scheduleSources?.sources[key];
+  const available=!!key&&!!scheduleSources?.execution_enabled;
+  $("backup-schedule-interval").value=row?.interval||"daily";
+  $("backup-schedule-interval").disabled=!available;
+  $("backup-schedule-enable").disabled=!available;
+  $("backup-schedule-enable").textContent=row?.enabled?"Save schedule":"Enable schedule";
+  $("backup-schedule-disable").disabled=!available||!row?.enabled;
+  $("backup-protected-create").disabled=!available;
+}
+$("backup-schedule-source").addEventListener("change",syncScheduleControls);
+function backupSourceLabel(key){
+  const [group,id]=key.split("/");
+  if(!id)return key==="core"?"AfterGrid settings":key==="worker"?"Module manager records":key;
+  const name=portalModules.find(module=>module.id===id)?.name||id;
+  return name+(group==="content"?" offline content":" app data");
+}
 async function loadBackupSchedules(){
   const root=$("backup-schedule-result"),select=$("backup-schedule-source");
+  const refresh=$("backup-schedule-load");
+  if(refresh.disabled)return;
+  refresh.disabled=true;
   const previous=select.value;
+  scheduleSources=null;
   select.disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;
   try{
     const result=await api("/api/admin/backups/schedules");
     if(!status?.admin)return;
     select.replaceChildren();root.replaceChildren();
     for(const key of result.available){
-      const o=document.createElement("option");o.value=key;o.textContent=key;select.append(o);
+      const o=document.createElement("option");o.value=key;o.textContent=backupSourceLabel(key);select.append(o);
     }
     if(result.available.includes(previous))select.value=previous;
     const line=text=>{const p=document.createElement("p");p.textContent=text;root.append(p);};
     for(const [key,row] of Object.entries(result.sources)){
-      line(key+": "+(row.enabled?row.interval+" · next eligible "+new Date(row.next_due*1000).toLocaleString():"disabled")+" · "+row.phase+" "+row.result+(row.job?" (job "+row.job+")":"")+" · verification "+row.verification+(row.source_job?" (snapshot job "+row.source_job+")":""));
+      line(backupSourceLabel(key)+": "+(row.enabled?row.interval+" · next eligible "+new Date(row.next_due*1000).toLocaleString():"disabled")+" · "+row.phase+" "+row.result+(row.job?" (job "+row.job+")":"")+" · verification "+row.verification+(row.source_job?" (snapshot job "+row.source_job+")":""));
     }
     if(!Object.keys(result.sources).length)line("No schedules configured.");
     if(!result.execution_enabled)line("Managed schedules are disabled in recovery mode.");
-    select.disabled=!result.execution_enabled;
-    $("backup-schedule-interval").disabled=!result.execution_enabled;
-    $("backup-schedule-enable").disabled=!result.execution_enabled;
-    $("backup-schedule-disable").disabled=!result.execution_enabled;
-    $("backup-protected-create").disabled=!result.execution_enabled;
+    scheduleSources=result;
+    select.disabled=!result.execution_enabled||!result.available.length;
+    syncScheduleControls();
   }catch(e){if(status?.admin)root.textContent=e.message;}
+  finally{refresh.disabled=false;}
 }
 $("backup-schedule-load").addEventListener("click",loadBackupSchedules);
 async function changeBackupSchedule(enabled){
@@ -1271,6 +1292,31 @@ async function refreshLocalContent(){
   if(!info.files.length){const p=document.createElement("p");p.textContent="No local ZIM files found.";root.append(p);}
 }
 $("local-content").addEventListener("click",()=>refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;}));
+$("library-import").addEventListener("submit",event=>{
+  event.preventDefault();
+  const form=event.currentTarget,file=form.elements.archive.files[0],button=form.querySelector("button");
+  if(!file||button.disabled)return;
+  const progress=$("library-import-progress"),message=$("library-import-status"),upload=new XMLHttpRequest();
+  button.disabled=true;progress.hidden=false;progress.max=file.size||1;progress.value=0;
+  message.textContent="Uploading archive…";
+  upload.open("POST","/api/admin/content/import?name="+encodeURIComponent(file.name));
+  upload.setRequestHeader("Content-Type","application/octet-stream");
+  upload.upload.onprogress=e=>{progress.value=e.loaded;};
+  upload.upload.onload=()=>{message.textContent="Checking and indexing the archive in Kiwix…";};
+  upload.onload=async()=>{
+    if(upload.status===201){
+      form.reset();message.textContent="Archive added to Kiwix.";
+      await refreshLocalContent().catch(()=>{message.textContent="Archive added. Refresh the list to see it.";});
+    }else{
+      let detail;
+      try{detail=JSON.parse(upload.responseText).detail;}catch{}
+      message.textContent=typeof detail==="string"?detail:"Import failed. Choose the archive and retry.";
+    }
+  };
+  upload.onerror=()=>{message.textContent="Connection lost. Check the library before retrying.";};
+  upload.onloadend=()=>{button.disabled=false;progress.hidden=true;};
+  upload.send(file);
+});
 let contentQuery=null, contentOffset=0, contentBusy=false;
 async function searchContent(offset){
   if(contentBusy||!contentQuery||!status?.admin)return;
@@ -1607,6 +1653,7 @@ $("household-form").addEventListener("submit",async event=>{
   event.preventDefault();const form=event.currentTarget;const v=Object.fromEntries(new FormData(form));
   try{await changeDirectory("",{id:v.id?Number(v.id):null,name:v.name});form.reset();}catch(e){$("household-message").textContent=e.message;}
 });
+$("location-connections").addEventListener("click",()=>{selectResource("connections");$("inventory-connect").elements.module.focus();});
 $("location-form").addEventListener("submit",async event=>{
   event.preventDefault();const form=event.currentTarget;const v=Object.fromEntries(new FormData(form));
   for(const key of ["id","owner_id","storage_id"])v[key]=v[key]?Number(v[key]):null;
@@ -1641,7 +1688,7 @@ function showNativeLocations(module,locations){
       const form=$("location-form");form.reset();
       form.elements.module.value=module;form.elements.native_id.value=l.native_id;form.elements.label.value=l.label;
       if(existing)for(const key of ["id","owner_id","storage_id"])form.elements[key].value=existing[key]??"";
-      revealResource(form);form.scrollIntoView();
+      revealResource(form);form.scrollIntoView();form.elements.label.focus({preventScroll:true});
     });
     root.append(row);
   }
@@ -1657,17 +1704,22 @@ async function refreshMaps(){
   const result=await api("/api/admin/maps");
   if(!status?.admin)return;
   const root=$("map-status");root.replaceChildren();
-  const state=document.createElement("p");state.textContent="Map operation: "+result.state+" — "+(result.detail||"");root.append(state);
+  const labels={idle:"Choose a map region to get started.",estimating:"Checking download size…",estimated:"Size checked. Review storage before downloading.",downloading:"Downloading regional map…",verifying:"Checking the downloaded map…",complete:"Map downloaded. Restart Offline maps to load it.",failed:"Map operation failed."};
+  const state=document.createElement("p");state.textContent=labels[result.state]||result.state;root.append(state);
+  if(result.detail&&result.state==="failed"){const p=document.createElement("p");p.textContent=result.detail;root.append(p);}
   if(result.estimate_bytes!==undefined){const p=document.createElement("p");p.textContent="Estimated archive: "+bytes(result.estimate_bytes)+" (approximate; extra space required)";root.append(p);}
   const free=document.createElement("p");free.textContent="Available storage: "+bytes(result.free_bytes);root.append(free);
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
-  if(result.output){const pre=document.createElement("pre");pre.textContent=result.output;root.append(pre);}
+  if(result.output){
+    const details=document.createElement("details"),summary=document.createElement("summary"),pre=document.createElement("pre");
+    summary.textContent="Download details";pre.textContent=result.output;details.append(summary,pre);root.append(details);
+  }
   $("map-download").hidden=result.state!=="estimated";
 }
 $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
-  try{await api("/api/admin/maps/estimate",{build:v.build,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
+  try{await api("/api/admin/maps/estimate",{build:v.build.replaceAll("-",""),bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
   catch(e){error(e.message);}
 });
 $("map-download").addEventListener("click",async()=>{

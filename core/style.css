@@ -425,3 +425,15 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
   }
   .ag-tool-page .ag-appearance summary::after { display: none; }
 }
+
+#library-import {
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--ag-bg);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+}
+#library-import button { justify-self: start; }
+#library-import-status { margin: 0; }
+#library-import-status:empty { display: none; }
+#location-connections { margin-bottom: 12px; }
