@@ -1711,14 +1711,26 @@ async function refreshRoutingData(){
     line("Total source transfer: "+bytes(e.transfer_bytes)+" · Conservative merge free-space requirement: "+bytes(e.required_free_bytes)+".");
     line(e.same_dated_snapshot_candidate?"Matching dated filenames; snapshot consistency still needs verification.":"Matching dated snapshots not established.");
     line(!e.within_limit?"Reduce selected routing regions to stay within the 2 GiB total source cap.":!e.fits?"Insufficient space for bounded merge.":"Estimated merge storage floor met.");
-    line("Review only. Multi-source routing download and graph activation are not enabled.");
+    line(e.pilot_fits?"Small merge pilot available. Exact source replication timestamps must match after download.":"Small merge pilot limited to 32 MiB total source data.");
   }
+  const packButton=$("routing-pack-download");
+  packButton.hidden=r.state!=="pack-estimated";
+  packButton.disabled=!r.pack_storage_estimate?.pilot_fits||!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance);
+  packButton.dataset.token=r.pack_token||"";
   $("routing-download").hidden=r.state!=="estimated";
   $("routing-download").disabled=r.storage_estimate?.fits===false;
   window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:{...r,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
 }
 $("routing-estimate").addEventListener("submit",async event=>{
   event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e.message);}
+});
+$("routing-pack-download").addEventListener("click",async()=>{
+  const button=$("routing-pack-download"),token=button.dataset.token;
+  if(button.disabled||!token)return;
+  if(!await confirmPortalAction("Download and merge this small routing pack? The active graph is retained. Graph preparation is a separate step."))return;
+  button.disabled=true;
+  try{await api("/api/admin/routing-data/pack-download",{token});await refreshRoutingData();}
+  catch(e){error(e.message);await refreshRoutingData();}
 });
 $("routing-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download selected PBF? Existing routing graph will not be replaced."))return;

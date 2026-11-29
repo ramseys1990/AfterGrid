@@ -1081,6 +1081,20 @@ def create_app(data_dir=None):
             raise HTTPException(400,str(exc)) from None
         return {"queued":True}
 
+    class RoutingPackConfirmation(BaseModel):
+        token: str = Field(min_length=32,max_length=32)
+
+    @api.post("/api/admin/routing-data/pack-download",status_code=202)
+    def routing_pack_download(payload: RoutingPackConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                routing_data.download_pack(payload.token)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from None
+        return {"queued":True}
+
     class RoutingEstimate(BaseModel):
         region: str = Field(max_length=40)
 

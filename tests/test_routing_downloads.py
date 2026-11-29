@@ -277,7 +277,7 @@ def test_routing_pack_storage_review_is_bounded_and_not_downloadable(tmp_path,mo
     estimate=status["pack_storage_estimate"]
     assert estimate["transfer_bytes"]==2048 and estimate["same_dated_snapshot_candidate"]
     assert estimate["fits"] and not estimate["merge_ready"]
-    assert estimate["required_free_bytes"]==2048+m.LIMIT+m.RESERVE
+    assert estimate["required_free_bytes"]==2048+m.PACK_PILOT_LIMIT+m.RESERVE
     assert not list(content.iterdir())
     with pytest.raises(ValueError):manager.download()
     with pytest.raises(ValueError):manager.estimate_pack([regions[0],regions[0]])
@@ -286,3 +286,42 @@ def test_routing_pack_storage_review_is_bounded_and_not_downloadable(tmp_path,mo
     assert not m.pack_storage_estimate(changed,5*m.LIMIT)["same_dated_snapshot_candidate"]
     changed[0]["size_bytes"]=m.LIMIT
     assert not m.pack_storage_estimate(changed,5*m.LIMIT)["within_limit"]
+
+
+def test_small_routing_pack_stages_only_after_checksum_timestamp_and_merge(tmp_path,monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    old=content/"region.osm.pbf";old.write_bytes(b"existing")
+    (content/"tiles").mkdir()
+    (content/"tiles"/".aftergrid-ready").touch()
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=5*m.LIMIT))
+    rows=[{"id":"a","name":"A","path":"/europe/a/a-latest.osm.pbf"},
+          {"id":"b","name":"B","path":"/europe/b/b-latest.osm.pbf"}]
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(m,"metadata",lambda spec:(m.url_for(spec),3,digest))
+    monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
+    stamps=["2026-11-01T00:00:00Z","2026-11-02T00:00:00Z"]
+    def native(args,seconds=120,capture=False):
+        if capture:return stamps.pop(0)
+        if args[1]=="merge":Path(args[-1]).write_bytes(b"merged")
+    monkeypatch.setattr(manager,"native",native)
+    def sync(job,phase):
+        manager.write({**job,"state":phase});manager.execute(job,phase)
+    monkeypatch.setattr(manager,"launch",sync)
+    manager.estimate_pack(rows)
+    with pytest.raises(ValueError):manager.download_pack("wrong")
+    manager.download_pack(manager.read()["pack_token"])
+    assert manager.status()["state"]=="failed"
+    assert not (content/"incoming.osm.pbf").exists()
+    assert old.read_bytes()==b"existing"
+    stamps[:]=["2026-11-01T00:00:00Z"]*2
+    manager.estimate_pack(rows)
+    manager.download_pack(manager.read()["pack_token"])
+    status=manager.status()
+    assert status["state"]=="complete" and status["selected_slot"]=="tiles"
+    assert status["verified_dataset"]["name"]=="Merged routing pack (A, B)"
+    assert status["verified_sources"][0]["slot"]=="incoming.osm.pbf"
+    assert (content/"incoming.osm.pbf").read_bytes()==b"merged"
+    assert old.read_bytes()==b"existing" and status["graph_ready"]
