@@ -32,13 +32,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
 def storage_estimate(size, free):
-    """Exact PBF metadata size; no graph or backup capacity claim."""
+    """Exact PBF metadata and native minimum graph disk guard, not a forecast."""
+    # modules/routing/build.sh uses df -Pk and strict > comparison.
+    # Additional minimum after the source is already staged.
+    graph_floor=(3*size//1024+RESERVE//1024+1)*1024
     return {"archive_bytes": size, "peak_additional_bytes": size,
             "reserve_bytes": RESERVE, "required_free_bytes": size + RESERVE,
             "free_bytes": free, "limit_bytes": LIMIT,
             "within_limit": 0 < size <= LIMIT,
             "fits": free is not None and 0 < size <= LIMIT and free >= size + RESERVE,
-            "approximate": False, "graph_disk_bytes": None,
+            "approximate": False, "graph_min_free_after_download_bytes": graph_floor,
+            "graph_min_free_now_bytes": size+graph_floor,
+            "graph_min_fits": free is not None and 0<size<=LIMIT and free>=size+graph_floor,
+            "graph_disk_bytes": None,
             "graph_ram_bytes": None, "backup_additional_bytes": None}
 
 

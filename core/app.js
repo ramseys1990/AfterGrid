@@ -1703,7 +1703,8 @@ async function refreshRoutingData(){
   if(r.storage_estimate){
     const e=r.storage_estimate;
     line("Required free space for download: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller dataset.":!e.fits?"Free more storage or choose a smaller dataset.":"Enough space for PBF download."));
-    line("Graph preparation and backup capacity are not estimated.");
+    if(e.graph_min_free_now_bytes!==undefined)line("Minimum free space for download and graph preparation: "+bytes(e.graph_min_free_now_bytes)+". "+(e.graph_min_fits?"Minimum met; actual build may need more.":"Graph preparation may need more storage."));
+    line("Actual graph size, RAM and backup capacity are not estimated.");
   }
   $("routing-download").hidden=r.state!=="estimated";
   $("routing-download").disabled=r.storage_estimate?.fits===false;

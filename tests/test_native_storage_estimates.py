@@ -25,3 +25,14 @@ def test_map_headroom_and_routing_unknown_graph_capacity():
     assert not r["approximate"] and r["peak_additional_bytes"] == size
     assert r["graph_disk_bytes"] is None and r["graph_ram_bytes"] is None
     assert routing.storage_estimate(routing.LIMIT, routing.LIMIT + routing.RESERVE)["fits"]
+
+
+def test_routing_graph_minimum_matches_native_strict_kib_guard():
+    size=1024**2+17
+    expected=(3*size//1024+512*1024+1)*1024
+    e=routing.storage_estimate(size,size+expected-1)
+    assert e["graph_min_free_after_download_bytes"]==expected
+    assert e["graph_min_free_now_bytes"]==size+expected
+    assert e["fits"] and not e["graph_min_fits"]
+    assert routing.storage_estimate(size,size+expected)["graph_min_fits"]
+    assert e["graph_disk_bytes"] is None and e["graph_ram_bytes"] is None
