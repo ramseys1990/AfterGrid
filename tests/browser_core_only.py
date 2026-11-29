@@ -121,6 +121,20 @@ def main():
                             route.fulfill(status=502,json={"detail":"Fixture offline"})
                         else:
                             route.fulfill(json=market_state)
+                    content_entry = {"manifest":{"id":"community.fixture.zim","type":"content","category":"knowledge",
+                        "name":"Knowledge fixture","description":"Synthetic native archive","publisher":"Fixture publisher",
+                        "version":"1.0.0","license":"CC-BY-SA-4.0","attribution":"Fixture attribution",
+                        "region":"Global","languages":["eng"],"compatibility":{"core_min":"0.8.0","core_max_exclusive":"2.0.0"},
+                        "acquisition":{"kind":"kiwix-zim","mode":"exact","module":"kiwix","key":"/zim/wikipedia/fixture.zim",
+                            "size_bytes":1024,"sha256":"a"*64,"upstream_date":"2026-01-01"}},
+                        "manifest_sha256":"c"*64}
+                    content_state={"status":"cached","refresh_allowed":True,
+                        "cached":{"index":{"catalog":{"revision":1,"packages":[content_entry]},"advisory":{"revoked":[]}}}}
+                    def content_fixture(route):
+                        if route.request.method=="POST":route.fulfill(status=502,json={"detail":"Fixture offline"})
+                        else:route.fulfill(json=content_state)
+                    page.route("**/api/admin/marketplace/content",content_fixture)
+                    page.route("**/api/admin/marketplace/content/refresh",content_fixture)
                     page.route("**/api/admin/marketplace", marketplace_fixture)
                     page.route("**/api/admin/marketplace/refresh", marketplace_fixture)
                     page.locator('[data-ag-section="marketplace"]').click()
@@ -128,6 +142,26 @@ def main():
                     expect(page.locator("#marketplace-status")).to_contain_text("Saved catalog")
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
                     assert market_calls == ["GET"]
+                    expect(page.locator("#marketplace-list")).to_contain_text("Knowledge fixture")
+                    page.locator("#marketplace-category").select_option("knowledge")
+                    expect(page.locator("#marketplace-list")).not_to_contain_text("Expedition fixture")
+                    content_requests=[]
+                    def content_acquire(route):
+                        content_requests.append(route.request.post_data_json)
+                        route.fulfill(status=409,json={"detail":"Install and start Kiwix first"})
+                    page.route("**/api/admin/marketplace/content/acquire",content_acquire)
+                    download=page.locator("#marketplace-list").get_by_role("button",name="Download content")
+                    download.click()
+                    dialog=page.get_by_role("dialog",name="Download content")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert not content_requests
+                    download.click()
+                    dialog.get_by_role("button",name="Download content").click()
+                    expect(page.locator("#marketplace-status")).to_contain_text("Install and start Kiwix first")
+                    assert content_requests==[{"id":"community.fixture.zim","version":"1.0.0","sha256":"c"*64,"confirmed":True}]
+                    page.unroute("**/api/admin/marketplace/content/acquire")
+                    page.locator("#marketplace-category").select_option("")
+
                     opt_in=page.locator("#marketplace-auto-refresh")
                     expect(opt_in).to_be_enabled()
                     expect(opt_in).not_to_be_checked()
@@ -175,6 +209,8 @@ def main():
                     page.set_viewport_size({"width":390,"height":844})
                     page.unroute("**/api/admin/marketplace")
                     page.unroute("**/api/admin/marketplace/refresh")
+                    page.unroute("**/api/admin/marketplace/content")
+                    page.unroute("**/api/admin/marketplace/content/refresh")
 
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
