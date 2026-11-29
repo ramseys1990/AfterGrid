@@ -1,0 +1,40 @@
+name: Marketplace published pack Kopia acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/marketplace_published_kopia_smoke.py
+      - .github/workflows/marketplace-published-kopia.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r core/requirements-dev.txt
+      - name: Build native core and pull reviewed Kopia image
+        run: |
+          docker build -t aftergrid-m2-kopia:smoke core
+          docker pull kopia/kopia:0.23.1
+      - name: Acquire actual published ZIM and map packs through main-ref API
+        run: |
+          root="$RUNNER_TEMP/m2-published-kopia"
+          mkdir -p "$root/kiwix" "$root/maps"
+          docker run --rm --user "$(id -u):$(id -g)" -e AFTERGRID_TEST_PUBLISHED_CONTENT=1 \
+            -v "$root/kiwix:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-kopia:smoke python /tests/marketplace_staged_content_smoke.py prepare /fixture
+          docker run --rm --user "$(id -u):$(id -g)" -e AFTERGRID_TEST_PUBLISHED_MAP=1 \
+            -v "$root/maps:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-kopia:smoke python /tests/marketplace_staged_map_smoke.py prepare /fixture
+      - name: Native isolated snapshot and read-only exact restore, offline article/map verification
+        run: sudo env AFTERGRID_DISPOSABLE_KOPIA_TEST=1 RUNNER_TEMP="$RUNNER_TEMP" python3 tests/marketplace_published_kopia_smoke.py "$RUNNER_TEMP/m2-published-kopia" "$(id -u):$(id -g)"
+      - name: Clean disposable data
+        if: always()
+        run: sudo rm -rf "$RUNNER_TEMP/m2-published-kopia"
