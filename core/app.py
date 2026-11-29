@@ -314,6 +314,24 @@ def create_app(data_dir=None):
         version: str = Field(min_length=1,max_length=20)
         sha256: str = Field(min_length=64,max_length=64)
 
+    @api.post("/api/admin/marketplace/themes/preview")
+    def marketplace_theme_preview(payload: MarketplaceThemeSelection, request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            commit,index = marketplace.retrieve()
+            entry = marketplace.select_theme(index,payload.id,payload.version,payload.sha256,api.version)
+            with db() as con:
+                previous = marketplace.cached(con)
+                marketplace.transition(previous["index"] if previous else None,index)
+            package = marketplace.download_theme(commit,entry)
+            # Read only: no receipt, installed theme, preference or catalog write.
+            return {"theme":package["theme"],"version":package["version"]}
+        except marketplace.SelectionChanged as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Theme preview could not be verified") from None
+
     @api.post("/api/admin/marketplace/themes/install", status_code=201)
     def marketplace_theme_install(payload: MarketplaceThemeSelection, request: Request):
         require_admin(request)
