@@ -345,3 +345,24 @@ generate a new inventory for current manifest presence checks and run
 verification separately. Due schedules may be deferred; no notification
 delivery or full recovery readiness is implied. Optional sources without
 snapshots are not necessarily installed. MicroTAK remains excluded.
+
+
+## 1.0 clean-target rehearsal
+
+Use the trusted recovery tools from the same release as the source. Use a separate Proxmox guest with an empty Docker daemon and no production mounts. Install compatible Linux, Python 3, Docker Engine and Compose before disconnecting WAN. Keep the target on a private test LAN with its own address. Preserve the existing recovery guest and the source installation.
+
+### Capture and protect the package
+
+1. In **System → Backup health**, check that Kopia is connected. Review the latest successful snapshot, matching verification, and inventory observations for core, worker, and each intended recovery source. Start with Kiwix and its content. List other apps and data as omissions unless they have verified snapshots and are selected for the package. MicroTAK recovery remains excluded.
+2. Use the [single-command capture above](#single-command-source-package-creation-and-restart) during a maintenance window. Supply the actual trusted source portal URL and use `--module kiwix` for the representative drill. Capture needs the administrator login and repository password at its prompts. Packing briefly stops the reviewed source services, including running apps outside the selected restore set.
+3. Verify the package with `recover.py verify-package`. Confirm the original portal and apps are ready, then release source maintenance. Keep an encrypted copy off the source and store the repository password separately. Leave the source online during the replacement test.
+
+### Restore and collect evidence
+
+1. Confirm an external connectivity probe fails on the replacement while a LAN client can reach it. Run `recover.py restore-package` with the verified package, a new installation root, and `--confirm-empty-replacement`. Use the gated local access described above to check the recovered administrator account, selected data, and the Kiwix article. Review the replacement bind and origin before allowing private LAN access.
+2. If testing continued backups, use `enable-backups` on the independent Kopia working copy before `activate-offline`. Verify a fresh core snapshot and isolated restore, then reverify the original package. Confirm a desktop and phone on the test LAN can open the recovered portal and Kiwix while the target WAN remains unavailable.
+3. Record the release, guest OS, package checksum, selected and omitted sources, reachability probes, actual restore and backup results, and any deviations. Keep credentials and private package contents out of release evidence.
+
+### Evidence carried forward
+
+[Core checks 46208397492](https://github.com/ramseys1990/AfterGrid/actions/runs/46208397492) passed guided native recovery and the lifecycle smoke on the closeout PR. Its disconnected step was skipped. [Core checks 45513492158](https://github.com/ramseys1990/AfterGrid/actions/runs/45513492158) passed the older representative disconnected archive import and the full workflow. The Phase 3 CT116 restore and Phase 4 phone and desktop offline LAN checks remain valid for their recorded scopes. A fresh CT115 package and clean physical Proxmox rehearsal on the deployed closeout revision still need live evidence. Bare-metal verification remains deferred.
