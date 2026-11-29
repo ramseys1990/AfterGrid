@@ -10,7 +10,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,6 +33,41 @@ jobs:
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py verify /fixture
+      - name: Build graph and calculate routes offline from actual verified PBF
+        run: |
+          set -euo pipefail
+          image=ghcr.io/valhalla/valhalla:3.9.3
+          docker pull "$image"
+          docker run --rm --network none --pull never --read-only --tmpfs /tmp \
+            --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-routing/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
+            --entrypoint /bin/sh "$image" /aftergrid/build.sh initial
+          container=aftergrid-m2-routing-acceptance
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$container" --network none --pull never --read-only --tmpfs /tmp \
+            --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-routing/routing:/routing:ro" -v "$PWD/modules/routing:/aftergrid:ro" \
+            --entrypoint /bin/sh "$image" /aftergrid/serve.sh
+          docker exec -i "$container" python3 - <<'PY'
+          import json, socket, time, urllib.request
+          assert {name for _,name in socket.if_nameindex()}=={"lo"}
+          base="http://127.0.0.1:8002"
+          for _ in range(90):
+              try:
+                  with urllib.request.urlopen(base+"/status",timeout=2) as response:
+                      assert response.status==200
+                  break
+              except OSError:time.sleep(1)
+          else:raise RuntimeError("Offline Valhalla not ready")
+          for mode in ("auto","pedestrian","bicycle"):
+              body=json.dumps({"locations":[{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}],"costing":mode,"units":"kilometers"}).encode()
+              request=urllib.request.Request(base+"/route",data=body,headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(request,timeout=30) as response:
+                  trip=json.load(response)["trip"]
+              assert trip["summary"]["length"]>0 and trip["summary"]["time"]>0
+              assert trip["legs"] and trip["legs"][0]["maneuvers"]
+              print("Actual provider PBF offline routing passed:",mode)
+          PY
       - name: Clean disposable fixture
         if: always()
         run: rm -rf "$RUNNER_TEMP/m2-routing"
