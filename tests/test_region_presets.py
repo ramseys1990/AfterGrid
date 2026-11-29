@@ -74,3 +74,40 @@ def test_preset_api_requires_admin_and_explicit_review(tmp_path, monkeypatch):
         result=client.post(endpoint+"/selection",json={"regions":["one","two","one"]},headers=origin).json()
         assert result["duplicates_removed"]==1 and result["overlap_unverified"]
         assert client.post(endpoint+"/selection",json={"regions":["unknown"]},headers=origin).status_code==400
+
+
+def test_location_first_pack_lookup_uses_exact_membership():
+    from core.region_presets import pack_options
+    rows=[row("us",["US"]),row("provider-sc",["US-SC"],parent="us"),
+          row("provider-ga",["US-GA"],parent="us"),row("unrelated",["SC"]),
+          row("special-south",parent="us")]
+    options=pack_options(rows,"provider-sc")
+    assert options["individual"]["id"]=="provider-sc"
+    assert [p["id"] for p in options["presets"]]==["southeast"]
+    assert [m["id"] for m in options["presets"][0]["members"]]==["provider-ga","provider-sc"]
+    assert not options["presets"][0]["complete"]
+    assert [p["id"] for p in options["broader_regions"]]==["us"]
+    assert not pack_options(rows,"unrelated")["presets"]
+    rows.append(row("ambiguous-sc",["US-SC"]))
+    assert not pack_options(rows,"provider-sc")["presets"]
+    with pytest.raises(ValueError):pack_options(rows,"unknown")
+
+
+def test_pack_discovery_api_is_local_and_admin_only(tmp_path,monkeypatch):
+    from core import geographic_index as g
+    from core.app import create_app
+    from fastapi.testclient import TestClient
+    rows=[row("us",["US"]),row("provider-sc",["US-SC"],parent="us")]
+    monkeypatch.setattr(g,"fallback",lambda:rows)
+    def forbidden(*args,**kwargs):raise AssertionError("Unexpected provider request")
+    monkeypatch.setattr(g,"request_index",forbidden)
+    (tmp_path/"setup-token").write_text("token")
+    with TestClient(create_app(tmp_path)) as c:
+        endpoint="/api/admin/geography"
+        assert c.get(endpoint+"/packs",params={"id":"provider-sc"}).status_code==401
+        assert c.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers={"Origin":"http://testserver"}).status_code==201
+        match=c.get(endpoint,params={"q":"US-SC"}).json()["regions"][0]
+        assert match["pack_names"]==["Southeast"]
+        assert match["broader_region_names"]==["us"]
+        assert c.get(endpoint+"/packs",params={"id":"provider-sc"}).json()["presets"][0]["id"]=="southeast"
+        assert c.get(endpoint+"/packs",params={"id":"unknown"}).status_code==400

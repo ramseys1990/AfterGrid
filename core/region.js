@@ -79,7 +79,7 @@
   function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
   const group=document.getElementById("geography-group"),selectedRoot=document.getElementById("geography-selected"),selectionNote=document.getElementById("geography-selection-status");
   const selected=new Map();
-  let groupRows=[],reviewGeneration=0,presetGeneration=0;
+  let groupRows=[],reviewGeneration=0,presetGeneration=0,packGeneration=0;
   const review=document.getElementById("geography-review");
   function renderSelected(message){
     reviewGeneration++;
@@ -110,13 +110,14 @@
     }catch(e){if(token===presetGeneration)selectionNote.textContent="Saved presets unavailable.";}
   }
   document.getElementById("geography-selection").addEventListener("toggle",event=>{if(event.currentTarget.open)loadPresets();});
-  document.getElementById("geography-use-preset").addEventListener("click",()=>{
-    const item=groupRows.find(row=>row.id===group.value);
+  function applyPreset(item){
     if(!item)return;
+    document.getElementById("geography-selection").open=true;
     selected.clear();for(const row of item.members)selected.set(row.id,row);
     const missing=[...item.missing,...item.ambiguous];
     renderSelected(missing.length?"Some regions unavailable: "+missing.join(", ")+". Refresh regions or edit selection.":item.name+" loaded. Review or edit included regions.");
-  });
+  }
+  document.getElementById("geography-use-preset").addEventListener("click",()=>applyPreset(groupRows.find(row=>row.id===group.value)));
   document.getElementById("geography-clear").addEventListener("click",()=>{selected.clear();renderSelected();});
   review.addEventListener("click",async()=>{
     const token=++reviewGeneration;
@@ -127,7 +128,37 @@
     }catch(e){if(token===reviewGeneration)selectionNote.textContent="Selection no longer available; refresh regions and review again.";}
   });
   renderSelected();
+  const packPanel=document.getElementById("geography-packs"),packList=document.getElementById("geography-packs-list"),packStatus=document.getElementById("geography-packs-status");
+  function clearPacks(){
+    packGeneration++;packPanel.hidden=true;packList.replaceChildren();
+  }
+  function packLine(label,description,action,handler){
+    const line=document.createElement("div");line.className="ag-geography-result";
+    const info=document.createElement("div");info.append(node("strong",label),node("p",description));
+    const button=node("button",action);button.type="button";button.addEventListener("click",handler);
+    line.append(info,button);packList.append(line);
+  }
+  async function showPacks(row){
+    const token=++packGeneration;
+    packPanel.hidden=false;packList.replaceChildren();
+    document.getElementById("geography-packs-heading").textContent="Download options for "+row.name;
+    packStatus.textContent="Checking saved packs…";
+    try{
+      const options=await api("/api/admin/geography/packs?id="+encodeURIComponent(row.id));
+      if(token!==packGeneration)return;
+      if(options.individual)packLine(row.name,"Individual provider region. Use the map selection above or the routing workflow when available.","Select region",()=>addRegion(options.individual));
+      for(const item of options.presets){
+        const unavailable=item.missing.length+item.ambiguous.length;
+        packLine(item.name+" Pack",item.members.length+" available regions"+(unavailable?" · "+unavailable+" unresolved":"")+" · Includes "+row.name+". "+item.members.map(m=>m.name).join(", "),"Select "+item.name+" Pack",()=>applyPreset(item));
+      }
+      for(const parent of options.broader_regions){
+        packLine(parent.name,"Broader provider region; actual coverage and size require review.","Explore "+parent.name,()=>choose(parent));
+      }
+      packStatus.textContent=packList.children.length?"Choose a scope to review. No download starts automatically.":"No matching downloadable region or preset in the saved catalog.";
+    }catch(e){if(token===packGeneration)packStatus.textContent="Pack lookup unavailable. Individual region selection remains available.";}
+  }
   async function choose(row){
+    showPacks(row);
     const token=++selectionGeneration;
     requested=null;box=null;preset.value="";fields.forEach(field=>form.elements[field].value="");draw();
     try{
@@ -142,6 +173,7 @@
   }
   async function load(){
     const token=++generation;
+    clearPacks();
     loading=true;prev.disabled=true;next.disabled=true;
     try{
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");
@@ -153,6 +185,8 @@
         const line=document.createElement("div");line.className="ag-geography-result";
         const button=node("button",row.name);button.type="button";button.addEventListener("click",()=>choose(row));
         line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?" · Provider extract listed":" · Browse area")));if(row.path){const add=node("button","Add");add.type="button";add.setAttribute("aria-label","Add "+row.name+" to selection");add.addEventListener("click",()=>addRegion(row));line.append(add);}
+        const names=row.pack_names||[];
+        if(names.length)line.append(node("small","Included in: "+names.map(n=>n+" Pack").join(", ")));
         result.append(line);
       }
       if(!value.regions.length)result.append(node("p","No matching regions."));
