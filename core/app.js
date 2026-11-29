@@ -296,7 +296,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -1379,11 +1379,33 @@ async function renderJobs(){
   return changed;
 }
 let polling=false;
+const pollStatus=document.createElement("p");
+pollStatus.id="ag-poll-status";
+pollStatus.className="status";
+pollStatus.setAttribute("role","status");
+pollStatus.hidden=true;
+$("error").after(pollStatus);
 const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
 setInterval(async()=>{
-  if(polling||!status?.admin||$("dashboard").hidden)return;
+  if(polling||!status?.admin||$("dashboard").hidden||document.getElementById("ag-action-confirmation")?.open)return;
   polling=true;
-  try{if(await renderJobs())await renderModules();await renderInstallationSummary();await renderDownloads();await refreshMaps();await refreshRoutingData();}catch(e){error(e.message);}finally{polling=false;}
+  const failures=[];
+  try{
+    for(const [label,refreshPanel] of [
+      ["activity",async()=>{if(await renderJobs())await renderModules();}],
+      ["installation summary",renderInstallationSummary],
+      ["content downloads",renderDownloads],
+      ["regional maps",refreshMaps],
+      ["routing data",refreshRoutingData]
+    ]){
+      if(!status?.admin)break;
+      try{await refreshPanel();}catch{failures.push(label);}
+    }
+    if(!status?.admin)return;
+    const message=failures.length?"Could not refresh "+failures.join(", ")+". The portal will retry automatically. If it persists, check the server connection and reload.":"";
+    if(pollStatus.textContent!==message)pollStatus.textContent=message;
+    pollStatus.hidden=!message;
+  }finally{polling=false;}
 },2000);
 
 for(const [id,path] of [["setup-form","/api/setup"],["login-form","/api/login"]]){
