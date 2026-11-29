@@ -8,6 +8,7 @@ function error(message){ $("error").textContent=message; $("error").hidden=!mess
 const portalSections=[
   ["home","Overview","Household overview"],
   ["apps","Apps","Application catalog"],
+  ["marketplace","Market","Community marketplace"],
   ["resources","Resources","Content, maps and households"],
   ["system","System","Updates and backup"],
   ["activity","Activity","Installation and activity"],
@@ -169,7 +170,7 @@ for(const b of document.querySelectorAll("[data-ag-layout]"))b.addEventListener(
   try{localStorage.setItem("aftergrid-catalog-layout-v1",catalogLayout);}catch{}
 });
 applyCatalogLayout();
-const portalIcons={knowledge:"M12 6C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 2v15",navigation:"M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",communications:"M12 10v11 M8 21h8 M8 7a6 6 0 0 0 0 7 M16 7a6 6 0 0 1 0 7 M5 4a10 10 0 0 0 0 13 M19 4a10 10 0 0 1 0 13 M12 10h.01",learning:"M3 8l9-5 9 5-9 5z M6 10v7l6 4 6-4v-7 M21 8v7",account:"M20 21v-2a8 8 0 0 0-16 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8",home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
+const portalIcons={knowledge:"M12 6C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 2v15",navigation:"M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16",communications:"M12 10v11 M8 21h8 M8 7a6 6 0 0 0 0 7 M16 7a6 6 0 0 1 0 7 M5 4a10 10 0 0 0 0 13 M19 4a10 10 0 0 1 0 13 M12 10h.01",learning:"M3 8l9-5 9 5-9 5z M6 10v7l6 4 6-4v-7 M21 8v7",account:"M20 21v-2a8 8 0 0 0-16 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8",home:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",apps:"M4 4h16v16H4z M4 12h16 M12 4v16",resources:"M3 6h7l2 2h9v12H3z",marketplace:"M4 9h16l1 12H3L4 9z M8 9V6a4 4 0 0 1 8 0v3",system:"M12 2l9 4v6c0 5-5 9-9 10-4-1-9-5-9-10V6z M8 12l3 3 5-6",activity:"M2 12h5l3-7 4 14 3-7h5",setup:"M4 5h16v14H4z M8 9h8 M8 13h8",all:"M4 6h16M4 12h16M4 18h16"};
 function portalIcon(id){
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
   for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.7","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))svg.setAttribute(key,value);
@@ -235,7 +236,7 @@ searchDialog.addEventListener("cancel",e=>{e.preventDefault();closePortalSearch(
 searchDialog.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closePortalSearch();}});
 searchDialog.addEventListener("close",()=>{if(searchReturn?.isConnected)searchReturn.focus();searchReturn=null;});
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!$("dashboard").hidden){e.preventDefault();openPortalSearch();}});
-const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system","activity","setup"].includes(id)||(admin&&(id!=="setup"||pending)));
+const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system","activity","setup","marketplace"].includes(id)||(admin&&(id!=="setup"||pending)));
 function portalDefault(){
   return status?.admin&&status.selection_pending?"setup":"home";
 }
@@ -245,7 +246,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   if(!allowed.some(([key])=>key===id))id=portalDefault();
   portalSelection=id;
-  const adminOnly=new Set(["system","activity","setup"]);
+  const adminOnly=new Set(["system","activity","setup","marketplace"]);
   for(const node of $("dashboard").querySelectorAll("[data-ag-group]")){
     const group=node.dataset.agGroup;
     node.toggleAttribute("data-ag-page-hidden",(adminOnly.has(group)&&!status?.admin)||(id!=="all"&&id!==group));
@@ -254,6 +255,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
   $("ag-workspace").textContent=status?.admin?"Administrator":"Household";
   syncApplicationView();applyCatalogFilters();syncResourceView();syncMaintenanceViews();
+  window.dispatchEvent(new CustomEvent("aftergrid-marketplace-view",{detail:{admin:!!status?.admin,active:!!status?.admin&&["marketplace","all"].includes(id),restricted:!!(status?.recovery_core_only||status?.recovery_offline||status?.recovery_maintenance)}}));
   if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 function fragmentSection(){
@@ -281,7 +283,7 @@ function syncPortal(name){
 window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
 // The shell is responsive through CSS. Resizing must not reset the active page,
 // resource tab, app details or unsaved form state.
-function view(name){ if(name!=="dashboard")clearRevealedCredentials();for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
+function view(name){ if(name!=="dashboard"){clearRevealedCredentials();window.dispatchEvent(new CustomEvent("aftergrid-marketplace-view",{detail:{admin:false,active:false,restricted:true}}));}for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const result=await response.json();

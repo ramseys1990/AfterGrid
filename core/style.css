@@ -294,3 +294,12 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 .ag-comms-short{display:none}
 @media(max-width:850px){.ag-comms-long{display:none}.ag-comms-short{display:inline}}
 #ag-wizard-refresh{background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border);min-height:44px;margin:.5rem 0}
+
+/* Marketplace: use the shared theme tokens and compact portal controls. */
+#marketplace-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+#marketplace-list>article{min-width:0;overflow-wrap:anywhere;display:grid;align-content:start;gap:5px;padding:1rem}
+#marketplace-list>article p{margin:.3rem 0}
+#marketplace-list details{margin-top:.5rem;overflow-wrap:anywhere}
+#marketplace-list summary{cursor:pointer;min-height:32px;font-weight:650}
+#marketplace-status,#marketplace-count{font-size:.85rem;overflow-wrap:anywhere}
+@media(max-width:600px){#marketplace-list{grid-template-columns:minmax(0,1fr)}#marketplace-refresh{min-height:44px;font-size:.85rem;padding:8px 12px}}

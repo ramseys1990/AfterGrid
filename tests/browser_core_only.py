@@ -104,6 +104,48 @@ def main():
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
                     shot("mobile-core-only-overview")
+                    # Marketplace fixtures exercise UI without public WAN access.
+                    market_calls = []
+                    market_entry = {"manifest": {"id": "community.fixture.theme", "type": "theme",
+                        "name": "Expedition fixture", "description": "Offline test theme",
+                        "publisher": "Fixture publisher", "version": "1.0.0", "license": "MIT",
+                        "artifact": {"size_bytes": 1024},
+                        "compatibility": {"core_min": "1.1.0", "core_max_exclusive": "1.2.0", "theme_api": 1}}}
+                    market_state = {"status": "cached", "refresh_allowed": True,
+                        "cached": {"commit": "a"*40, "refreshed_at": "2026-11-28T00:00:00Z",
+                            "index": {"catalog": {"revision": 1, "packages": [market_entry]},
+                                      "advisory": {"revoked": []}}}}
+                    def marketplace_fixture(route):
+                        market_calls.append(route.request.method)
+                        if route.request.method == "POST":
+                            route.fulfill(status=502,json={"detail":"Fixture offline"})
+                        else:
+                            route.fulfill(json=market_state)
+                    page.route("**/api/admin/marketplace", marketplace_fixture)
+                    page.route("**/api/admin/marketplace/refresh", marketplace_fixture)
+                    page.locator('[data-ag-section="marketplace"]').click()
+                    expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
+                    expect(page.locator("#marketplace-status")).to_contain_text("Saved catalog")
+                    expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
+                    assert market_calls == ["GET"]
+                    page.locator("#marketplace-search").fill("missing")
+                    expect(page.locator("#marketplace-list")).to_contain_text("No matching listings")
+                    page.locator("#marketplace-search").fill("Expedition")
+                    page.get_by_text("Package details",exact=True).click()
+                    expect(page.locator("#marketplace-list")).to_contain_text("Fixture publisher")
+                    page.locator("#marketplace-refresh").click()
+                    expect(page.locator("#marketplace-status")).to_contain_text("Refresh failed")
+                    expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
+                    assert market_calls == ["GET","POST"]
+                    shot("mobile-marketplace")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator('[data-ag-section="marketplace"]')).to_have_attribute("aria-pressed","true")
+                    expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
+                    shot("desktop-marketplace")
+                    page.set_viewport_size({"width":390,"height":844})
+                    page.unroute("**/api/admin/marketplace")
+                    page.unroute("**/api/admin/marketplace/refresh")
+
                     page.locator('[data-ag-section="system"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
@@ -211,6 +253,8 @@ def main():
                     page.locator("#auth").click()
                     expect(page.locator("#auth")).to_have_text("Administrator login")
                     expect(page.locator('[data-ag-section="system"]')).to_have_count(0)
+                    expect(page.locator('[data-ag-section="marketplace"]')).to_have_count(0)
+                    expect(page.locator("#ag-marketplace")).to_be_hidden()
                     page.locator('#preparedness a[href="#ag-applications"]').click()
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
