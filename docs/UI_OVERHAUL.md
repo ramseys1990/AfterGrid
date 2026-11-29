@@ -47,7 +47,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 - [x] Redesign content/download and maps/routing management, inventory/household views.
 - [x] Redesign updates, backups/recovery and activity/job views with linked current verification evidence.
 - [x] Replace native confirm/alert with accessible in-page dialogs; retain explicit consequences, server-side checks, cancel and focus return.
-- [ ] Preserve expanded sections, focus, selected filters and scroll across polling; operation-specific errors and next steps; clarify backup denominators/exclusions.
+- [x] Preserve expanded sections, focus, selected filters and scroll across polling; operation-specific errors and next steps; clarify backup denominators/exclusions.
 
 ### 4D — Setup and personalization
 - [x] Redesign first-run wizard, progress, independent retries and interrupted-session/resume behavior; core-only default.
@@ -165,3 +165,7 @@ The [README screenshots](../README.md#screenshots--themes) identify the rendered
 ### Custom-theme native continuity
 
 The guided native step of [Core checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46208188360) verified that an imported theme and its administrator default survived detached core promotion and a clean replacement restored from native Kopia snapshots. Browser-local preference persistence was verified separately in the Production UI suite. Phase 4 is 18/20.
+
+### Polling recovery and backup coverage
+
+PRs #34, #36 and #37 keep expanded output, existing catalog filters, and focus on refreshed retry and routing controls where the action remains available. Focus restoration avoids scrolling. Polling pauses during confirmation and keeps independent panels updating after an individual request fails. The portal identifies failed reads and explains automatic retry. Backup totals distinguish supported sources (including optional apps) from excluded sources. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46208397482) passed, including independent download refresh and recovery after a failed activity read. Phase 4 is 19/20.
