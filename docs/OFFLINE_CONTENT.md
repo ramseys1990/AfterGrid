@@ -1,0 +1,32 @@
+# Offline content: download, import and retain
+
+AfterGrid's marketplace lists reviewed content metadata; the native Library, Maps and Routing tools handle files. You can prepare resources while online and carry trusted files on USB or another local drive. USB/local import currently uses the installation's content folders, not a browser upload wizard. An administrator with filesystem access may need to assist. No terminal is required for routine online marketplace acquisition.
+
+## Download from the portal
+
+1. Sign in as administrator. Install and start Kiwix before downloading knowledge/education content.
+2. Open Market, refresh while online, review the listing and confirm a download. The official archive size and SHA-256 must match; follow progress under Resources > Downloads. Read through the native Kiwix reader after indexing.
+3. For a map or routing preset, first request an estimate, review the actual size and region, then confirm in the relevant Resources tab. Restart Maps to load a newly downloaded archive. Routing data and a prepared/active routing graph are different: install Routing to build a first graph, or explicitly prepare and switch a replacement through the native workflow.
+4. If a transfer fails, keep existing files. Retry the native Kiwix job with its retained partial and pinned metadata; map and routing jobs require a new estimate and confirmation (they do not promise partial-file resume). Do not remove a working graph or delete a working library just to retry.
+
+## Local or USB import (advanced administrator handoff)
+
+Use trusted files from their official providers, with original license and attribution. Verify the published checksum when available before copying, check available capacity including temporary and backup storage, and ensure no download or backup/restore is running. Copy from removable storage into the existing AfterGrid installation root's content folders (normally `/opt/aftergrid/content` for a standard installation; confirm the actual root). Retain the USB original until the local copy is verified. Never overwrite an occupied slot or change an existing graph selector by hand. Use normal file ownership/permissions for the installed content; do not make private data publicly writable. Do not point native services at arbitrary removable media paths.
+
+| Resource | Supported local placement | Portal next step |
+| --- | --- | --- |
+| Kiwix | `content/kiwix/<unique-name>.zim` | Resources > Library: index the local archive, then open it in Kiwix. Confirm the expected content is readable. |
+| Maps | `content/maps/region.pmtiles` (or supported native `region.mbtiles`) | Resources > Map downloads: verify the local PMTiles archive; restart Maps and open the viewer. MBTiles support is native and does not imply verified PMTiles coverage. |
+| Routing | `content/routing/region.osm.pbf`, on a new/empty routing installation | Install Routing to build the graph, then test a local route. Existing installations use the native replacement/archive workflow; do not overwrite their source or active graph. |
+
+A verified local PMTiles header describes archive bounds, not every tile or full routing readiness. An imported PBF has no automatically asserted geographic identity merely from its filename. Verify provenance and actual graph/route before relying on it. Multiple map archives and arbitrary multi-region graph composition are not yet supported by this baseline. See [geographic discovery plan](GEOGRAPHIC_DISCOVERY.md) for the follow-on.
+
+## Removal, recovery and backup
+
+Use native Library remove to retain a recoverable copy; restore returns it to the reader. Purge is a separate irreversible choice. Map slot replacement is currently an advanced manual archive operation: stop the affected Maps app, retain and back up the previous archive, then install/verify the replacement and restart. Native Routing replacement uses separate source/graph slots; prepare and test the candidate, explicitly switch/rollback, and archive inactive slots. It is not a generic deletion workflow.
+
+Use the existing managed Kopia backup policy for the core database, native content and application data. Check backup inventory covers Kiwix, maps and routing as applicable; the saved marketplace catalog is metadata, not a substitute for archive bytes or graph data. Follow [Recovery](RECOVERY.md) for native verified snapshots and isolated replacement restore. Do not assume a green backup status guarantees every archive can be restored. Verify the resulting reader, map and route locally with WAN unavailable. A copied imported PMTiles archive needs fresh local verification even if the previous file was verified.
+
+## Current acceptance scope
+
+The first two published ZIMs and first reviewed map preset passed actual native download/verification and disposable disconnected restore/read or map re-verification. Native Compose lifecycle and content snapshot/full read tests separately passed with pinned fixtures, including routing graph and costing modes. Current official Geofabrik transfer remains unverified due to runner connectivity; no live routing preset published. Full physical appliance and integrated marketplace-specific Kopia replacement restore are separate evidence requirements. Do not confuse these with a release certification.

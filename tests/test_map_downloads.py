@@ -89,3 +89,36 @@ def test_local_verify_api_security(tmp_path,monkeypatch):
         assert not calls
         assert c.post("/api/admin/maps/verify-local",headers=origin).status_code==202
         assert calls==[True]
+
+
+def test_interrupted_map_extract_and_storage_refusal_preserve_local_content(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    unrelated=content/"region.mbtiles"
+    unrelated.write_bytes(b"existing local archive")
+    job={"build":"20260101","bbox":[-81,34,-80,35],"zoom":12,"estimate_bytes":1024}
+    manager.write({**job,"state":"estimated"})
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=0))
+    with pytest.raises(ValueError,match="Insufficient map storage"):
+        manager.download()
+    assert manager.read()["state"]=="estimated"
+    assert unrelated.read_bytes()==b"existing local archive"
+    assert not (content/"region.pmtiles").exists()
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    def interrupted(args,seconds):
+        from pathlib import Path
+        assert args[1]=="extract"
+        Path(args[3]).write_bytes(b"partial")
+        raise ValueError("Map operation interrupted")
+    monkeypatch.setattr(manager,"run",interrupted)
+    manager.execute(job,"downloading")
+    assert manager.read()["state"]=="failed"
+    assert not (content/"region.pmtiles").exists()
+    assert not list(content.glob(".extract-*"))
+    assert unrelated.read_bytes()==b"existing local archive"
+    # Restart must not pretend a previously interrupted job finished.
+    manager.write({**job,"state":"downloading"})
+    manager.start()
+    assert manager.read()["state"]=="failed"
+    assert unrelated.read_bytes()==b"existing local archive"
