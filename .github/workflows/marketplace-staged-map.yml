@@ -1,0 +1,32 @@
+name: Marketplace staged map acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/marketplace_staged_map_smoke.py
+      - .github/workflows/marketplace-staged-map.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t aftergrid-m2-map:smoke core
+      - name: Actual map preset and separate native download confirmation
+        run: |
+          mkdir "$RUNNER_TEMP/m2-map"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-map:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-map:smoke python /tests/marketplace_staged_map_smoke.py prepare /fixture
+      - name: Verify restored map and cached preset without external network
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-map:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-map:smoke python /tests/marketplace_staged_map_smoke.py verify /fixture
+      - name: Clean disposable fixture
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/m2-map"
