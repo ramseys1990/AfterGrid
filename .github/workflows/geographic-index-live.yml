@@ -34,3 +34,16 @@ jobs:
               result=fetch(etag,modified)
               print("Conditional response:", "unchanged" if result is None else "validated refreshed index")
           PY
+      - name: Fetch full official boundary index and validate saved outlines
+        run: |
+          python - <<'PY'
+          from core.geographic_index import request_index,GEOMETRY_INDEX,GEOMETRY_MAX_BYTES,boundaries,normalize,search
+          data,etag,modified=request_index(GEOMETRY_INDEX,GEOMETRY_MAX_BYTES)
+          geometry=boundaries(data)
+          rows=normalize(data)
+          assert len(geometry)>100
+          for term in ("South Carolina","Liechtenstein","Germany","Japan"):
+              candidates=search(rows,term)["regions"]
+              assert any(row["id"] in geometry for row in candidates),term
+          print("Actual validated region outlines:",len(geometry))
+          PY
