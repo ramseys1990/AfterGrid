@@ -57,7 +57,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 
 ### 4E — Release acceptance
 - [x] Test all eight theme/mode combinations, system switching, high contrast, keyboard/focus, reduced motion, mobile/tablet/desktop and no horizontal overflow.
-- [ ] Run shared functional regression: guest/admin boundaries, setup, native LAN sharing, lifecycle, maps, content, updates, backup/restore, jobs, error/retry and destructive confirmations; no regressions to existing guards.
+- [x] Run shared functional regression: guest/admin boundaries, setup, native LAN sharing, lifecycle, maps, content, updates, backup/restore, jobs, error/retry and destructive confirmations; no regressions to existing guards.
 - [x] Verify physical LAN phone and desktop on designated test host with WAN unavailable; no CDN/external asset requests, themes load, native tools retain access, and core-only update isolation remains intact. Distinguish disposable/browser network blocking from physical acceptance.
 - [x] Publish user screenshots/appearance docs and acceptance evidence (revision, environment, actual results, remaining exceptions); update release readiness and hand off to 1.0 gates.
 
@@ -169,3 +169,7 @@ The guided native step of [Core checks](https://github.com/ramseys1990/AfterGrid
 ### Polling recovery and backup coverage
 
 PRs #34, #36 and #37 keep expanded output, existing catalog filters, and focus on refreshed retry and routing controls where the action remains available. Focus restoration avoids scrolling. Polling pauses during confirmation and keeps independent panels updating after an individual request fails. The portal identifies failed reads and explains automatic retry. Backup totals distinguish supported sources (including optional apps) from excluded sources. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46208397482) passed, including independent download refresh and recovery after a failed activity read. Phase 4 is 19/20.
+
+### Phase 4 closeout
+
+[Core checks 46208188360](https://github.com/ramseys1990/AfterGrid/actions/runs/46208188360) passed the full shared regression at PR #36, including guided recovery and the Compose lifecycle smoke with the native Chromium journey. [Production UI checks 46208397482](https://github.com/ramseys1990/AfterGrid/actions/runs/46208397482) passed the subsequent polling-only change in PR #37. The checklist is **20/20**. The newer changes are on GitHub. CT115 live evidence above is for `3890999a50ea`; deployment of the closeout bundle is pending exact-release approval. The 1.0 disconnected and clean-machine recovery gates remain on the roadmap.
