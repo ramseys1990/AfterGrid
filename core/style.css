@@ -311,3 +311,7 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 .ag-market-preview figure{margin:0;min-width:0}
 .ag-market-preview svg{display:block;width:100%;height:auto}
 .ag-market-preview figcaption{font-size:.75rem;color:var(--ag-muted);text-align:center}
+
+.ag-market-auto{display:flex;align-items:center;gap:8px;font-size:.85rem;margin:.5rem 0 .2rem;min-height:44px}
+.ag-market-auto input{width:20px;height:20px;flex:none;accent-color:var(--ag-accent)}
+#marketplace-auto-status{margin-bottom:.6rem}

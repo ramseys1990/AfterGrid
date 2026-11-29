@@ -139,3 +139,82 @@ def test_admin_refresh_cache_and_recovery(tmp_path,monkeypatch):
         state=c.get("/api/admin/marketplace").json()
         assert state["cached"]==cached and state["refresh_allowed"] is False
         assert c.post("/api/admin/marketplace/refresh",headers=ORIGIN).status_code==409
+
+
+def test_optional_refresh_daily_commit_condition_and_retry(tmp_path,monkeypatch):
+    from contextlib import contextmanager
+    from datetime import datetime, timezone, timedelta
+    @contextmanager
+    def db():
+        con=sqlite3.connect(tmp_path/"policy.sqlite")
+        try:
+            with con: yield con
+        finally: con.close()
+    now=datetime(2026,11,29,tzinfo=timezone.utc)
+    with db() as con:
+        con.execute("CREATE TABLE marketplace_refresh_policy(id INTEGER PRIMARY KEY,enabled INTEGER,next_at TEXT)")
+        con.execute("CREATE TABLE marketplace_cache(id INTEGER PRIMARY KEY,commit_sha TEXT,refreshed_at TEXT,index_json TEXT)")
+        m.store(con,COMMIT,INITIAL)
+        assert m.refresh_policy(con)=={"enabled":False,"next_at":None}
+    calls=[]
+    active={"sha":COMMIT,"fail":False}
+    def fetch(url,limit):
+        calls.append(url)
+        if active["fail"]:raise OSError("offline")
+        if url==m.REF_URL:
+            return json.dumps({"ref":"refs/heads/main","object":{"type":"commit","sha":active["sha"]}}).encode()
+        assert url==m.RAW_BASE+active["sha"]+"/catalog/index.json"
+        return m.canonical(listed())
+    monkeypatch.setattr(m,"fetch",fetch)
+    assert not m.scheduled_refresh(db,now)
+    assert calls==[]
+    with db() as con:
+        assert m.configure_refresh(con,True,now)["next_at"]=="2026-11-30T00:00:00Z"
+    assert not m.scheduled_refresh(db,now)
+    assert calls==[]
+    due=now+timedelta(days=1)
+    assert m.scheduled_refresh(db,due)
+    assert calls==[m.REF_URL]
+    active["sha"]="b"*40
+    due+=timedelta(days=1)
+    assert m.scheduled_refresh(db,due)
+    assert calls[-2:]==[m.REF_URL,m.RAW_BASE+"b"*40+"/catalog/index.json"]
+    with db() as con:
+        saved=m.cached(con)
+        assert saved["index"]==listed()
+    active["fail"]=True
+    due+=timedelta(days=1)
+    assert not m.scheduled_refresh(db,due)
+    count=len(calls)
+    assert not m.scheduled_refresh(db,due+timedelta(minutes=59))
+    assert len(calls)==count
+    with db() as con:
+        assert m.cached(con)==saved
+        assert m.refresh_policy(con)["next_at"]==m.utc_text(due+timedelta(hours=1))
+        m.configure_refresh(con,False,due)
+    assert not m.scheduled_refresh(db,due+timedelta(days=5))
+    assert len(calls)==count
+
+def test_refresh_policy_admin_and_recovery(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from core.app import create_app
+    creds={"username":"admin","password":"disposable test password"}
+    (tmp_path/"setup-token").write_text("token")
+    path="/api/admin/marketplace/refresh-policy"
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.get(path).status_code==401
+        assert c.post(path,json={"enabled":True},headers=ORIGIN).status_code==401
+        assert c.post("/api/setup",json={**creds,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert c.get(path).json()=={"enabled":False,"next_at":None}
+        assert c.post(path,json={"enabled":True}).status_code==403
+        assert c.post(path,json={"enabled":"true"},headers=ORIGIN).status_code==422
+        assert c.post(path,json={"enabled":True},headers=ORIGIN).json()["enabled"] is True
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE","1")
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post("/api/login",json=creds,headers=ORIGIN).status_code==200
+        assert c.get(path).json()["enabled"] is True
+        assert c.post(path,json={"enabled":False},headers=ORIGIN).status_code==409
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE","0")
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post("/api/login",json=creds,headers=ORIGIN).status_code==200
+        assert c.post(path,json={"enabled":False},headers=ORIGIN).json()=={"enabled":False,"next_at":None}
