@@ -1,6 +1,6 @@
 # AfterGrid community marketplace — post-1.0 roadmap
 
-Status: operator approved simplified GitHub-hosted data-only marketplace. M1.1 and M1.2a–c source tooling/test evidence retained. No production signing infrastructure or runtime marketplace is active. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
+Status: operator approved simplified GitHub-hosted data-only marketplace. M1.1 and M1.2a–c source tooling/test evidence retained. Static catalog revision 1 published empty on GitHub; no production signing infrastructure or runtime marketplace is active. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
 
 ## Goals and scope
 
@@ -65,7 +65,7 @@ Trust labels: Official (maintained by AfterGrid), Reviewed community (maintainer
 
 ### M1 — Foundation and theme marketplace (proposed 1.1; after 1.0)
 - [x] Create public marketplace repository, CONTRIBUTING, maintainer review policy, schema/examples, licensing and reporting/delisting process. Foundation policy only; runtime admission and external-submission branch protection verification remain open.
-- [ ] Define versioned data-only catalog/package compatibility, checksum/immutable version and advisory rules, deterministic CI validation and simple static GitHub publication. TUF/key management deferred to M3 security review.
+- [x] Define versioned data-only catalog/package compatibility, checksum/immutable version and advisory rules, deterministic CI validation and simple static GitHub publication. Empty revision 1 and staged package fixtures verified; actual external submission and core installation acceptance remain gated. TUF/key management deferred to M3 security review.
 - [ ] Implement bounded manual refresh, optional 24h polling, conditional requests/backoff and verified local cache; no new service.
 - [ ] Build marketplace browsing/search/filter/detail, publisher/compatibility/trust labels and separate installed/update states using shared UI components.
 - [ ] Reuse Phase 4 theme manifest validation for curated theme download, preview, install, select, update, reset and removal. No arbitrary CSS/JS or new external assets; use safe fallback.
@@ -128,6 +128,10 @@ Exit: offline installations can import a verified package collection with all re
 ## Operator-approved simplification — 2026-11-28
 
 The prior signed-distribution plan and fixture results above are historical evidence, not current M1 requirements. Retain the source schemas, validators, deterministic candidate builder, Git source binding, immutable history and advisory policy. Defer production signing, TUF trust root, key rotation and protected signing workflows. Start with a single static GitHub index and theme-only data, ordinary reviewed merges, HTTPS and SHA-256 verification. M2 may add strictly reviewed native content/maps; M3 executable modules must pass a separate authenticated distribution and worker security design review. The initial design intentionally accepts the GitHub repository trust boundary and cannot detect compromise of both catalog and checksums. No live deployment or package installation implied.
+
+## Simplified M1.2 implementation evidence
+
+[Marketplace PR #5](https://github.com/ramseys1990/AfterGrid-Marketplace/pull/5) merged at `3e8e31b4bdc50f15272dbe3b7d76dc0dd0c2feb9`. [Source checks run 46227035677](https://github.com/ramseys1990/AfterGrid-Marketplace/actions/runs/46227035677) passed at exact PR head `dd111e0191105100c0f467c6252e744f934a67a5`: existing source tests plus eight static catalog tests and read-only CI static index verification. Static catalog stage/check reuses immutable Git source binding, exact content-addressed theme bytes, native reference parser and cumulative advisory/history checks. [Catalog revision 1](https://github.com/ramseys1990/AfterGrid-Marketplace/blob/main/catalog/index.json) read back from main, empty intentionally. No production signing credentials or new service; previous TUF tests remain development-only. M1.2 revised definition and static publication path complete, checklist 2/28, M1 2/6. Repository branch protection settings cannot be inspected with the available connector and are not asserted configured; verify before external contribution publication. No real theme listing, client refresh, native install, live LAN or recovery acceptance yet. Next M1.3: fixed-origin commit-pinned refresh and atomic local cache, then storefront and first reviewed theme.
 
 ## First implementation slices (M1)
 
