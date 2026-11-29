@@ -234,6 +234,20 @@ def main():
                     page.evaluate("async()=>{await refreshMaps();}")
                     expect(page.locator("#region-coverage")).to_contain_text("Verified local map extent")
                     expect(page.locator("#region-verify")).to_be_hidden()
+                    map_state["archives"]=[
+                        {"name":"region.pmtiles","coverage":dict(map_state["coverage"])},
+                        {"name":"region-second.pmtiles","coverage":{"state":"verified","bbox":[-83,32,-79,35],"min_zoom":0,"max_zoom":12}},
+                        {"name":"region-unverified.pmtiles","coverage":{"state":"declared","bbox":[-90,30,-87,35],"min_zoom":0,"max_zoom":12}}]
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#region-canvas")).to_have_attribute("data-verified-extents","2")
+                    expect(page.locator("#region-coverage")).to_contain_text("2 verified local map extents")
+                    expect(page.locator("#region-coverage")).to_contain_text("1 archive needs verification")
+                    shot("mobile-multiple-local-coverage")
+                    map_state["archives"].pop(1)
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#region-canvas")).to_have_attribute("data-verified-extents","1")
+                    del map_state["archives"]
+                    page.evaluate("async()=>{await refreshMaps();}")
                     page.locator("#region-view").select_option("world")
                     assert page.locator("#region-canvas").evaluate("e=>e.getBoundingClientRect().width<=innerWidth")
                     geographic={"id":"us/sc","name":"South Carolina","hierarchy":["North America","United States"],"path":"/north-america/us/south-carolina/south-carolina-latest.osm.pbf"}

@@ -8,7 +8,7 @@
   const extents={world:[-180,-85,180,85],us:[-130,20,-60,55],southeast:[-91,24,-73,39],europe:[-15,30,45,72]};
   const presets={sc:[-83.4,31.9,-78.4,35.3],nc:[-84.4,33.7,-75.3,36.7],ga:[-85.7,30.3,-80.7,35.1],tn:[-90.4,34.9,-81.6,36.7],va:[-83.7,36.5,-75.1,39.5],fl:[-87.7,24.3,-79.8,31.1],liechtenstein:[9.45,47.04,9.63,47.28],southeast:[-89,29,-75,37]};
   const fields=["west","south","east","north"];
-  let land=[],box=null,anchor=null,coverage=null,requested=null;
+  let land=[],box=null,anchor=null,coverage=null,requested=null,retained=[];
   function projection(lon,lat){const [w,s,e,n]=extents[view.value];return [(lon-w)/(e-w)*canvas.width,(n-lat)/(n-s)*canvas.height];}
   function coordinate(event){
     const r=canvas.getBoundingClientRect(),[w,s,e,n]=extents[view.value];
@@ -31,8 +31,10 @@
         ctx.restore();
       }
     }
-    if(coverage?.state==="verified"&&Array.isArray(coverage.bbox)){
-      const [w,s,e,n]=coverage.bbox,[x,y]=projection(w,n),[x2,y2]=projection(e,s);
+    // Draw every independently verified archive extent. Never fill a
+    // combined bounding box (which would falsely mark intervening gaps).
+    for(const item of retained){
+      const [w,s,e,n]=item.bbox,[x,y]=projection(w,n),[x2,y2]=projection(e,s);
       ctx.fillStyle="#427e4b99";ctx.fillRect(x,y,x2-x,y2-y);
       ctx.strokeStyle="#2e6738";ctx.lineWidth=2;ctx.strokeRect(x,y,x2-x,y2-y);
     }
@@ -58,12 +60,19 @@
   for(const field of fields)form.elements[field].addEventListener("input",()=>{selectionGeneration++;requested=null;preset.value="";fromInputs();});
   window.addEventListener("aftergrid-map-coverage",event=>{
     coverage=event.detail.coverage;
+    const archives=event.detail.archives;
+    retained=(Array.isArray(archives)?archives.map(a=>a.coverage):[coverage]).filter(c=>c?.state==="verified"&&Array.isArray(c.bbox)&&c.bbox.length===4&&c.bbox.every(Number.isFinite));
+    canvas.dataset.verifiedExtents=String(retained.length);
     const note=document.getElementById("region-coverage");
     const verified=coverage?.state==="verified";
     const extent=coverage?.bbox?.map(v=>v.toFixed(3)).join(", ");
     note.textContent=verified?"Verified local map extent: "+extent+" · zoom "+coverage.min_zoom+"–"+coverage.max_zoom+"."
       :coverage?.state==="declared"?"Local archive declares bounds "+extent+"; verify before marking coverage."
       :coverage?.state==="unverified"?"Local archive could not be verified.":"No local PMTiles archive.";
+    if(Array.isArray(archives)&&archives.some(a=>a.name!=="region.pmtiles")){
+      const declared=archives.filter(a=>a.coverage?.state!=="verified").length;
+      note.textContent=retained.length+" verified local map extent"+(retained.length===1?"":"s")+". "+(declared?declared+" archive"+(declared===1?" needs":"s need")+" verification. ":"")+"Extents do not guarantee every tile is present.";
+    }
     const verify=document.getElementById("region-verify");
     verify.hidden=coverage?.state!=="declared";verify.disabled=event.detail.restricted||["estimating","downloading","verifying"].includes(event.detail.state);
     draw();
