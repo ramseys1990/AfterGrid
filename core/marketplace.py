@@ -343,7 +343,7 @@ def schedule_result(con, success, now=None):
         con.execute("UPDATE marketplace_refresh_policy SET next_at=? WHERE id=1",
                     (utc_text(now + (REFRESH_INTERVAL if success else RETRY_INTERVAL)),))
 
-def scheduled_refresh(db, now=None):
+def scheduled_refresh(db, now=None, also_refresh=None):
     """Called under the existing core mutation lock, outside recovery/maintenance."""
     now = now or datetime.now(timezone.utc)
     with db() as con:
@@ -358,6 +358,9 @@ def scheduled_refresh(db, now=None):
         with db() as con:
             con.execute("BEGIN IMMEDIATE")
             store(con,commit,index)
+        if also_refresh is not None:
+            also_refresh(db,commit)
+        with db() as con:
             schedule_result(con,True,now)
     except (OSError,ValueError,TransportError):
         return False
