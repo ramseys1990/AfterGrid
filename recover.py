@@ -306,6 +306,32 @@ def pack(root,inventory,destination,modules,password,*,require_sealed=False,ackn
         shutil.rmtree(destination)
         raise
 
+def stopped_candidate_fixture(root, project, obj):
+    """Recognize retained, networkless candidate smoke containers outside the source root."""
+    labels=obj["Config"]["Labels"]
+    service=labels.get("com.docker.compose.service")
+    host=obj["HostConfig"]
+    if (not re.fullmatch(r"aftergrid-candidate-smoke-[a-f0-9]{12}",project)
+        or labels.get("com.docker.compose.project")!=project or service not in {"core","worker"}
+        or obj.get("Name")!="/"+project+"-"+service+"-1"
+        or obj["State"]["Status"]!="exited" or host["NetworkMode"]!="none"
+        or host["Privileged"] or host["PortBindings"]):
+        return False
+    expected={"/data":"core","/run/aftergrid":"socket","/content/kiwix":"kiwix",
+              "/content/maps":"maps","/content/routing":"routing"} if service=="core" else {
+                  "/worker-state":"worker","/run/aftergrid":"socket","/modules":"modules"}
+    mounts=obj["Mounts"]
+    if len(mounts)!=len(expected) or {m["Destination"] for m in mounts}!=expected.keys():
+        return False
+    for mount in mounts:
+        source=Path(mount["Source"]).resolve()
+        dest=mount["Destination"]
+        if (mount["Type"]!="bind" or source==root or root in source.parents or source in root.parents
+            or source.name!=expected[dest] or source.parent.name!=("source" if dest=="/modules" else project)):
+            return False
+    return True
+
+
 def source_containers(root):
     """Identify exact reviewed containers bound to this source installation."""
     root=assets.real_directory(root)
@@ -319,9 +345,12 @@ def source_containers(root):
         cid,end=decoder.raw_decode(line)
         project=json.loads(line[end:].strip())
         if not project.startswith("aftergrid-"):continue
-        if project not in projects or not re.fullmatch(r"[a-f0-9]{64}",cid):
+        if not re.fullmatch(r"[a-f0-9]{64}",cid):
             raise ValueError("Unexpected AfterGrid project or container")
         obj=json.loads(assets.docker("container","inspect","--format","{{json .}}",cid))
+        if project not in projects:
+            if obj["Id"]==cid and stopped_candidate_fixture(root,project,obj):continue
+            raise ValueError("Unexpected AfterGrid project or container")
         labels=obj["Config"]["Labels"]
         service=labels.get("com.docker.compose.service")
         state=obj["State"]["Status"]
