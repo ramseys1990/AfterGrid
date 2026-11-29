@@ -292,6 +292,9 @@ with urllib.request.urlopen(map_base+"/data.json",timeout=10) as response:
     assert json.load(response)==[]
 import shutil
 subprocess.run(["sudo","cp",os.environ["MAP_FIXTURE"],"content/maps/region.pmtiles"],check=True)
+# A second copy of the pinned fixture exercises archive selection and retention,
+# not distinct geographic coverage or seamless stitching.
+subprocess.run(["sudo","cp",os.environ["MAP_FIXTURE"],"content/maps/region-ci-second.pmtiles"],check=True)
 subprocess.run(["docker","compose","exec","-T","core","pmtiles","verify","/content/maps/region.pmtiles"],check=True)
 assert any(x["name"]=="region.pmtiles" for x in api("/api/admin/maps")["files"])
 for asset in ("/maps","/maps.js","/maps.css","/region.js","/map-assets/land.geojson","/map-assets/licenses/basemaps.txt","/map-assets/maplibre-gl.js","/map-assets/pmtiles.js","/map-assets/basemaps.js","/map-assets/fonts/Noto%20Sans%20Regular/0-255.pbf","/map-assets/sprites/v4/light.json"):
