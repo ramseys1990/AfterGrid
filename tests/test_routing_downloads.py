@@ -6,14 +6,18 @@ from fastapi.testclient import TestClient
 
 def test_metadata_and_slots(tmp_path,monkeypatch):
     p=tmp_path/"routing";p.mkdir();manager=m.RoutingDownloads(tmp_path,p)
-    assert m.url_for("sc").endswith("/us/south-carolina-latest.osm.pbf")
+    assert m.url_for("sc")=="https://download.geofabrik.de/north-america/us/south-carolina/south-carolina-latest.osm.pbf"
+    assert m.url_for("liechtenstein")=="https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf"
+    for region,slug in (("nc","north-carolina"),("ga","georgia"),("tn","tennessee"),("va","virginia"),("fl","florida")):
+        assert m.url_for(region)=="https://download.geofabrik.de/north-america/us/"+slug+"/"+slug+"-latest.osm.pbf"
+    assert m.NoRedirect().redirect_request(None,None,301,"Moved",{},"https://download.geofabrik.de/elsewhere") is None
     with pytest.raises(ValueError):m.url_for("https://other.test")
     digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
     assert m.parse_md5((digest+"  south-carolina-latest.osm.pbf\n").encode(),"south-carolina-latest.osm.pbf")==digest
     with pytest.raises(ValueError):m.parse_md5((digest+"  wrong.pbf").encode(),"expected.pbf")
-    monkeypatch.setattr(m,"metadata",lambda region:(3,digest))
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,digest))
     monkeypatch.setattr(manager,"check_space",lambda size:None)
-    job={"region":"sc","size_bytes":3,"digest":digest,"slot":"region.osm.pbf"}
+    job={"region":"sc","source_url":m.url_for("sc"),"size_bytes":3,"digest":digest,"slot":"region.osm.pbf"}
     monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"bad"))
     manager.execute(job,"downloading")
     assert manager.read()["state"]=="failed" and not (p/"region.osm.pbf").exists()
@@ -83,7 +87,7 @@ def test_routing_failed_replacement_preserves_selected_graph_and_source(tmp_path
     (content/"tiles"/"graph.fixture").write_bytes(b"old graph")
     (content/"region.osm.pbf").write_bytes(b"old source")
     digest=hashlib.md5(b"new",usedforsecurity=False).hexdigest()
-    job={"region":"liechtenstein","size_bytes":3,"digest":digest,"slot":"incoming.osm.pbf"}
+    job={"region":"liechtenstein","source_url":m.url_for("liechtenstein"),"size_bytes":3,"digest":digest,"slot":"incoming.osm.pbf"}
     manager.write({**job,"state":"estimated"})
     monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=0))
     with pytest.raises(ValueError,match="Insufficient download space"):
@@ -91,11 +95,11 @@ def test_routing_failed_replacement_preserves_selected_graph_and_source(tmp_path
     assert manager.read()["state"]=="estimated"
     assert manager.status()["graph_ready"]
     monkeypatch.setattr(manager,"check_space",lambda size:None)
-    monkeypatch.setattr(m,"metadata",lambda region:(3,"a"*32))
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,"a"*32))
     manager.execute(job,"downloading")
     assert manager.read()["state"]=="failed"
     assert "changed" in manager.read()["detail"]
-    monkeypatch.setattr(m,"metadata",lambda region:(3,digest))
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,digest))
     def interrupted(url,path,size,job):
         path.write_bytes(b"n")
         raise ValueError("Routing download interrupted")
@@ -109,3 +113,69 @@ def test_routing_failed_replacement_preserves_selected_graph_and_source(tmp_path
     assert manager.status()["selected_slot"]=="tiles"
     assert manager.status()["graph_ready"]
     assert manager.status()["verified_dataset"] is None
+
+
+@pytest.mark.parametrize("location",[
+    "https://evil.invalid/europe/liechtenstein/liechtenstein-261127.osm.pbf",
+    "http://download.geofabrik.de/europe/liechtenstein/liechtenstein-261127.osm.pbf",
+    "//download.geofabrik.de/europe/liechtenstein/liechtenstein-261127.osm.pbf",
+    "https://download.geofabrik.de:443/europe/liechtenstein/liechtenstein-261127.osm.pbf",
+    "https://download.geofabrik.de/europe/germany/liechtenstein-261127.osm.pbf",
+    "../liechtenstein-261127.osm.pbf",
+    "liechtenstein-261127.osm.pbf?other=1",
+    "liechtenstein-261127.osm.pbf#other",
+    "liechtenstein-261132.osm.pbf",
+    "liechtenstein-latest.osm.pbf",
+    "liechtenstein-%32%36%31%31%32%37.osm.pbf",
+    None,
+])
+def test_reject_unsafe_dated_redirect(location):
+    with pytest.raises(ValueError,match="Unexpected upstream redirect"):
+        m.dated_url("liechtenstein",location)
+
+def test_official_dated_snapshot_metadata(monkeypatch):
+    import io
+    import urllib.error
+    from email.message import Message
+    latest=m.url_for("liechtenstein")
+    filename="liechtenstein-260101.osm.pbf"
+    dated=latest.rsplit("/",1)[0]+"/"+filename
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    for location in (dated,dated.removeprefix(m.HOST),filename):
+        assert m.dated_url("liechtenstein",location)==dated
+    calls=[]
+    class Response(io.BytesIO):
+        def __init__(self,data=b""):
+            super().__init__(data)
+            self.headers={"Content-Length":"3"}
+    class Opener:
+        def open(self,request,timeout):
+            url=request if isinstance(request,str) else request.full_url
+            method="GET" if isinstance(request,str) else request.get_method()
+            calls.append((method,url))
+            if url==latest:
+                headers=Message();headers["Location"]=dated
+                raise urllib.error.HTTPError(url,302,"Found",headers,io.BytesIO())
+            if url==dated:return Response()
+            if url==dated+".md5":return Response((digest+"  "+filename+"\n").encode())
+            raise AssertionError("Unexpected URL")
+    monkeypatch.setattr(m.urllib.request,"build_opener",lambda *a:Opener())
+    assert m.metadata("liechtenstein")== (dated,3,digest)
+    assert calls==[("HEAD",latest),("HEAD",dated),("GET",dated+".md5")]
+
+def test_snapshot_change_requires_new_estimate(tmp_path,monkeypatch):
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    url=m.dated_url("liechtenstein","liechtenstein-260101.osm.pbf")
+    other=m.dated_url("liechtenstein","liechtenstein-260102.osm.pbf")
+    monkeypatch.setattr(m,"metadata",lambda region:(url,3,digest))
+    manager.execute({"region":"liechtenstein"},"estimating")
+    estimate=manager.read()
+    assert estimate["source_url"]==url and estimate["state"]=="estimated"
+    monkeypatch.setattr(m,"metadata",lambda region:(other,3,digest))
+    monkeypatch.setattr(manager,"transfer",lambda *a:pytest.fail("Must not download a different snapshot"))
+    manager.execute(estimate,"downloading")
+    assert manager.read()["state"]=="failed"
+    assert "changed" in manager.read()["detail"]
+    assert not (content/"region.osm.pbf").exists()
