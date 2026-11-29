@@ -165,7 +165,12 @@ def create_app(data_dir=None):
                         await asyncio.to_thread(update_preferences.tick,call,maintenance_idle)
                 except (HTTPException,WorkerUnavailable,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     # Fail closed; never schedule on a corrupt file or busy host.
-                    continue
+                    pass
+                try:
+                    if maintenance() is None:
+                        await asyncio.to_thread(marketplace.scheduled_refresh,db)
+                except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+                    pass
 
     @asynccontextmanager
     async def lifespan(_):
@@ -183,6 +188,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
                 CREATE TABLE IF NOT EXISTS marketplace_theme_receipts (id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, package_sha256 TEXT NOT NULL, commit_sha TEXT NOT NULL);
             """)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
@@ -332,6 +338,23 @@ def create_app(data_dir=None):
             raise HTTPException(409,str(exc)) from None
         except (ValueError,OSError,sqlite3.Error):
             raise HTTPException(502,"Theme verification or download failed; existing themes were kept") from None
+
+    class MarketplaceRefreshSelection(BaseModel):
+        enabled: bool = Field(strict=True)
+
+    @api.get("/api/admin/marketplace/refresh-policy")
+    def marketplace_refresh_policy(request: Request):
+        require_admin(request)
+        with db() as con:
+            return marketplace.refresh_policy(con)
+
+    @api.post("/api/admin/marketplace/refresh-policy")
+    def marketplace_set_refresh_policy(payload: MarketplaceRefreshSelection, request: Request):
+        require_admin(request)
+        same_origin(request)
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            return marketplace.configure_refresh(con,payload.enabled)
 
     @api.get("/api/admin/marketplace")
     def marketplace_status(request: Request):
