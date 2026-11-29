@@ -20,10 +20,16 @@ def test_metadata_and_slots(tmp_path,monkeypatch):
     monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
     manager.execute(job,"downloading")
     assert manager.read()["state"]=="complete" and (p/"region.osm.pbf").read_bytes()==b"pbf"
+    assert manager.status()["verified_dataset"]=={"region":"sc","name":"South Carolina","slot":"region.osm.pbf"}
+    assert not manager.status()["graph_ready"]
     assert manager.slot()=="incoming.osm.pbf"
     (p/"tiles").mkdir();(p/"tiles/.aftergrid-ready").touch()
     manager.execute({**job,"slot":"incoming.osm.pbf"},"downloading")
     assert manager.status()["graph_ready"] and (p/"incoming.osm.pbf").read_bytes()==b"pbf"
+    assert manager.status()["verified_dataset"]["slot"]=="incoming.osm.pbf"
+    (p/"incoming.osm.pbf").write_bytes(b"changed")
+    assert manager.status()["verified_dataset"] is None
+    assert manager.status()["graph_ready"]
     with pytest.raises(ValueError):manager.slot()
 
 def test_routing_data_api(tmp_path):
