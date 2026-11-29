@@ -1,12 +1,57 @@
 # AfterGrid community marketplace — post-1.0 roadmap
 
-Status: approved direction, future implementation. No repository, catalog service or distribution infrastructure has been created by this plan. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
+Status: approved product direction and expanded planning baseline (2026-11-28); implementation pending. No repository, catalog service or distribution infrastructure has been created by this plan. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
 
 ## Goals and scope
 
 A curated app-store-like catalog of optional modules, content packs and themes, with plain-language description, category, publisher, screenshots, version, license, compatibility, size, dependencies, permissions, storage estimates, installed state and available updates. Admins approve downloads, installation, updates, removal and sensitive permissions; household visitors may select installed themes locally. No marketplace account to browse/download; contributors use GitHub pull requests. Never require marketplace to boot, use local tools or recover. Do not bundle unrequested optional modules.
 
 Proposed public repository: ramseys1990/AfterGrid-Marketplace (create only when starting the marketplace milestone). Keep official core/modules/four themes in AfterGrid; marketplace holds versioned contribution schemas, templates, manifests, catalog index, validation/publishing workflows and modest package release assets. Large licensed content points to reviewed upstream downloads, not mirrored to GitHub by default. Start with one trusted catalog. Do not introduce a marketplace backend, plugin runtime, arbitrary execution API, cloud accounts, telemetry, or arbitrary third-party repository support in the initial releases.
+
+## Product experience and navigation
+
+Add a dedicated Marketplace destination using the existing shared responsive shell and four built-in themes. Keep Apps for installed application management, Resources/Maps for actual use and download management, and Appearance for theme selection. Marketplace discovers packages and starts the same existing jobs; it is not a second lifecycle manager. Admin-only management and download approval; public household browsing is optional and limited to safe cached metadata. No new accounts or public exposure.
+
+- Discover: curated featured packages, categories, useful empty states, local search, compatibility and installed/update filters. Avoid fake ratings, popularity counts or personalized telemetry.
+- Categories: Modules, Content, Maps, Themes and Collections. Maps are a specialized content view, not a separate installation engine. Collections are declarative references to other packages, not executables.
+- Details: name, publisher, official/reviewed status, license and attribution, version/release notes, source, local preview, compatibility, prerequisites, download/installed/temporary space, offline capability and limits, required permissions, backup coverage and actual installed state. Unknown values remain unknown. Show a clear reason and action for unavailable items.
+- Install review: explicit selection, dependencies, version conflicts, free space including staging, native accounts/LAN exposure, permissions and whether the item can be exported. Nothing selected by default except explicitly accepted required dependencies. Batch review never silently approves new privilege.
+- Installed/update views: link to the authoritative installed app, resource or theme; distinguish queued, downloading, verifying, importing, readiness, failed, installed and update available. Offer real measured progress when available, safe retry/cancel and plain-language errors. Never claim installed or offline-ready from download completion alone.
+- Desktop: compact search and filters, readable cards/list and detail panels. Mobile: shared bottom navigation or More destination, compact controls, full-width detail views where appropriate, no oversized buttons or horizontal overflow. Use accessible labels, focus, modal confirmations and spacing consistently across themes.
+- Offline: cached discovery with last verified date and explicit stale state; installed resources continue to open; unavailable downloads explain how to refresh or import locally. No external image/font request for installed themes or cached catalog browsing.
+
+### Geographic discovery
+
+Use a single full-world coverage map in Resources/Maps and a shared map-pack discovery component linked from Marketplace. Bundle a lightweight local geographic outline; use authoritative dataset region footprints, not approximate installed coverage inferred from names. Clearly distinguish installed and verified coverage, available but not downloaded (orange hatching), unavailable/unknown, queued/downloading and failed; include text/patterns beyond color. Track basemap, routing and other layers independently; coverage of one does not imply the others. Click or search region, inspect compatible packs, sizes, source/date, license and layer types, then use the existing download queue. Provide a list equivalent for keyboard and mobile. Update coverage only after verified import; do not imply global detail tiles are installed merely because the world outline is visible.
+
+### Collections and creation
+
+Initial collection examples (not committed packages): Essential Preparedness, Homesteading & Self-Sufficiency, Off-Grid Communications and Offline Education. Each is a versioned reviewed set of package references and optional recommendations with a plain-language purpose. Expand dependencies, deduplicate by identity/version, present required versus optional items, reuse installed compatible packages, show conflicts and total disk impact, and allow deselection of optional items before approval. Never uninstall shared dependencies or roll back unrelated user data on partial failure. Show per-item results and retry only failed items.
+
+Theme Studio should reuse the existing validated theme contract and live preview. Later content and collection builders generate data-only manifests; a module contributor kit provides reviewed Compose templates, local validation and test instructions rather than allowing arbitrary code or container definitions through the portal. Export for GitHub submission, not direct unreviewed publication.
+
+## Repository and distribution layout
+
+Proposed separate repository structure (not yet created):
+
+```text
+AfterGrid-Marketplace/
+  catalog/          # generated index and advisories
+  modules/          # reviewed versioned module manifests
+  content/          # reviewed content manifests
+  maps/             # geographic content manifests
+  themes/           # validated theme manifests/assets
+  collections/      # reviewed package references
+  schemas/          # versioned JSON schemas
+  templates/        # contributor examples
+  tools/            # validation and deterministic catalog build
+  .github/workflows/ # separate untrusted checks and trusted publishing
+  CONTRIBUTING.md
+  SECURITY.md
+  README.md
+```
+
+The core repository retains the trust root, compatibility rules, worker policy and native import/lifecycle implementations. Marketplace contains reviewed metadata and artifacts, not authority to change core security rules. Use public GitHub release assets for small immutable packages; use reviewed upstream sources for large files and images, with exact digests, provenance and redistribution terms. No paid packages, advertising or hosted marketplace service in initial scope.
 
 ## Shared package/catalog contract
 
@@ -27,10 +72,11 @@ Trust labels: Official (maintained by AfterGrid), Reviewed community (maintainer
 - [ ] Test signed index/artifact verification, corrupt/incompatible/replayed inputs, cache behavior without WAN, failed fetch, opt-in policy, core upgrade and recovery of installed theme. Document first reviewed community submission and install end-to-end.
 Exit: an ordinary administrator can discover and install a reviewed theme and use it on a disconnected LAN; invalid/untrusted artifacts are refused and no startup or guest functionality depends on marketplace.
 
-### M2 — Content packs (proposed 1.2)
+### M2 — Content and map packs (proposed 1.2)
 - [ ] Define typed content manifests: category, supported importer/module, file metadata/size/checksum, upstream URL, version/date, region/language, license/attribution and source provenance; distinguish collection/preset from actual verified files.
 - [ ] Reuse existing Kiwix catalog/archive, maps/routing and other reviewed native import paths; enforce explicit dependency, storage/temporary space estimates and download confirmation. No new generic downloader or arbitrary install scripts.
 - [ ] Stage, verify, index and safely remove/restore supported content; preserve existing libraries; support interrupted transfers via existing mechanisms.
+- [ ] Add full-world coverage discovery and accessible region list, shared geographic metadata, independent map/routing readiness, native downloader links and verified-import coverage transitions.
 - [ ] Curate licensed sample content packs; verify distribution rights and source quality (especially medical/safety references, clearly indicate source and date). Respect upstream terms and avoid copying massive assets to GitHub.
 - [ ] Test bad checksum, unsupported format, traversal, insufficient space, interrupted download, offline reading, removal/retention and backup coverage. Document USB/local import where supported.
 Exit: discover and acquire a reviewed pack, verify native use offline, preserve prior content through failure and removal.
@@ -44,13 +90,35 @@ Exit: discover and acquire a reviewed pack, verify native use offline, preserve 
 - [ ] Test malicious definitions and archive inputs, permissions, dependencies/ports/conflicts, failed lifecycle, no unrelated container/data changes, controlled update and backup/recovery on disposable Linux then designated real LAN host.
 Exit: one reviewed community module operates through existing safe lifecycle, with actual native acceptance and documented permissions. Never certify arbitrary Docker images as safe merely because they are listed.
 
-### M4 — Creation and portability (later; sequence based on demand)
+### M4 — Curated collections (proposed 1.4)
+- [ ] Define versioned collection manifests with exact or bounded compatible references, required/optional items, no scripts and deterministic resolution; reject cycles and conflicts.
+- [ ] Implement collection review with deduplicated dependencies, installed-package reuse, combined space estimates and explicit approval; reuse the existing queue.
+- [ ] Verify partial failure and safe retry, preservation of shared dependencies/data, guest/admin boundaries and disconnected cached browsing.
+Exit: an administrator can review and install a small curated collection without unnecessary duplicate downloads or unapproved changes.
+
+### M5 — Creation tools (proposed 1.5)
 - [ ] Theme Studio: local palette/token editor with live preview, both modes, contrast/focus checks, safe reset, validated import/export and contributor submission instructions. No custom code.
+- [ ] Add data-only content and collection builders, contributor kit and manifest validator; export for reviewed GitHub submission rather than direct publication. Module kit does not grant arbitrary Compose execution.
+- [ ] Verify exported artifacts round-trip through the same validators, invalid inputs are refused, and a representative community contribution can be reviewed and published.
+Exit: users can create and share validated themes and declarative package metadata; maintainers retain publication control.
+
+### M6 — Offline distribution (proposed 1.6)
 - [ ] Portable package collection: selected signed manifests/assets plus required exact Docker images and prerequisites where applicable; verified local import with no internet fallback, explicit omissions/compatibility, reuse existing recovery/image save/load tools; do not conflate install pack with complete recovery.
 - [ ] Test disconnected transfer via USB/LAN to independent compatible installation, exact integrity, install, native readiness and no source mutation. Preserve custom theme/package metadata in existing backup/recovery.
 - [ ] Consider additional explicitly trusted catalogs only after real demand and a trust/security design review. Not committed scope.
-Exit: ordinary users can create and share valid themes; offline installations can import a verified package collection with all required local prerequisites.
+- [ ] Exclude credentials, personal data and private application state from package exports by default. Respect upstream redistribution rights, list omissions, include exact dependency versions and authenticated metadata, and distinguish package portability from Kopia recovery.
+Exit: offline installations can import a verified package collection with all required local prerequisites; no WAN fallback, no unreviewed module execution and no personal data leakage.
+
+## First implementation slices (M1)
+
+1. Establish repository and maintainer policy; check existing core theme validator, job/storage model and catalog contracts; add small schema/example fixtures and offline threat model. No live downloads.
+2. Implement deterministic validation/build and signed static catalog, pin trust root in core; test key rotation, expiry, stale cache, replay, tampering and untrusted publishing isolation. Use established cryptographic libraries and a documented recovery procedure rather than custom cryptography.
+3. Add admin-controlled refresh and local verified cache; fixture-based tests for size limits, timeout, redirects, failure preservation and disconnected boot. Opt-in polling only after manual refresh is validated.
+4. Build shared responsive read-only marketplace pages against verified fixture/cache, with meaningful installed and unavailable states; render desktop/mobile across built-in themes.
+5. Connect one reviewed theme to the existing local validated import path. Prove install, select, update, remove/reset, malicious artifact rejection, offline use and backup/restore on disposable Linux and a designated LAN installation.
+
+Each slice should be a focused PR; no actual public catalog activation until the trust and publication gates pass. Do not change unrelated services or reopen completed release acceptance. M1 ends at the first reviewed theme end-to-end, not an empty storefront.
 
 ## Acceptance and maintenance
 
-Track implementation separately from actual verification in ROADMAP.md; record revision, tests, environment, failures, mitigations, and user-visible evidence. Small focused PRs, update checklists as each slice is verified. No completion claims based on mockups. No public catalog polling, download or module admission until its security gate passes. Keep current Phase 3 and 1.0 requirements independent; the marketplace must not delay the appliance release. Future modules/content mentioned in mockups (weather stations, power, local AI, home automation, etc.) are examples, not committed functionality.
+Track implementation separately from actual verification in ROADMAP.md; record revision, tests, environment, failures, mitigations, and user-visible evidence. Small focused PRs, update checklists as each slice is verified. No completion claims based on mockups. No public catalog polling, download or module admission until its security gate passes. Keep completed Phase 3/4 evidence and 1.0 requirements independent; the marketplace must not delay the appliance release. Future modules/content mentioned in mockups (weather stations, power, local AI, home automation, etc.) are examples, not committed functionality.
