@@ -1,4 +1,5 @@
 """Explicit Geofabrik PBF acquisition; never modify an existing graph."""
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 HOST="https://download.geofabrik.de"
@@ -47,22 +49,54 @@ def verified_source(content,job):
 
 def url_for(region):
     if region not in REGIONS:raise ValueError("Choose a supported routing region")
-    return HOST+"/"+REGIONS[region][1]+"-latest.osm.pbf"
+    directory=REGIONS[region][1]
+    return HOST+"/"+directory+"/"+directory.rsplit("/",1)[-1]+"-latest.osm.pbf"
 
 def parse_md5(raw,filename):
     match=re.fullmatch(r"([a-fA-F0-9]{32})[ \t]+\*?([^\r\n]+)\r?\n?",raw.decode("ascii"))
     if not match or match[2]!=filename:raise ValueError("Unexpected upstream checksum metadata")
     return match[1].lower()
 
+def dated_url(region,location):
+    """Accept only one official same-region latest -> dated PBF redirect."""
+    latest=url_for(region)
+    directory,filename=latest.rsplit("/",1)
+    prefix=filename.removesuffix("-latest.osm.pbf")
+    # Support exact absolute, origin-relative, or same-directory filename.
+    # No general URL joining, traversal, query, encoded path or alternate host.
+    if not isinstance(location,str) or len(location)>512:
+        raise ValueError("Unexpected upstream redirect")
+    base_path=directory.removeprefix(HOST)
+    for base in (directory+"/",base_path+"/",""):
+        if not location.startswith(base):continue
+        match=re.fullmatch(re.escape(prefix)+r"-([0-9]{6})\.osm\.pbf",location[len(base):])
+        if match:
+            try:day=datetime.strptime("20"+match[1],"%Y%m%d").date()
+            except ValueError:break
+            if day>datetime.now(timezone.utc).date():break
+            return directory+"/"+location[len(base):]
+    raise ValueError("Unexpected upstream redirect")
+
 def metadata(region):
     url=url_for(region)
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-    with opener.open(urllib.request.Request(url,method="HEAD"),timeout=20) as r:
-        size=int(r.headers.get("Content-Length","0"))
-    with opener.open(url+".md5",timeout=20) as r:
-        digest=parse_md5(r.read(1024),url.rsplit("/",1)[-1])
+    def head(target):
+        return opener.open(urllib.request.Request(target,method="HEAD"),timeout=20)
+    try:
+        with head(url) as r:
+            size=int(r.headers.get("Content-Length","0"))
+    except urllib.error.HTTPError as exc:
+        try:
+            if exc.code not in (301,302,303,307,308):raise
+            url=dated_url(region,exc.headers.get("Location"))
+        finally:exc.close()
+        # No further redirects permitted, including the checksum response.
+        with head(url) as r:
+            size=int(r.headers.get("Content-Length","0"))
     if not 0<size<=LIMIT:raise ValueError("Unsupported dataset size (2 GiB development cap)")
-    return size,digest
+    with opener.open(url+".md5",timeout=20) as r:
+        digest=parse_md5(r.read(1025),url.rsplit("/",1)[-1])
+    return url,size,digest
 
 class RoutingDownloads:
     def __init__(self,state,content):
@@ -166,6 +200,7 @@ class RoutingDownloads:
             job=self.read()
             if job["state"]!="estimated":raise ValueError("Estimate the selected dataset first")
             if self.slot()!=job["slot"]:raise ValueError("Storage changed; estimate again")
+            if not job.get("source_url"):raise ValueError("Estimate the selected dataset again")
             self.check_space(job["size_bytes"])
             self.launch(job,"downloading")
 
@@ -187,15 +222,15 @@ class RoutingDownloads:
     def execute(self,job,phase):
         try:
             region=job["region"]
-            size,digest=metadata(region)
+            url,size,digest=metadata(region)
             if phase=="estimating":
-                with self.lock:self.write({**job,"state":"estimated","size_bytes":size,"digest":digest,"slot":self.slot(),"detail":"Confirm regional PBF download; graph construction needs additional space and RAM"})
+                with self.lock:self.write({**job,"state":"estimated","source_url":url,"size_bytes":size,"digest":digest,"slot":self.slot(),"detail":"Confirm regional PBF download; graph construction needs additional space and RAM"})
                 return
-            if (size,digest)!=(job["size_bytes"],job["digest"]):raise ValueError("Upstream dataset changed; estimate again")
+            if (url,size,digest)!=(job.get("source_url"),job["size_bytes"],job["digest"]):raise ValueError("Upstream dataset changed; estimate again")
             self.check_space(size)
             with tempfile.TemporaryDirectory(prefix=".pbf-",dir=self.content) as tmp:
                 path=Path(tmp)/"data.pbf"
-                self.transfer(url_for(region),path,size,job)
+                self.transfer(url,path,size,job)
                 with self.lock:self.write({**job,"state":"verifying","bytes":size,"detail":"Checking publisher MD5"})
                 if path.stat().st_size!=size:raise ValueError("Dataset size mismatch")
                 with path.open("rb") as stream:
