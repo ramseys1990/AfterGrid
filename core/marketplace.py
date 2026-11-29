@@ -1,6 +1,7 @@
 """Read-only data marketplace catalog; fixed GitHub origin, no runtime installer."""
 from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException as TransportError
 import json
 import re
 import time
@@ -192,6 +193,12 @@ def fetch(url, limit):
         return bytes(data)
 
 def retrieve():
+    try:
+        return retrieve_index()
+    except TransportError as exc:
+        raise ValueError("Marketplace response incomplete") from exc
+
+def retrieve_index():
     ref = parse(fetch(REF_URL, 16384), 16384)
     if not isinstance(ref, dict) or ref.get("ref") != "refs/heads/main" or not isinstance(ref.get("object"), dict):
         fail("Invalid marketplace branch reference")
