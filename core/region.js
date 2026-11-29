@@ -91,6 +91,7 @@
       line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")),button);selectedRoot.append(line);
     }
     review.disabled=!selected.size;
+    document.getElementById("geography-estimate-routing").disabled=selected.size<2||selected.size>4;
     selectionNote.textContent=message||selected.size+" regions selected.";
   }
   function addRegion(row){
@@ -125,6 +126,18 @@
       if(token!==reviewGeneration)return;
       selectionNote.textContent=data.overlap_unverified?"Review "+data.regions.length+" regions. Coverage may overlap"+(data.nested.length?" (including parent/child regions)":"")+". Combined downloads are not available yet.":"One region selected. Use its individual map or routing workflow.";
     }catch(e){if(token===reviewGeneration)selectionNote.textContent="Selection no longer available; refresh regions and review again.";}
+  });
+  document.getElementById("geography-estimate-routing").addEventListener("click",async()=>{
+    const button=document.getElementById("geography-estimate-routing");
+    if(button.disabled)return;
+    button.disabled=true;
+    const token=++reviewGeneration;
+    try{
+      await api("/api/admin/geography/routing-pack-estimate",{regions:[...selected.keys()]});
+      selectResource("routing");
+      await refreshRoutingData();
+    }catch(e){if(token===reviewGeneration)selectionNote.textContent=e.message||"Routing pack estimate unavailable.";}
+    finally{button.disabled=selected.size<2||selected.size>4;}
   });
   renderSelected();
   const routingEstimate=document.getElementById("geography-routing-estimate");

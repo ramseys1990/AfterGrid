@@ -1705,6 +1705,14 @@ async function refreshRoutingData(){
     line("Required free space for download: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller dataset.":!e.fits?"Free more storage or choose a smaller dataset.":"Enough space for PBF download."));
     line("Graph preparation and backup capacity are not estimated.");
   }
+  if(r.pack_storage_estimate){
+    const e=r.pack_storage_estimate;
+    for(const item of r.pack_items)line(item.name+" — "+bytes(item.size_bytes));
+    line("Total source transfer: "+bytes(e.transfer_bytes)+" · Conservative merge free-space requirement: "+bytes(e.required_free_bytes)+".");
+    line(e.same_dated_snapshot_candidate?"Matching dated filenames; snapshot consistency still needs verification.":"Matching dated snapshots not established.");
+    line(!e.within_limit?"Reduce selected routing regions to stay within the 2 GiB total source cap.":!e.fits?"Insufficient space for bounded merge.":"Estimated merge storage floor met.");
+    line("Review only. Multi-source routing download and graph activation are not enabled.");
+  }
   $("routing-download").hidden=r.state!=="estimated";
   $("routing-download").disabled=r.storage_estimate?.fits===false;
   window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:{...r,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));

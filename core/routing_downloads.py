@@ -90,6 +90,30 @@ def storage_estimate(size, free):
             "graph_ram_bytes": None, "backup_additional_bytes": None}
 
 
+MAX_ROUTING_PACK_REGIONS=4
+
+
+def pack_storage_estimate(items,free):
+    # Admission plan only: reserve the full existing merged output cap.
+    # Do not infer real compression, graph size, peak RAM or backup demand.
+    total=sum(item["size_bytes"] for item in items)
+    dates=[]
+    for item in items:
+        match=re.search(r"-(\d{6})\.osm\.pbf$",item["source_url"])
+        dates.append(match[1] if match else None)
+    same_date=bool(dates) and all(d and d==dates[0] for d in dates)
+    within=2<=len(items)<=MAX_ROUTING_PACK_REGIONS and all(0<item["size_bytes"]<=LIMIT for item in items) and total<=LIMIT
+    peak=total+LIMIT
+    return {"transfer_bytes":total,"merge_output_limit_bytes":LIMIT,
+            "peak_additional_bytes":peak,"required_free_bytes":peak+RESERVE,
+            "reserve_bytes":RESERVE,"free_bytes":free,"within_limit":within,
+            "fits":within and free is not None and free>=peak+RESERVE,
+            "same_dated_snapshot_candidate":same_date,
+            "snapshot_date":dates[0] if same_date else None,
+            "merge_ready":False,"graph_disk_bytes":None,"graph_ram_bytes":None,
+            "backup_additional_bytes":None}
+
+
 def source_identity(path):
     info=path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size<=0:
@@ -279,6 +303,7 @@ class RoutingDownloads:
             ]
             return {**{k:v for k,v in job.items() if k not in ("verified_source","source_receipts")}, "verified_sources": verified_sources, "verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
                     "storage_estimate":storage_estimate(job["size_bytes"],free) if job.get("state")=="estimated" else None,
+                    "pack_storage_estimate":pack_storage_estimate(job["pack_items"],free) if job.get("state")=="pack-estimated" else None,
                     "selected_slot":selected,"original_ready":original,"candidate_ready":candidate,
                     "candidate_occupied":(self.content/"tiles-next").exists() or (self.content/"tiles-next").is_symlink(),
                     "original_occupied":(self.content/"tiles").exists() or (self.content/"tiles").is_symlink(),
@@ -310,6 +335,16 @@ class RoutingDownloads:
             self.slot()
             self.launch({"region":spec.id,"catalog":{"id":spec.id,"name":spec.name,"path":spec.path}},"estimating")
 
+    def estimate_pack(self,rows):
+        if not 2<=len(rows)<=MAX_ROUTING_PACK_REGIONS:
+            raise ValueError("Choose 2–4 routing regions per review")
+        specs=[catalog_region(row) for row in rows]
+        if len({s.id for s in specs})!=len(specs) or len({s.path for s in specs})!=len(specs):
+            raise ValueError("Duplicate routing source")
+        with self.lock:
+            if self.read()["state"] in ACTIVE:raise ValueError("Routing download already active")
+            self.launch({"operation":"estimate-pack","pack_items":[{"id":s.id,"name":s.name,"path":s.path} for s in specs]},"estimating")
+
     def download(self):
         with self.lock:
             job=self.read()
@@ -336,6 +371,16 @@ class RoutingDownloads:
 
     def execute(self,job,phase):
         try:
+            if job.get("operation")=="estimate-pack":
+                items=[]
+                for row in job["pack_items"]:
+                    if self.stop.is_set():raise ValueError("Routing pack estimate interrupted")
+                    spec=catalog_region(row)
+                    url,size,digest=metadata(spec)
+                    items.append({**row,"source_url":url,"size_bytes":size,"digest":digest})
+                    with self.lock:self.write({**job,"state":"estimating","detail":f"Estimated {len(items)} of {len(job['pack_items'])} routing regions"})
+                with self.lock:self.write({**job,"pack_items":items,"state":"pack-estimated","detail":"Routing pack review only; multi-source acquisition not enabled"})
+                return
             region=job_region(job)
             url,size,digest=metadata(region)
             if phase=="estimating":

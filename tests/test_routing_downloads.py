@@ -252,3 +252,37 @@ def test_catalog_routing_api_resolves_only_saved_ids(tmp_path,monkeypatch):
         assert c.post(endpoint,json={"id":"unknown"},headers=origin).status_code==400
         assert c.post(endpoint,json={"id":row["id"],"url":"https://evil.invalid"},headers=origin).status_code==202
         assert admitted==[row]
+
+
+def test_routing_pack_storage_review_is_bounded_and_not_downloadable(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=5*m.LIMIT))
+    regions=[{"id":"a","name":"A","path":"/europe/a/a-latest.osm.pbf"},
+             {"id":"b","name":"B","path":"/europe/b/b-latest.osm.pbf"}]
+    calls=[]
+    def metadata(spec):
+        calls.append(spec.id)
+        return m.url_for(spec).replace("-latest","-261101"),1024,"a"*32
+    monkeypatch.setattr(m,"metadata",metadata)
+    def sync(job,phase):
+        manager.write({**job,"state":phase})
+        manager.execute(job,phase)
+    monkeypatch.setattr(manager,"launch",sync)
+    manager.estimate_pack(regions)
+    assert calls==["a","b"]
+    status=manager.status()
+    assert status["state"]=="pack-estimated"
+    estimate=status["pack_storage_estimate"]
+    assert estimate["transfer_bytes"]==2048 and estimate["same_dated_snapshot_candidate"]
+    assert estimate["fits"] and not estimate["merge_ready"]
+    assert estimate["required_free_bytes"]==2048+m.LIMIT+m.RESERVE
+    assert not list(content.iterdir())
+    with pytest.raises(ValueError):manager.download()
+    with pytest.raises(ValueError):manager.estimate_pack([regions[0],regions[0]])
+    changed=[dict(i) for i in status["pack_items"]]
+    changed[1]["source_url"]=changed[1]["source_url"].replace("-261101","-latest")
+    assert not m.pack_storage_estimate(changed,5*m.LIMIT)["same_dated_snapshot_candidate"]
+    changed[0]["size_bytes"]=m.LIMIT
+    assert not m.pack_storage_estimate(changed,5*m.LIMIT)["within_limit"]

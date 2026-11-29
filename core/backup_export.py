@@ -59,9 +59,9 @@ def export_content_metadata(data,target):
             if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=65536:
                 raise RuntimeError("Invalid regional metadata")
             value=json.loads(path.read_text())
-            if not isinstance(value,dict) or value.get("state") not in {"idle","complete","failed","estimated"}:
+            if not isinstance(value,dict) or value.get("state") not in {"idle","complete","failed","estimated","pack-estimated"}:
                 raise RuntimeError("Finish active regional operations before core recovery capture")
-            if value["state"]=="estimated":
+            if value["state"] in ("estimated","pack-estimated"):
                 value={**value,"state":"failed","detail":"Recovered estimate; estimate again before downloading"}
             records[name]=value
         envelope=json.dumps({"format":1,"downloads_sqlite3":payload,"regional_records":records},separators=(",",":")).encode("utf-8")
