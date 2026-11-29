@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import stat
 import tempfile
 import threading
 import time
@@ -27,6 +28,22 @@ ACTIVE={"estimating","downloading","verifying"}
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
+
+def source_identity(path):
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size<=0:
+        raise ValueError("Invalid routing source")
+    return [info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns]
+
+def verified_source(content,job):
+    if job.get("state")!="complete" or job.get("region") not in REGIONS or job.get("slot") not in ("region.osm.pbf","incoming.osm.pbf"):
+        return None
+    try:
+        if source_identity(content/job["slot"])!=job.get("verified_source"):
+            return None
+    except (OSError,ValueError):
+        return None
+    return {"region":job["region"],"name":REGIONS[job["region"]][0],"slot":job["slot"]}
 
 def url_for(region):
     if region not in REGIONS:raise ValueError("Choose a supported routing region")
@@ -125,7 +142,7 @@ class RoutingDownloads:
                         archives.append({"name":folder.name,"complete":any((folder/g/".aftergrid-ready").is_file() and (folder/p).is_file() for g,p in (("tiles","region.osm.pbf"),("tiles-next","incoming.osm.pbf")))})
             original=ready("tiles")
             candidate=ready("tiles-next")
-            return {**job,"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
+            return {**{k:v for k,v in job.items() if k!="verified_source"},"verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
                     "selected_slot":selected,"original_ready":original,"candidate_ready":candidate,
                     "candidate_occupied":(self.content/"tiles-next").exists() or (self.content/"tiles-next").is_symlink(),
                     "original_occupied":(self.content/"tiles").exists() or (self.content/"tiles").is_symlink(),
@@ -187,6 +204,6 @@ class RoutingDownloads:
                 if self.slot()!=job["slot"]:raise ValueError("Storage changed during transfer")
                 os.chmod(path,0o644)
                 os.link(path,self.content/job["slot"])
-            with self.lock:self.write({**job,"state":"complete","bytes":size,"detail":"Verified PBF staged; install routing for a first graph, or prepare replacement separately"})
+            with self.lock:self.write({**job,"state":"complete","bytes":size,"verified_source":source_identity(self.content/job["slot"]),"detail":"Verified PBF staged; install routing for a first graph, or prepare replacement separately"})
         except Exception as exc:
             with self.lock:self.write({**job,"state":"failed","detail":str(exc)[:240]})
