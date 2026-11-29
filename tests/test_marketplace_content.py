@@ -124,3 +124,39 @@ def test_acquire_requires_current_listing_module_and_official_identity(tmp_path,
         assert client.post("/api/login",json=CREDS,headers=ORIGIN).status_code==200
         assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
         assert len(calls)==1
+
+
+@pytest.mark.parametrize("kind,category,acquisition,destination",[
+    ("protomaps-extract","maps",{"kind":"protomaps-extract","mode":"preset","module":"maps","build":"20261001","bbox":[9.4,47,9.7,47.3],"zoom":12},"maps"),
+    ("geofabrik-routing","routing",{"kind":"geofabrik-routing","mode":"preset","module":"routing","region":"liechtenstein"},"routing"),
+])
+def test_preset_handoff_estimates_only(tmp_path,monkeypatch,kind,category,acquisition,destination):
+    from core.map_downloads import MapDownloads
+    from core.routing_downloads import RoutingDownloads
+    (tmp_path/"setup-token").write_text("token")
+    data=index()
+    row=data["catalog"]["packages"][0]
+    row["manifest"].update(category=category,acquisition=acquisition)
+    row["manifest_sha256"]=c.digest(c.canonical(row["manifest"]))
+    data["catalog"]["history"][0]["manifest_sha256"]=row["manifest_sha256"]
+    data=c.envelope(data["catalog"],[])
+    payload={"id":row["manifest"]["id"],"version":"1.0.0","sha256":row["manifest_sha256"],"confirmed":True}
+    calls=[]
+    monkeypatch.setattr(mc,"retrieve",lambda previous=None,commit=None:(COMMIT,data))
+    monkeypatch.setattr(MapDownloads,"estimate",lambda self,*args:calls.append(("maps",args)))
+    monkeypatch.setattr(RoutingDownloads,"estimate",lambda self,*args:calls.append(("routing",args)))
+    def forbidden(*args):raise AssertionError("Preset must not initiate download")
+    monkeypatch.setattr(MapDownloads,"download",forbidden)
+    monkeypatch.setattr(RoutingDownloads,"download",forbidden)
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(PATH+"/estimate",json=payload,headers=ORIGIN).status_code==401
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/estimate",json=payload).status_code==403
+        assert client.post(PATH+"/estimate",json={**payload,"confirmed":False},headers=ORIGIN).status_code==400
+        assert client.post(PATH+"/estimate",json={**payload,"sha256":"b"*64},headers=ORIGIN).status_code==409
+        assert calls==[]
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
+        response=client.post(PATH+"/estimate",json=payload,headers=ORIGIN)
+        assert response.status_code==202,response.text
+        assert response.json()=={"queued":True,"destination":destination}
+        assert calls==[(destination,(acquisition["build"],acquisition["bbox"],acquisition["zoom"]) if destination=="maps" else (acquisition["region"],))]

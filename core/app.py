@@ -168,7 +168,7 @@ def create_app(data_dir=None):
                     pass
                 try:
                     if maintenance() is None:
-                        await asyncio.to_thread(marketplace.scheduled_refresh,db)
+                        await asyncio.to_thread(marketplace.scheduled_refresh,db,also_refresh=marketplace_content.refresh)
                 except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     pass
 
@@ -405,6 +405,39 @@ def create_app(data_dir=None):
         version: str = Field(min_length=1,max_length=20)
         sha256: str = Field(min_length=64,max_length=64)
         confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/marketplace/content/estimate",status_code=202)
+    def marketplace_content_estimate(payload: MarketplaceContentSelection,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not payload.confirmed:
+            raise HTTPException(400,"Confirm the selected regional estimate")
+        try:
+            with db() as con:previous=marketplace_content.cached(con)
+            commit,index=marketplace_content.retrieve(previous)
+            marketplace_content.c.transition(previous["index"] if previous else None,index)
+            entry=marketplace_content.select(index,payload.id,payload.version,payload.sha256,api.version)
+            a=entry["manifest"]["acquisition"]
+            if a["kind"] not in ("protomaps-extract","geofabrik-routing"):
+                raise marketplace.SelectionChanged("Choose a regional preset")
+        except marketplace.SelectionChanged as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Could not verify the current regional listing") from None
+        try:
+            with db() as con:
+                con.execute("BEGIN IMMEDIATE")
+                marketplace_content.store(con,commit,index)
+            with content_admission(data):
+                if a["kind"]=="protomaps-extract":
+                    maps.estimate(a["build"],a["bbox"],a["zoom"])
+                    destination="maps"
+                else:
+                    routing_data.estimate(a["region"])
+                    destination="routing"
+        except (ValueError,OSError,sqlite3.Error) as exc:
+            raise HTTPException(409,str(exc) if isinstance(exc,ValueError) else "Regional storage unavailable") from None
+        return {"queued":True,"destination":destination}
 
     @api.post("/api/admin/marketplace/content/acquire",status_code=202)
     def marketplace_content_acquire(payload: MarketplaceContentSelection,request: Request):
