@@ -49,13 +49,13 @@
   function setBox(next){box=next;fields.forEach((field,i)=>form.elements[field].value=next[i].toFixed(4));draw();}
   function fromInputs(){const next=fields.map(f=>form.elements[f].value===""?NaN:Number(form.elements[f].value));box=next.every(Number.isFinite)&&next[0]<next[2]&&next[1]<next[3]?next:null;draw();}
   function selection(a,b){return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];}
-  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;requested=null;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
+  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;selection++;requested=null;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
   canvas.addEventListener("pointermove",event=>{if(anchor){box=selection(anchor,coordinate(event));draw();}});
   canvas.addEventListener("pointerup",event=>{if(!anchor)return;const next=selection(anchor,coordinate(event));anchor=null;if(next[2]-next[0]>.0001&&next[3]-next[1]>.0001)setBox(next);else fromInputs();});
   canvas.addEventListener("pointercancel",()=>{anchor=null;fromInputs();});
-  preset.addEventListener("change",()=>{if(presets[preset.value]){requested=null;view.value=preset.value==="liechtenstein"?"europe":"southeast";setBox(presets[preset.value]);}});
+  preset.addEventListener("change",()=>{if(presets[preset.value]){selection++;requested=null;view.value=preset.value==="liechtenstein"?"europe":"southeast";setBox(presets[preset.value]);}});
   view.addEventListener("change",draw);
-  for(const field of fields)form.elements[field].addEventListener("input",()=>{requested=null;preset.value="";fromInputs();});
+  for(const field of fields)form.elements[field].addEventListener("input",()=>{selection++;requested=null;preset.value="";fromInputs();});
   window.addEventListener("aftergrid-map-coverage",event=>{
     coverage=event.detail.coverage;
     const note=document.getElementById("region-coverage");
@@ -79,7 +79,7 @@
   function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
   async function choose(row){
     const token=++selection;
-    requested=null;draw();
+    requested=null;box=null;preset.value="";fields.forEach(field=>form.elements[field].value="");draw();
     try{
       const value=await api("/api/admin/geography/boundary?id="+encodeURIComponent(row.id));
       if(token!==selection)return;
@@ -115,13 +115,16 @@
   next.addEventListener("click",()=>{if(!loading){offset+=20;load();}});
   refresh.addEventListener("click",async()=>{
     if(loading||refresh.disabled)return;
-    refresh.disabled=true;note.textContent="Refreshing official regions…";
+    refresh.disabled=true;loading=true;note.textContent="Refreshing official regions…";
     try{
       await api("/api/admin/geography/refresh",{});
+      let partial=false;
       try{await api("/api/admin/geography/boundaries/refresh",{});}
-      catch(e){note.textContent="Region names saved; boundaries could not be refreshed.";}
+      catch(e){partial=true;}
       await load();
+      if(partial)note.textContent+=" · Boundaries could not be refreshed.";
     }catch(e){note.textContent="Refresh failed. Saved regions retained.";refresh.disabled=false;}
+    finally{loading=false;}
   });
   // Local search is explicit; no WAN contact merely by opening Maps.
   draw();
