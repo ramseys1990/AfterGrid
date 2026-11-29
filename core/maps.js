@@ -14,6 +14,41 @@
     }).catch(()=>null);
     return worldGeography;
   }
+  const hatchToggle=document.getElementById("coverage-hatching");
+  hatchToggle.addEventListener("change",()=>{
+    map?.setLayoutProperty("outside-coverage-hatch","visibility",hatchToggle.checked?"visible":"none");
+  });
+  function addCoverageHatching(west,south,east,north){
+    const features=[];
+    function addBand(left,bottom,right,top){
+      if(bottom>=top)return;
+      // Separate hemispheres so the world edges do not share one wrapped polygon.
+      for(const [start,end] of [[left,Math.min(right,0)],[Math.max(left,0),right]]){
+        if(start>=end)continue;
+        features.push({type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:[[
+          [start,bottom],[end,bottom],[end,top],[start,top],[start,bottom]
+        ]]}});
+      }
+    }
+    const edge=85.05112878;
+    const low=Math.max(-edge,Math.min(edge,south)),high=Math.max(-edge,Math.min(edge,north));
+    addBand(-180,-edge,west,edge);
+    addBand(east,-edge,180,edge);
+    addBand(west,-edge,east,low);
+    addBand(west,high,east,edge);
+    const size=16,pixels=new Uint8Array(size*size*4);
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      if((x+y)%size<2)pixels.set([173,96,31,88],(y*size+x)*4);
+    }
+    map.addImage("coverage-hatch",{width:size,height:size,data:pixels});
+    map.addSource("outside-coverage",{type:"geojson",data:{type:"FeatureCollection",features}});
+    map.addLayer({
+      id:"outside-coverage-hatch",type:"fill",source:"outside-coverage",
+      layout:{visibility:hatchToggle.checked?"visible":"none"},
+      paint:{"fill-pattern":"coverage-hatch","fill-antialias":false}
+    },"downloaded-bounds");
+    hatchToggle.closest("label").hidden=false;
+  }
   const mobileMap=matchMedia("(max-width: 850px)");
   function selectMapTools(id){
     if(!["map","route","places","plans","all"].includes(id))return;
@@ -81,6 +116,7 @@
         document.getElementById("coverage-detail").textContent=outline?"Dashed outline: estimated downloaded coverage":worldBounds?"Archive bounds span all longitudes":"Downloaded coverage boundary unavailable";
         document.getElementById("map-world-view").hidden=!geography;
         document.getElementById("coverage-overview").hidden=!geography||!outline;
+        if(geography&&outline)addCoverageHatching(west,south,east,north);
         for(const id of ["route-start","route-end","waypoint-pick"])document.getElementById(id).disabled=false;
         document.getElementById("coordinates").hidden=false;document.body.dataset.mapReady="true";if(lastRoute)drawRoute(lastRoute);drawWaypoints();});
       map.on("error",()=>{message.textContent="Part of the map could not load. Check the archive in Resources.";});

@@ -403,6 +403,7 @@ def browser_maps():
 
             expect(page.locator("#map canvas.maplibregl-canvas")).to_be_visible()
             expect(page.locator("#coverage-detail")).to_have_text("Archive bounds span all longitudes")
+            expect(page.get_by_label("Show unavailable areas")).to_be_hidden()
             page.locator("#map-world-view").click()
             capture(page,"native-desktop-map")
             assert 206 in range_responses,range_responses

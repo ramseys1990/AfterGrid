@@ -134,3 +134,11 @@
   background: #e7d8b7;
 }
 .ag-map-coverage button { margin-inline-start: auto; }
+
+.ag-coverage-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.ag-coverage-toggle input { width: auto; margin: 0; }
