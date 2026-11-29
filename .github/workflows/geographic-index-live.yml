@@ -1,0 +1,36 @@
+name: Geographic index live acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - core/geographic_index.py
+      - tests/test_geographic_index.py
+      - .github/workflows/geographic-index-live.yml
+permissions:
+  contents: read
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch official public lightweight index using production parser
+        run: |
+          python - <<'PY'
+          from core.geographic_index import fetch,search
+          rows,etag,modified=fetch()
+          assert len(rows)>100
+          for term in ("South Carolina","Liechtenstein","Germany","Japan"):
+              found=search(rows,term)["regions"]
+              assert any(row["path"] for row in found),term
+          print("Validated public geographic records:",len(rows))
+          print("Downloadable records:",sum(bool(row["path"]) for row in rows))
+          if etag or modified:
+              result=fetch(etag,modified)
+              print("Conditional response:", "unchanged" if result is None else "validated refreshed index")
+          PY
