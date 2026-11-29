@@ -1,7 +1,16 @@
 import pytest
+import struct
 from core import map_downloads as m
 from core.app import create_app
 from fastapi.testclient import TestClient
+
+def archive_header(bbox=(-81,34,-80,35)):
+    header=bytearray(127)
+    header[:8]=b"PMTiles\x03"
+    header[100]=0
+    header[101]=12
+    struct.pack_into("<iiii",header,102,*[round(v*10**7) for v in bbox])
+    return bytes(header)
 
 def test_bounds_and_estimate():
     m.validate("20260101",[-81,34,-80,35],12)
@@ -20,7 +29,7 @@ def test_publish_only_after_verify(tmp_path,monkeypatch):
     def fake(args,seconds):
         if args[1]=="extract":
             from pathlib import Path
-            Path(args[3]).write_bytes(b"archive")
+            Path(args[3]).write_bytes(archive_header())
         else:
             raise ValueError("bad archive")
     monkeypatch.setattr(manager,"run",fake)
@@ -31,6 +40,7 @@ def test_publish_only_after_verify(tmp_path,monkeypatch):
     monkeypatch.setattr(manager,"run",success)
     manager.execute(job,"downloading")
     assert manager.read()["state"]=="complete"
+    assert manager.status()["coverage"]=={"state":"verified","bbox":[-81,34,-80,35],"min_zoom":0,"max_zoom":12}
     with pytest.raises(ValueError,match="occupied"):manager.storage()
 
 def test_map_api_requires_admin(tmp_path):
@@ -42,3 +52,40 @@ def test_map_api_requires_admin(tmp_path):
         assert c.get("/api/admin/maps").json()["state"]=="idle"
         assert c.post("/api/admin/maps/download",json={}).status_code==403
         assert c.post("/api/admin/maps/download",json={},headers=origin).status_code==409
+
+
+def test_imported_coverage_requires_native_verification_and_current_identity(tmp_path,monkeypatch):
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    path=content/"region.pmtiles"
+    assert manager.status()["coverage"]=={"state":"missing"}
+    path.write_bytes(archive_header())
+    assert manager.status()["coverage"]["state"]=="declared"
+    commands=[]
+    monkeypatch.setattr(manager,"run",lambda args,seconds:commands.append(args))
+    manager.execute({"operation":"verify-local"},"verifying")
+    assert commands==[["pmtiles","verify",str(path)]]
+    assert manager.status()["coverage"]["state"]=="verified"
+    path.write_bytes(archive_header((-80,34,-79,35))+b"changed")
+    assert manager.status()["coverage"]=={"state":"declared","bbox":[-80,34,-79,35],"min_zoom":0,"max_zoom":12}
+    def bad(*args):raise ValueError("native verification failed")
+    monkeypatch.setattr(manager,"run",bad)
+    manager.execute({"operation":"verify-local"},"verifying")
+    assert manager.read()["state"]=="failed"
+    assert manager.status()["coverage"]["state"]=="declared"
+    path.unlink()
+    path.symlink_to(tmp_path/"missing")
+    assert manager.status()["coverage"]["state"]=="unverified"
+
+def test_local_verify_api_security(tmp_path,monkeypatch):
+    (tmp_path/"setup-token").write_text("token")
+    origin={"Origin":"http://testserver"}
+    calls=[]
+    monkeypatch.setattr(m.MapDownloads,"verify_local",lambda self:calls.append(True))
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post("/api/admin/maps/verify-local",headers=origin).status_code==401
+        assert c.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert c.post("/api/admin/maps/verify-local").status_code==403
+        assert not calls
+        assert c.post("/api/admin/maps/verify-local",headers=origin).status_code==202
+        assert calls==[True]
