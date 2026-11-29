@@ -72,3 +72,40 @@ def test_alternating_source_slots(tmp_path):
     (content/"region.osm.pbf").write_bytes(b"new")
     with pytest.raises(ValueError,match="occupied"):manager.slot()
     assert manager.status()["selected_slot"]=="tiles-next"
+
+
+def test_routing_failed_replacement_preserves_selected_graph_and_source(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    (content/"tiles").mkdir()
+    (content/"tiles"/".aftergrid-ready").write_bytes(b"ready")
+    (content/"tiles"/"graph.fixture").write_bytes(b"old graph")
+    (content/"region.osm.pbf").write_bytes(b"old source")
+    digest=hashlib.md5(b"new",usedforsecurity=False).hexdigest()
+    job={"region":"liechtenstein","size_bytes":3,"digest":digest,"slot":"incoming.osm.pbf"}
+    manager.write({**job,"state":"estimated"})
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=0))
+    with pytest.raises(ValueError,match="Insufficient download space"):
+        manager.download()
+    assert manager.read()["state"]=="estimated"
+    assert manager.status()["graph_ready"]
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    monkeypatch.setattr(m,"metadata",lambda region:(3,"a"*32))
+    manager.execute(job,"downloading")
+    assert manager.read()["state"]=="failed"
+    assert "changed" in manager.read()["detail"]
+    monkeypatch.setattr(m,"metadata",lambda region:(3,digest))
+    def interrupted(url,path,size,job):
+        path.write_bytes(b"n")
+        raise ValueError("Routing download interrupted")
+    monkeypatch.setattr(manager,"transfer",interrupted)
+    manager.execute(job,"downloading")
+    assert manager.read()["state"]=="failed"
+    assert not list(content.glob(".pbf-*"))
+    assert not (content/"incoming.osm.pbf").exists()
+    assert (content/"region.osm.pbf").read_bytes()==b"old source"
+    assert (content/"tiles"/"graph.fixture").read_bytes()==b"old graph"
+    assert manager.status()["selected_slot"]=="tiles"
+    assert manager.status()["graph_ready"]
+    assert manager.status()["verified_dataset"] is None
