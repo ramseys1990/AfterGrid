@@ -165,18 +165,25 @@ class Downloads:
         self.stop.set()
         if self.thread: self.thread.join(timeout=5)
 
-    def enqueue(self,key):
+    def enqueue(self,key,*,expected=None):
         if not self.admission.acquire(blocking=False):
             raise ValueError("Local library maintenance in progress; retry shortly")
         try:
-            return self._enqueue(key)
+            return self._enqueue(key,expected=expected)
         finally:
             self.admission.release()
 
-    def _enqueue(self,key):
+    def _enqueue(self,key,*,expected=None):
         if key_for_url("https://"+HOST+key)!=key:
             raise ValueError("Choose an official Kiwix archive")
         name=safe_name(Path(key).name)
+        # Optional reviewed exact package identity. This uses the existing native
+        # persistent size/digest columns; native catalog calls remain unchanged.
+        if expected is not None:
+            if (not isinstance(expected,tuple) or len(expected)!=2 or
+                    type(expected[0]) is not int or not 0<expected[0]<=LIMIT or
+                    not isinstance(expected[1],str) or not re.fullmatch(r"[a-f0-9]{64}",expected[1])):
+                raise ValueError("Invalid reviewed archive identity")
         if (self.content/".removed"/name).exists():
             raise ValueError("Restore or purge the removed archive before downloading again")
         if not self.content.is_dir() or not os.access(self.content,os.W_OK):
@@ -184,14 +191,29 @@ class Downloads:
         with self.db() as con:
             con.execute("BEGIN IMMEDIATE")
             row=con.execute("SELECT * FROM downloads WHERE key=?",(key,)).fetchone()
+            if expected is not None and row and (row["size"],row["digest"])!=expected:
+                raise ValueError("Existing native download has a different or unverified identity")
             if row and row["state"] in ("queued","downloading","verifying","indexing","complete"):
                 return
             if not row and (self.content/name).exists():
                 raise ValueError("Archive already exists; refusing overwrite")
             if con.execute("SELECT COUNT(*) FROM downloads WHERE state IN ('queued','downloading','verifying','indexing')").fetchone()[0]>=12:
                 raise ValueError("Download queue is full")
-            con.execute("""INSERT INTO downloads(key,name,state,updated) VALUES (?,?,'queued',?)
-                ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",(key,name,int(time.time())))
+            if expected is not None:
+                part=self.content/(name+".part")
+                final=self.content/name
+                if part.is_symlink() or final.is_symlink():
+                    raise ValueError("Refusing symlink destination")
+                if not final.exists():
+                    already=part.stat().st_size if part.exists() else 0
+                    if already>expected[0]:
+                        raise ValueError("Partial exceeds expected size")
+                    if shutil.disk_usage(self.content).free<expected[0]-already+RESERVE:
+                        raise ValueError("Insufficient free space (512 MiB reserve)")
+            size,digest=expected if expected is not None else (None,None)
+            con.execute("""INSERT INTO downloads(key,name,state,updated,size,digest) VALUES (?,?,'queued',?,?,?)
+                ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",
+                (key,name,int(time.time()),size,digest))
 
     def local_action(self,name,action):
         safe_name(name)
@@ -293,8 +315,8 @@ class Downloads:
             raise ValueError("Refusing symlink destination")
         self.update(key,"downloading","Checking official metadata")
         size,digest=metadata(key)
-        if row["digest"] and row["digest"]!=digest:
-            raise ValueError("Official checksum changed; remove stale partial manually")
+        if (row["digest"] and row["digest"]!=digest) or (row["size"] is not None and row["size"]!=size):
+            raise ValueError("Official size or checksum changed; reviewed archive identity retained")
         self.update(key,"downloading","Downloading; progress measured from partial file",size,digest)
         if not final.exists():
             already=part.stat().st_size if part.exists() else 0
