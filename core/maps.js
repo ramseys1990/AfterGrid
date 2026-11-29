@@ -20,48 +20,107 @@
   selectMapTools(mobileMap.matches?"map":"all");
   mobileMap.addEventListener("change",()=>selectMapTools(mobileMap.matches?"map":"all"));
   try{
-    // Default remains the legacy archive. A chosen named archive is served
-    // by the same local range endpoint; no upstream requests.
     const picker=document.getElementById("map-archive-select");
     const params=new URLSearchParams(location.search);
     let selected=params.get("archive")||"region.pmtiles";
+    let verified=[],archives=[],inventory=false;
+    const MAX_CONTINUOUS=12;
     try{
       const response=await fetch("/api/maps/archives");
       if(response.ok){
-        const {archives}=await response.json();
-        if(archives.length){
-          if(!archives.some(a=>a.name===selected)&&!params.has("archive"))selected=archives[0].name;
-          for(const item of archives)picker.add(new Option(item.name.replace(/\.pmtiles$/,"").replace(/^region-?/,"")||"Default region",item.name));
-          picker.value=selected;
-          document.getElementById("map-archive-picker").hidden=archives.length<2;
-          picker.addEventListener("change",()=>{
-            const url=new URL(location.href);url.searchParams.set("archive",picker.value);url.hash="";location.href=url.toString();
-          });
+        const data=await response.json();
+        archives=data.archives;
+        inventory=true;
+        verified=archives.filter(a=>a.coverage?.state==="verified");
+        // A single explicit archive remains supported (including imports).
+        // A multi-source map uses only verified local archive identities.
+        if(!params.has("archive")){
+          if(verified.length>=2&&verified.length<=MAX_CONTINUOUS)selected="all";
+          else if(archives.length&&!archives.some(a=>a.name===selected))selected=archives[0].name;
+          else if(!archives.length)selected="all";
         }
+        if(verified.length<=MAX_CONTINUOUS)picker.add(new Option("World / downloaded regions","all"));
+        for(const item of archives)picker.add(new Option(item.name.replace(/\.pmtiles$/,"").replace(/^region-?/,"")||"Default region",item.name));
+        picker.value=selected;
+        document.getElementById("map-archive-picker").hidden=picker.options.length<2;
+        picker.addEventListener("change",()=>{
+          const url=new URL(location.href);url.searchParams.set("archive",picker.value);url.hash="";location.href=url.toString();
+        });
       }
     }catch(e){/* Legacy archive remains usable if inventory is unavailable. */}
-    const archive=location.origin+"/maps/archive.pmtiles?archive="+encodeURIComponent(selected);
     const protocol=new pmtiles.Protocol();
     maplibregl.addProtocol("pmtiles",protocol.tile);
-    const source=new pmtiles.PMTiles(archive);
-    protocol.add(source);
-    const header=await source.getHeader();
-    const vector=header.tileType===1;
-    const raster=[2,3,4,5].includes(header.tileType);
-    if(!vector&&!raster)throw Error("Unsupported encoding; use Protomaps MVT or raster PMTiles.");
-    const style={version:8,sources:{region:{type:vector?"vector":"raster",url:"pmtiles://"+archive,attribution:"© OpenStreetMap contributors; preserve original archive attribution"}},layers:[]};
-    if(vector){
-      const metadata=await source.getMetadata();
-      const layers=new Set((metadata.vector_layers||[]).map(l=>l.id));
-      if(!["roads","places","water"].every(l=>layers.has(l)))throw Error("Not a compatible Protomaps basemap. Use the native Maps viewer for other schemas.");
-      style.glyphs=location.origin+"/map-assets/fonts/{fontstack}/{range}.pbf";
-      style.sprite=location.origin+"/map-assets/sprites/v4/light";
-      style.layers=basemaps.layers("region",basemaps.namedFlavor("light"),{lang:"en"});
-    }else{style.layers=[{id:"region-raster",type:"raster",source:"region"}];}
-    map=new maplibregl.Map({container:"map",style,center:[header.centerLon,header.centerLat],zoom:Math.min(header.maxZoom,Math.max(header.minZoom,header.centerZoom)),maxZoom:Math.min(22,header.maxZoom+3),hash:true});
+    const style={version:8,sources:{},layers:[]};
+    let center=[0,15],zoom=2,maxZoom=22,loaded=0,skipped=0,firstLayer=null;
+    const all=selected==="all";
+    if(all&&(!inventory||verified.length>MAX_CONTINUOUS))throw Error("World view supports up to 12 verified archives in this version. Select an individual map.");
+    const candidates=all?verified.map(a=>a.name):[selected];
+    const vectorLayers=[];
+    const rasterLayers=[];
+    for(const [index,name] of candidates.entries()){
+      try{
+        const archive=location.origin+"/maps/archive.pmtiles?archive="+encodeURIComponent(name);
+        const source=new pmtiles.PMTiles(archive);
+        const header=await source.getHeader();
+        const vector=header.tileType===1;
+        const raster=[2,3,4,5].includes(header.tileType);
+        if(!vector&&!raster)throw Error("Unsupported PMTiles encoding");
+        let layers=[];
+        const key="region-"+index;
+        if(vector){
+          const metadata=await source.getMetadata();
+          const names=new Set((metadata.vector_layers||[]).map(l=>l.id));
+          if(!["roads","places","water"].every(l=>names.has(l)))throw Error("Not a compatible Protomaps basemap");
+          style.glyphs=location.origin+"/map-assets/fonts/{fontstack}/{range}.pbf";
+          style.sprite=location.origin+"/map-assets/sprites/v4/light";
+          layers=basemaps.layers(key,basemaps.namedFlavor("light"),{lang:"en"});
+        }else{layers=[{id:"raster",type:"raster",source:key}];}
+        protocol.add(source);
+        style.sources[key]={type:vector?"vector":"raster",url:"pmtiles://"+archive,
+          bounds:[header.minLon,header.minLat,header.maxLon,header.maxLat],
+          attribution:"© OpenStreetMap contributors; preserve original archive attribution"};
+        if(all){
+          // Shared style ordering across archives prevents a later archive's
+          // land fill covering an earlier archive's roads. Raster is below
+          // vectors. Overlapping labels may still duplicate.
+          const scoped=layers.filter(l=>l.type!=="background").map(l=>({...l,id:key+"-"+l.id}));
+          if(vector)vectorLayers.push(scoped);else rasterLayers.push(...scoped);
+        }else{
+          style.layers=layers;
+          center=[header.centerLon,header.centerLat];
+          zoom=Math.min(header.maxZoom,Math.max(header.minZoom,header.centerZoom));
+          maxZoom=Math.min(22,header.maxZoom+3);
+        }
+        loaded++;
+      }catch(e){if(!all)throw e;skipped++;}
+    }
+    if(all){
+      style.sources["world-land"]={type:"geojson",data:location.origin+"/map-assets/land.geojson"};
+      style.layers=[{id:"world-water",type:"background",paint:{"background-color":"#bdd7e5"}},
+        {id:"world-land",type:"fill",source:"world-land",paint:{"fill-color":"#dce3cc"}},
+        ...rasterLayers];
+      const max=vectorLayers.reduce((m,l)=>Math.max(m,l.length),0);
+      for(let i=0;i<max;i++)for(const layers of vectorLayers)if(layers[i])style.layers.push(layers[i]);
+      firstLayer=style.layers[2]?.id;
+      // Keep map zoom independent of each source. MapLibre overzooms
+      // individual sources at their own native maximum zoom.
+    }
+    map=new maplibregl.Map({container:"map",style,center,zoom,maxZoom,hash:true});
     map.addControl(new maplibregl.NavigationControl(),"top-right");
     map.addControl(new maplibregl.ScaleControl());
-    map.on("load",()=>{mapReady=true;message.textContent="Local map loaded";document.body.dataset.mapReady="true";if(lastRoute)drawRoute(lastRoute);drawWaypoints();});
+    map.on("load",()=>{
+      if(all){
+        const size=16,data=new Uint8Array(size*size*4);
+        for(let y=0;y<size;y++)for(let x=0;x<size;x++)if((x+y)%8<2){const i=(y*size+x)*4;data.set([170,104,45,150],i);}
+        map.addImage("unavailable-hatch",{width:size,height:size,data});
+        map.addLayer({id:"unavailable-land",type:"fill",source:"world-land",paint:{"fill-pattern":"unavailable-hatch"}},firstLayer);
+      }
+      mapReady=true;
+      message.textContent=all?(loaded+" verified local map archives"+(skipped?" · "+skipped+" incompatible/unavailable":"")+(loaded?" · Orange hatching: no displayed local detail":" · Download maps to add detail")):"Local map loaded";
+      document.body.dataset.mapReady="true";
+      document.body.dataset.mapArchiveCount=String(loaded);
+      if(lastRoute)drawRoute(lastRoute);drawWaypoints();
+    });
     map.on("error",event=>{message.textContent="Map resource error: "+(event.error?.message||"inspect local archive");});
     map.on("click",event=>{document.getElementById("coordinates").textContent=event.lngLat.lat.toFixed(6)+", "+event.lngLat.lng.toFixed(6);if(pick){const target=pick==="waypoint"?document.getElementById("waypoint-form").elements.coords:form.elements[pick];target.value=event.lngLat.lng.toFixed(6)+","+event.lngLat.lat.toFixed(6);pick=null;routeMessage.textContent="Location selected";}});
   }catch(e){message.textContent="Map unavailable: "+e.message+" Download or import a regional PMTiles archive first.";}

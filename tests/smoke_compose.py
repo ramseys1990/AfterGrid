@@ -297,6 +297,16 @@ subprocess.run(["sudo","cp",os.environ["MAP_FIXTURE"],"content/maps/region.pmtil
 subprocess.run(["sudo","cp",os.environ["MAP_FIXTURE"],"content/maps/region-ci-second.pmtiles"],check=True)
 subprocess.run(["docker","compose","exec","-T","core","pmtiles","verify","/content/maps/region.pmtiles"],check=True)
 assert any(x["name"]=="region.pmtiles" for x in api("/api/admin/maps")["files"])
+# Record native verification for both local fixture copies in portal state.
+for name in ("region.pmtiles","region-ci-second.pmtiles"):
+    api("/api/admin/maps/verify-archive",{"archive":name})
+    deadline=time.monotonic()+120
+    while time.monotonic()<deadline:
+        verified=api("/api/admin/maps")
+        if verified["state"] in ("complete","failed"):break
+        time.sleep(.5)
+    assert verified["state"]=="complete",verified
+assert all(a["coverage"]["state"]=="verified" for a in api("/api/maps/archives")["archives"])
 for asset in ("/maps","/maps.js","/maps.css","/region.js","/map-assets/land.geojson","/map-assets/licenses/basemaps.txt","/map-assets/maplibre-gl.js","/map-assets/pmtiles.js","/map-assets/basemaps.js","/map-assets/fonts/Noto%20Sans%20Regular/0-255.pbf","/map-assets/sprites/v4/light.json"):
     with urllib.request.urlopen(BASE+asset,timeout=10) as response:
         assert response.status==200 and response.read(1)
