@@ -86,3 +86,32 @@
   }
   .ag-map-route-actions { grid-column: 1 / -1; }
 }
+
+.ag-map-overview {
+  --ag-overview-hatch: #a65a22;
+  width: min(960px, calc(100% - 2 * var(--ag-page-gutter)));
+  margin: 12px var(--ag-page-gutter) 0;
+}
+:root[data-ag-mode=dark] .ag-map-overview { --ag-overview-hatch: #cf924e; }
+.ag-map-overview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+}
+.ag-map-overview figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--ag-muted);
+  font-size: .8rem;
+}
+.ag-overview-swatch {
+  width: 18px;
+  height: 12px;
+  flex: none;
+  border: 1px solid var(--ag-overview-hatch);
+  background: repeating-linear-gradient(45deg, transparent 0 3px, var(--ag-overview-hatch) 3px 4px);
+}

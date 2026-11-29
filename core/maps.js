@@ -61,6 +61,51 @@
       document.getElementById("map-empty-help").textContent="Ask an administrator to check the archive, or try reloading the page.";
     }
     document.getElementById("map-empty").hidden=false;
+    void drawWorldOverview();
+  }
+  async function drawWorldOverview(){
+    const canvas=document.getElementById("world-overview"),ctx=canvas.getContext("2d");
+    if(!ctx)return;
+    try{
+      const response=await fetch("/map-assets/land.geojson");
+      if(!response.ok)return;
+      const geography=await response.json();
+      const w=canvas.width,h=canvas.height;
+      const land=new Path2D();
+      for(const {geometry} of geography.features){
+        const polygons=geometry?.type==="Polygon"?[geometry.coordinates]:
+          geometry?.type==="MultiPolygon"?geometry.coordinates:[];
+        for(const polygon of polygons)for(const ring of polygon){
+          ring.forEach(([lon,lat],index)=>{
+            const x=(lon+180)*w/360,y=(90-lat)*h/180;
+            if(index===0)land.moveTo(x,y);
+            else land.lineTo(x,y);
+          });
+          land.closePath();
+        }
+      }
+      const paint=()=>{
+        const css=getComputedStyle(canvas);
+        ctx.fillStyle=css.getPropertyValue("--ag-bg").trim();
+        ctx.fillRect(0,0,w,h);
+        ctx.fillStyle=css.getPropertyValue("--ag-hero").trim();
+        ctx.fill(land,"evenodd");
+        ctx.save();
+        ctx.clip(land,"evenodd");
+        ctx.strokeStyle=css.getPropertyValue("--ag-overview-hatch").trim();
+        ctx.lineWidth=1.5;ctx.beginPath();
+        for(let x=-h;x<w;x+=12){ctx.moveTo(x,0);ctx.lineTo(x+h,h);}
+        ctx.stroke();ctx.restore();
+        ctx.strokeStyle=css.getPropertyValue("--ag-muted").trim();
+        ctx.lineWidth=1;ctx.stroke(land);
+      };
+      paint();
+      const theme=new MutationObserver(paint);
+      theme.observe(document.documentElement,{attributes:true,attributeFilter:["data-ag-theme","data-ag-mode"]});
+      document.getElementById("map-overview").hidden=false;
+    }catch{
+      // Keep the download instructions available if the bundled overview is missing.
+    }
   }
   function drawRoute(route){
     if(!map||!mapReady)return;

@@ -355,6 +355,13 @@ def main():
                     expect(search).to_be_focused()
                     shot("desktop-forced-colors")
                     page.emulate_media(color_scheme="dark", forced_colors="none")
+                    if not (ROOT / "core/map-assets/land.geojson").is_file():
+                        # The source-only runner lacks the land asset bundled by the image.
+                        page.route("**/map-assets/land.geojson", lambda route: route.fulfill(json={
+                            "type": "FeatureCollection", "features": [{"geometry": {
+                                "type": "Polygon", "coordinates": [[[-125, 30], [-70, 30], [-70, 50], [-125, 30]]]
+                            }}]
+                        }))
                     for width,height,label in ((390,844,"mobile"),(1440,900,"desktop")):
                         page.set_viewport_size({"width":width,"height":height})
                         page.goto(BASE+"/communications")
@@ -363,6 +370,8 @@ def main():
                         shot(label+"-communications")
                         page.goto(BASE+"/maps")
                         expect(page.get_by_role("heading",name="No offline map installed")).to_be_visible()
+                        expect(page.locator("#map-overview")).to_be_visible()
+                        expect(page.locator("#map-overview figcaption")).to_contain_text("No downloaded detail available")
                         expect(page.locator("#map-download-link")).to_have_attribute("href","/#map-manager")
                         page.locator('[data-ag-map-tab="route"]').click()
                         expect(page.locator("#route-start")).to_be_disabled()
