@@ -1630,13 +1630,14 @@ async function refreshMaps(){
   if(result.estimate_bytes!==undefined){
     if(Array.isArray(result.bbox)&&result.bbox.length===4){
       const selected=document.createElement("p");
-      selected.textContent="Estimated region: "+result.bbox.map(v=>Number(v).toFixed(3)).join(", ")+" · build "+result.build+" · zoom "+result.zoom;
+      selected.textContent="Estimated "+(result.archive||"region.pmtiles")+": "+result.bbox.map(v=>Number(v).toFixed(3)).join(", ")+" · build "+result.build+" · zoom "+result.zoom;
       root.append(selected);
     }
     const p=document.createElement("p");p.textContent="Estimated archive: "+bytes(result.estimate_bytes)+" (approximate; extra space required)";root.append(p);
   }
   const free=document.createElement("p");free.textContent="Available storage: "+bytes(result.free_bytes);root.append(free);
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
+  for(const item of result.archives||[]){if(item.name==="region.pmtiles")continue;const p=document.createElement("p");p.textContent=item.name+" — "+bytes(item.size_bytes)+" · "+item.coverage.state;root.append(p);}
   if(result.output){const pre=document.createElement("pre");pre.textContent=result.output;root.append(pre);}
   if(result.storage_estimate){
     const e=result.storage_estimate;
@@ -1651,7 +1652,7 @@ async function refreshMaps(){
 $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
-  try{await api("/api/admin/maps/estimate",{build:v.build,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
+  try{await api("/api/admin/maps/estimate",{build:v.build,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom),...(v.archive_slug?{archive:"region-"+v.archive_slug+".pmtiles"}:{})});await refreshMaps();}
   catch(e){error(e.message);}
 });
 $("region-verify").addEventListener("click",async()=>{

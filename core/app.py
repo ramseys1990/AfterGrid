@@ -1050,6 +1050,7 @@ def create_app(data_dir=None):
         build: str = Field(min_length=8,max_length=8)
         bbox: list[float] = Field(min_length=4,max_length=4)
         zoom: int = Field(ge=0,le=15)
+        archive: str = Field(default="region.pmtiles",max_length=80)
 
     @api.get("/api/admin/maps")
     def map_status(request: Request):
@@ -1062,7 +1063,10 @@ def create_app(data_dir=None):
         same_origin(request)
         try:
             with content_admission(data):
-                maps.estimate(payload.build,payload.bbox,payload.zoom)
+                if payload.archive=="region.pmtiles":
+                    maps.estimate(payload.build,payload.bbox,payload.zoom)
+                else:
+                    maps.estimate(payload.build,payload.bbox,payload.zoom,payload.archive)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc))
         return {"queued":True}
@@ -1076,6 +1080,20 @@ def create_app(data_dir=None):
                 maps.verify_local()
         except (ValueError,OSError) as exc:
             raise HTTPException(409,str(exc))
+        return {"queued":True}
+
+    class MapArchiveVerification(BaseModel):
+        archive: str = Field(max_length=80)
+
+    @api.post("/api/admin/maps/verify-archive",status_code=202)
+    def map_verify_archive(payload: MapArchiveVerification,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                maps.verify_local(payload.archive)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from None
         return {"queued":True}
 
     @api.post("/api/admin/maps/download",status_code=202)

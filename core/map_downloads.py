@@ -39,10 +39,14 @@ ARCHIVE_NAME=re.compile(r"region(?:-[a-z0-9][a-z0-9_-]{0,63})?\.pmtiles")
 MAX_LISTED_ARCHIVES=64
 
 
-def map_archive_path(content,name):
+def archive_target(name):
     if not isinstance(name,str) or not ARCHIVE_NAME.fullmatch(name):
         raise ValueError("Unsupported map archive name")
-    path=content/name
+    return name
+
+
+def map_archive_path(content,name):
+    path=content/archive_target(name)
     if content.is_symlink() or path.is_symlink() or not path.is_file():
         raise ValueError("Map archive unavailable")
     return path
@@ -64,7 +68,7 @@ def local_archives(content,job):
     for name in ["region.pmtiles",*sorted(names)]:
         try:
             path=map_archive_path(content,name)
-            coverage=local_coverage(path,job if name=="region.pmtiles" else {})
+            coverage=local_coverage(path,job)
             rows.append({"name":name,"size_bytes":path.stat().st_size,
                          "coverage":coverage})
         except (OSError,ValueError):
@@ -100,7 +104,11 @@ def local_coverage(path,job):
         bounds=archive_bounds(path)
     except (OSError,ValueError):
         return {"state":"unverified"}
-    verified=job.get("state")=="complete" and job.get("verified_archive")==bounds["identity"]
+    receipts=job.get("archive_receipts",{})
+    identity=receipts.get(path.name) if isinstance(receipts,dict) else None
+    legacy=(job.get("state")=="complete" and job.get("archive","region.pmtiles")==path.name
+            and job.get("verified_archive")==bounds["identity"])
+    verified=legacy or identity==bounds["identity"]
     return {"state":"verified" if verified else "declared",
             "bbox":bounds["bbox"],"min_zoom":bounds["min_zoom"],"max_zoom":bounds["max_zoom"]}
 
@@ -144,6 +152,26 @@ class MapDownloads:
         return json.loads(self.record.read_text()) if self.record.exists() else {"state":"idle"}
 
     def write(self,job):
+        old=self.read()
+        raw=old.get("archive_receipts",{})
+        receipts=dict(raw) if isinstance(raw,dict) else {}
+        if old.get("state")=="complete" and old.get("verified_archive"):
+            receipts[old.get("archive","region.pmtiles")]=old["verified_archive"]
+        # Never preserve a receipt for an archive currently being verified or
+        # published, or one whose local file identity has changed.
+        target=archive_target(job.get("archive","region.pmtiles"))
+        receipts.pop(target,None)
+        if job.get("state")=="complete" and job.get("verified_archive"):
+            receipts[target]=job["verified_archive"]
+        valid={}
+        for name,identity in receipts.items():
+            try:
+                if archive_identity(map_archive_path(self.content,name))==identity:
+                    valid[name]=identity
+            except (OSError,ValueError):
+                continue
+            if len(valid)>=MAX_LISTED_ARCHIVES:break
+        job={**job,"archive_receipts":valid}
         tmp=self.record.with_suffix(".tmp")
         tmp.write_text(json.dumps(job))
         os.replace(tmp,self.record)
@@ -175,16 +203,19 @@ class MapDownloads:
                     p=self.content/name
                     if p.is_file() and not p.is_symlink():
                         files.append({"name":name,"size_bytes":p.stat().st_size})
-            return {**{k:v for k,v in job.items() if k!="verified_archive"},"output":output,"files":files,"free_bytes":free,
+            return {**{k:v for k,v in job.items() if k not in ("verified_archive","archive_receipts")},"output":output,"files":files,"free_bytes":free,
+                    "archives":local_archives(self.content,job),
                     "storage_estimate":storage_estimate(job["estimate_bytes"],free) if job.get("state")=="estimated" else None,
                     "coverage":local_coverage(self.content/"region.pmtiles",job)}
 
-    def storage(self):
-        if not self.content.is_dir() or not os.access(self.content,os.W_OK):
+    def storage(self,archive="region.pmtiles"):
+        if not self.content.is_dir() or self.content.is_symlink() or not os.access(self.content,os.W_OK):
             raise ValueError("Map storage is not writable; see upgrade guide")
-        dest=self.content/"region.pmtiles"
+        dest=self.content/archive_target(archive)
         if dest.exists() or dest.is_symlink():
-            raise ValueError("PMTiles slot already occupied; archive it manually before replacing")
+            raise ValueError("PMTiles slot already occupied; choose a different archive name")
+        if len(local_archives(self.content,self.read()))>=MAX_LISTED_ARCHIVES:
+            raise ValueError("Local map archive limit reached; archive unused maps first")
 
     def launch(self,job,phase):
         self.log.write_text("")
@@ -192,28 +223,28 @@ class MapDownloads:
         self.thread=threading.Thread(target=self.execute,args=(job,phase),daemon=True)
         self.thread.start()
 
-    def estimate(self,build,bbox,zoom):
+    def estimate(self,build,bbox,zoom,archive="region.pmtiles"):
         validate(build,bbox,zoom)
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("A map operation is running")
-            self.storage()
-            self.launch({"build":build,"bbox":bbox,"zoom":zoom},"estimating")
+            self.storage(archive)
+            self.launch({"build":build,"bbox":bbox,"zoom":zoom,"archive":archive},"estimating")
 
-    def verify_local(self):
+    def verify_local(self,archive="region.pmtiles"):
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("A map operation is running")
-            path=self.content/"region.pmtiles"
+            path=map_archive_path(self.content,archive)
             archive_bounds(path)
-            self.launch({"operation":"verify-local"},"verifying")
+            self.launch({"operation":"verify-local","archive":archive},"verifying")
 
     def download(self):
         with self.lock:
             job=self.read()
             if job["state"]!="estimated":
                 raise ValueError("Complete a size estimate first")
-            self.storage()
+            self.storage(job.get("archive","region.pmtiles"))
             self.check_space(job["estimate_bytes"])
             self.launch(job,"downloading")
 
@@ -250,7 +281,7 @@ class MapDownloads:
         import tempfile
         try:
             if job.get("operation")=="verify-local":
-                path=self.content/"region.pmtiles"
+                path=map_archive_path(self.content,job.get("archive","region.pmtiles"))
                 before=archive_bounds(path)
                 self.run(["pmtiles","verify",str(path)],300)
                 if archive_bounds(path)!=before:
@@ -266,6 +297,7 @@ class MapDownloads:
                     with self.lock:
                         self.write({**job,"state":"estimated","estimate_bytes":size,"detail":"Approximate archive size; confirm to download"})
                     return
+                self.storage(job.get("archive","region.pmtiles"))
                 self.check_space(job["estimate_bytes"])
                 self.run(command(job,path),3600)
                 with self.lock:
@@ -275,11 +307,11 @@ class MapDownloads:
                 self.run(["pmtiles","verify",str(path)],300)
                 archive_bounds(path)
                 os.chmod(path,0o644)
-                dest=self.content/"region.pmtiles"
+                dest=self.content/archive_target(job.get("archive","region.pmtiles"))
                 os.link(path,dest)
                 identity=archive_identity(dest)
                 with self.lock:
-                    self.write({**job,"state":"complete","verified_archive":identity,"detail":"Verified archive published; restart Maps to load it"})
+                    self.write({**job,"state":"complete","verified_archive":identity,"detail":"Verified archive published; open Offline Maps to view it"})
         except Exception as exc:
             with self.lock:
                 self.write({**job,"state":"failed","detail":str(exc)[:240]})

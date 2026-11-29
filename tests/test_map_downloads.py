@@ -122,3 +122,36 @@ def test_interrupted_map_extract_and_storage_refusal_preserve_local_content(tmp_
     manager.start()
     assert manager.read()["state"]=="failed"
     assert unrelated.read_bytes()==b"existing local archive"
+
+
+def test_named_acquisition_preserves_prior_verified_archive(tmp_path,monkeypatch):
+    from pathlib import Path
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    def native(args,seconds):
+        if args[1]=="extract":
+            Path(args[3]).write_bytes(archive_header())
+    monkeypatch.setattr(manager,"run",native)
+    first={"build":"20260101","bbox":[-81,34,-80,35],"zoom":12,"estimate_bytes":1}
+    manager.execute(first,"downloading")
+    second={**first,"archive":"region-second.pmtiles"}
+    manager.execute(second,"downloading")
+    assert {x["name"]:x["coverage"]["state"] for x in manager.status()["archives"]}=={
+        "region.pmtiles":"verified","region-second.pmtiles":"verified"}
+    assert manager.status()["coverage"]["state"]=="verified"
+    with pytest.raises(ValueError,match="occupied"):
+        manager.storage("region-second.pmtiles")
+    for invalid in ("../region.pmtiles","region/other.pmtiles","other.pmtiles"):
+        with pytest.raises(ValueError):manager.storage(invalid)
+    (content/"region-second.pmtiles").write_bytes(archive_header()+b"changed")
+    reopened=m.MapDownloads(tmp_path,content)
+    assert {x["name"]:x["coverage"]["state"] for x in reopened.status()["archives"]}=={
+        "region.pmtiles":"verified","region-second.pmtiles":"declared"}
+    before=(content/"region.pmtiles").read_bytes()
+    def fail(*args):raise ValueError("interrupted")
+    monkeypatch.setattr(manager,"run",fail)
+    manager.execute({**first,"archive":"region-third.pmtiles"},"downloading")
+    assert (content/"region.pmtiles").read_bytes()==before
+    assert not (content/"region-third.pmtiles").exists()
+    assert manager.status()["coverage"]["state"]=="verified"
