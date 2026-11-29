@@ -20,7 +20,27 @@
   selectMapTools(mobileMap.matches?"map":"all");
   mobileMap.addEventListener("change",()=>selectMapTools(mobileMap.matches?"map":"all"));
   try{
-    const archive=location.origin+"/maps/archive.pmtiles";
+    // Default remains the legacy archive. A chosen named archive is served
+    // by the same local range endpoint; no upstream requests.
+    const picker=document.getElementById("map-archive-select");
+    const params=new URLSearchParams(location.search);
+    let selected=params.get("archive")||"region.pmtiles";
+    try{
+      const response=await fetch("/api/maps/archives");
+      if(response.ok){
+        const {archives}=await response.json();
+        if(archives.length){
+          if(!archives.some(a=>a.name===selected)&&!params.has("archive"))selected=archives[0].name;
+          for(const item of archives)picker.add(new Option(item.name.replace(/\.pmtiles$/,"").replace(/^region-?/,"")||"Default region",item.name));
+          picker.value=selected;
+          document.getElementById("map-archive-picker").hidden=archives.length<2;
+          picker.addEventListener("change",()=>{
+            const url=new URL(location.href);url.searchParams.set("archive",picker.value);url.hash="";location.href=url.toString();
+          });
+        }
+      }
+    }catch(e){/* Legacy archive remains usable if inventory is unavailable. */}
+    const archive=location.origin+"/maps/archive.pmtiles?archive="+encodeURIComponent(selected);
     const protocol=new pmtiles.Protocol();
     maplibregl.addProtocol("pmtiles",protocol.tile);
     const source=new pmtiles.PMTiles(archive);

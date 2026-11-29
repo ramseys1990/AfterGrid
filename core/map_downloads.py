@@ -35,6 +35,43 @@ def validate(build,bbox,zoom):
     if not 0<=zoom<=15:
         raise ValueError("Zoom must be 0–15")
 
+ARCHIVE_NAME=re.compile(r"region(?:-[a-z0-9][a-z0-9_-]{0,63})?\.pmtiles")
+MAX_LISTED_ARCHIVES=64
+
+
+def map_archive_path(content,name):
+    if not isinstance(name,str) or not ARCHIVE_NAME.fullmatch(name):
+        raise ValueError("Unsupported map archive name")
+    path=content/name
+    if content.is_symlink() or path.is_symlink() or not path.is_file():
+        raise ValueError("Map archive unavailable")
+    return path
+
+
+def local_archives(content,job):
+    """List supported retained local archives; header bounds are not tile proof."""
+    if not content.is_dir() or content.is_symlink():
+        return []
+    # Enumerate at most the bounded number of candidate filenames; ignore
+    # unsupported names and never traverse other directories.
+    names=[]
+    for path in content.iterdir():
+        if ARCHIVE_NAME.fullmatch(path.name) and path.name!="region.pmtiles":
+            names.append(path.name)
+            if len(names)>=MAX_LISTED_ARCHIVES-1:
+                break
+    rows=[]
+    for name in ["region.pmtiles",*sorted(names)]:
+        try:
+            path=map_archive_path(content,name)
+            coverage=local_coverage(path,job if name=="region.pmtiles" else {})
+            rows.append({"name":name,"size_bytes":path.stat().st_size,
+                         "coverage":coverage})
+        except (OSError,ValueError):
+            continue
+    return rows
+
+
 def archive_identity(path):
     """Local file identity, not a cryptographic trust claim."""
     info=path.lstat()

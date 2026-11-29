@@ -33,7 +33,7 @@ try:
     from .households import Households
     from .inventory import Inventory, InventoryError
     from .native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
-    from .map_downloads import MapDownloads
+    from .map_downloads import MapDownloads, local_archives, map_archive_path
     from .routing import route, RouteError
     from .waypoints import MapPlans
     from .routing_downloads import RoutingDownloads
@@ -50,7 +50,7 @@ except ImportError:
     from households import Households
     from inventory import Inventory, InventoryError
     from native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
-    from map_downloads import MapDownloads
+    from map_downloads import MapDownloads, local_archives, map_archive_path
     from routing import route, RouteError
     from waypoints import MapPlans
     from routing_downloads import RoutingDownloads
@@ -780,15 +780,19 @@ def create_app(data_dir=None):
     def map_style():
         return FileResponse(ROOT / "maps.css",media_type="text/css")
 
+    @api.get("/api/maps/archives")
+    def map_archive_list():
+        require_setup()
+        return {"archives":local_archives(maps.content,maps.read())}
+
     @api.get("/maps/archive.pmtiles")
     @api.head("/maps/archive.pmtiles")
-    def map_archive():
+    def map_archive(archive: str = "region.pmtiles"):
         with db() as con:
             if not con.execute("SELECT 1 FROM admin WHERE id=1").fetchone():
                 raise HTTPException(403,"Complete initial setup first")
-        path=maps.content/"region.pmtiles"
-        if path.is_symlink() or not path.is_file():
-            raise HTTPException(404,"No local PMTiles archive")
+        try:path=map_archive_path(maps.content,archive)
+        except ValueError:raise HTTPException(404,"No local PMTiles archive") from None
         return FileResponse(path,media_type="application/octet-stream")
 
     @api.get("/health")
