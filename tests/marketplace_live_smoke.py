@@ -65,6 +65,9 @@ def main():
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 def shot(name):
+                    page.evaluate("window.scrollTo(0,0)")
+                    expect(page.locator("body > header")).to_be_visible()
+                    assert page.evaluate("Math.abs(document.querySelector('body > header').getBoundingClientRect().top) <= 2"),name
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),name
                     page.screenshot(path=str(screenshots/(name+".png")),full_page=True,animations="disabled")
                 page.goto(BASE)
@@ -78,6 +81,18 @@ def main():
                 expect(page.locator("#preparedness")).to_be_visible(timeout=20000)
                 page.locator('[data-ag-section="marketplace"]').click()
                 expect(page.locator("#marketplace-refresh")).to_be_enabled()
+                auto=page.locator("#marketplace-auto-refresh")
+                expect(auto).to_be_enabled()
+                expect(auto).not_to_be_checked()
+                with page.expect_response("**/api/admin/marketplace/refresh-policy") as enabled:
+                    auto.check()
+                assert enabled.value.status==200 and enabled.value.json()["enabled"]
+                expect(auto).to_be_checked()
+                with page.expect_response("**/api/admin/marketplace/refresh-policy") as disabled:
+                    auto.uncheck()
+                assert disabled.value.status==200 and not disabled.value.json()["enabled"]
+                expect(auto).not_to_be_checked()
+
                 with page.expect_response("**/api/admin/marketplace/refresh",timeout=60000) as response:
                     page.locator("#marketplace-refresh").click()
                 assert response.value.status==200, response.value.text()
@@ -94,6 +109,11 @@ def main():
                 expect(card.locator(".ag-market-preview svg")).to_have_count(2)
                 assert page.request.get(BASE+"/api/themes").json()["packages"]==[]
                 shot("mobile-expedition-preview")
+                page.evaluate("window.scrollTo(0,document.body.scrollHeight)")
+                assert page.evaluate("Math.abs(document.querySelector('body > header').getBoundingClientRect().top) <= 2")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                page.screenshot(path=str(screenshots/"mobile-expedition-scrolled-viewport.png"),animations="disabled")
+
                 page.set_viewport_size({"width":1440,"height":900})
                 shot("desktop-expedition-preview")
                 page.set_viewport_size({"width":390,"height":844})
@@ -127,6 +147,7 @@ def main():
                 page.locator('[data-ag-section="marketplace"]').click()
                 expect(page.locator("#marketplace-list")).to_contain_text("Expedition",timeout=20000)
                 expect(page.locator("#marketplace-refresh")).to_be_disabled()
+                expect(page.locator("#marketplace-auto-refresh")).to_be_disabled()
                 assert not errors,errors
                 shot("desktop-expedition-recovery-mode")
                 browser.close()
