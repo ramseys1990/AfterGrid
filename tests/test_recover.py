@@ -288,3 +288,27 @@ def test_source_containers_excludes_unrelated_projects_and_checks_mount_root(tmp
     wrong[0]=True
     with pytest.raises(ValueError,match="outside source root"):
         recover.source_containers(tmp_path)
+
+
+def test_stopped_candidate_fixture_requires_network_and_data_isolation(tmp_path):
+    project="aftergrid-candidate-smoke-0123456789ab"
+    root=tmp_path/"installed"
+    fixture=tmp_path/"candidate"/project
+    obj={
+        "Name":"/"+project+"-worker-1",
+        "Config":{"Labels":{"com.docker.compose.project":project,"com.docker.compose.service":"worker"}},
+        "State":{"Status":"exited"},
+        "HostConfig":{"NetworkMode":"none","Privileged":False,"PortBindings":{}},
+        "Mounts":[{"Type":"bind","Destination":dest,"Source":str(source)} for dest,source in (
+            ("/worker-state",fixture/"worker"),("/run/aftergrid",fixture/"socket"),
+            ("/modules",fixture.parent/"source"/"modules"))],
+    }
+    assert recover.stopped_candidate_fixture(root,project,obj)
+    obj["State"]["Status"]="running"
+    assert not recover.stopped_candidate_fixture(root,project,obj)
+    obj["State"]["Status"]="exited"
+    obj["HostConfig"]["NetworkMode"]="bridge"
+    assert not recover.stopped_candidate_fixture(root,project,obj)
+    obj["HostConfig"]["NetworkMode"]="none"
+    obj["Mounts"][0]["Source"]=str(root/project/"worker")
+    assert not recover.stopped_candidate_fixture(root,project,obj)
