@@ -128,6 +128,18 @@ def main():
                     expect(page.locator("#marketplace-status")).to_contain_text("Saved catalog")
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
                     assert market_calls == ["GET"]
+                    opt_in=page.locator("#marketplace-auto-refresh")
+                    expect(opt_in).to_be_enabled()
+                    expect(opt_in).not_to_be_checked()
+                    with page.expect_response("**/api/admin/marketplace/refresh-policy") as enabled:
+                        opt_in.check()
+                    assert enabled.value.status==200 and enabled.value.json()["enabled"]
+                    expect(opt_in).to_be_checked()
+                    with page.expect_response("**/api/admin/marketplace/refresh-policy") as disabled:
+                        opt_in.uncheck()
+                    assert disabled.value.status==200 and not disabled.value.json()["enabled"]
+                    expect(opt_in).not_to_be_checked()
+
                     page.locator("#marketplace-search").fill("missing")
                     expect(page.locator("#marketplace-list")).to_contain_text("No matching listings")
                     page.locator("#marketplace-search").fill("Expedition")
