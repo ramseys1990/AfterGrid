@@ -76,3 +76,39 @@
   if(doc.readyState==="loading")doc.addEventListener("DOMContentLoaded",mount,{once:true});else mount();
   refreshInstalled();
 })(typeof globalThis!=="undefined"?globalThis:this);
+
+// Shared by portal pages that can submit confirmed operations.
+async function confirmPortalAction(message,label="Continue",trigger=document.activeElement){
+  let dialog=document.getElementById("ag-action-confirmation");
+  if(!dialog){
+    dialog=document.createElement("dialog");
+    dialog.id="ag-action-confirmation";
+    dialog.setAttribute("aria-labelledby","ag-action-title");
+    dialog.setAttribute("aria-describedby","ag-action-message");
+    const form=document.createElement("form"),title=document.createElement("h2");
+    const description=document.createElement("p"),controls=document.createElement("div");
+    const cancel=document.createElement("button"),accept=document.createElement("button");
+    form.method="dialog";
+    title.id="ag-action-title";
+    description.id="ag-action-message";
+    controls.className="controls";
+    cancel.value="cancel";
+    cancel.autofocus=true;
+    cancel.textContent="Cancel";
+    accept.value="confirm";
+    controls.append(cancel,accept);
+    form.append(title,description,controls);
+    dialog.append(form);
+    document.body.append(dialog);
+  }
+  if(dialog.open)return false;
+  dialog.querySelector("h2").textContent=label==="Continue"?"Confirm action":label;
+  dialog.querySelector("p").textContent=message;
+  dialog.querySelector('[value="confirm"]').textContent=label;
+  dialog.returnValue="cancel";
+  const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+  dialog.showModal();
+  await closed;
+  if(trigger?.isConnected)trigger.focus({preventScroll:true});
+  return dialog.returnValue==="confirm";
+}
