@@ -1672,7 +1672,7 @@ async function refreshRoutingData(){
   line("Available storage: "+bytes(r.free_bytes));
   if(r.size_bytes!==undefined){
     const region=r.regions?.find(item=>item.id===r.region);
-    if(region)line("Selected dataset: "+region.name);
+    if(r.catalog?.name)line("Selected dataset: "+r.catalog.name);else if(region)line("Selected dataset: "+region.name);
     line("PBF size: "+bytes(r.size_bytes)+" (graph requires additional space)");
   }
   for(const file of r.files)line(file.name+" — "+bytes(file.size_bytes));
@@ -1707,7 +1707,7 @@ async function refreshRoutingData(){
   }
   $("routing-download").hidden=r.state!=="estimated";
   $("routing-download").disabled=r.storage_estimate?.fits===false;
-  window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:r}));
+  window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:{...r,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
 }
 $("routing-estimate").addEventListener("submit",async event=>{
   event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e.message);}

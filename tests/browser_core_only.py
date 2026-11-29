@@ -252,6 +252,7 @@ def main():
                     assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
                     expect(page.locator("#region-coverage")).to_contain_text("9.450")
                     assert calls==["GET"]
+                    expect(page.locator("#geography-routing-estimate")).to_contain_text("South Carolina")
                     shot("mobile-geographic-search")
                     page.unroute("**/api/admin/geography?q=**")
                     page.unroute("**/api/admin/geography/boundary?id=**")

@@ -77,7 +77,30 @@
   const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
   let q="",offset=0,generation=0,selectionGeneration=0,loading=false;
   function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
+  const routingEstimate=document.getElementById("geography-routing-estimate");
+  let routingChoice=null,routingBusy=false,routingRestricted=false;
+  function renderRoutingChoice(){
+    routingEstimate.hidden=!routingChoice;
+    routingEstimate.disabled=routingBusy||routingRestricted;
+    routingEstimate.textContent=routingChoice?"Estimate routing for "+routingChoice.name:"Estimate routing download";
+  }
+  window.addEventListener("aftergrid-routing-coverage",event=>{
+    routingRestricted=!!event.detail.restricted||["estimating","downloading","verifying"].includes(event.detail.state);
+    renderRoutingChoice();
+  });
+  routingEstimate.addEventListener("click",async()=>{
+    if(!routingChoice||routingBusy||routingRestricted)return;
+    const row=routingChoice;
+    routingBusy=true;renderRoutingChoice();
+    try{
+      await api("/api/admin/geography/routing-estimate",{id:row.id});
+      selectResource("routing");
+      await refreshRoutingData();
+    }catch(e){note.textContent=e.message||"Routing estimate unavailable.";}
+    finally{routingBusy=false;renderRoutingChoice();}
+  });
   async function choose(row){
+    routingChoice=row.path?row:null;renderRoutingChoice();
     const token=++selectionGeneration;
     requested=null;box=null;preset.value="";fields.forEach(field=>form.elements[field].value="");draw();
     try{
@@ -92,6 +115,7 @@
   }
   async function load(){
     const token=++generation;
+    routingChoice=null;renderRoutingChoice();
     loading=true;prev.disabled=true;next.disabled=true;
     try{
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");
