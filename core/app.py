@@ -974,7 +974,13 @@ def create_app(data_dir=None):
             raise HTTPException(400,"Invalid region search")
         with db() as con:saved=geographic_index.cached(con)
         rows=saved["rows"] if saved else geographic_index.fallback()
-        return {**geographic_index.search(rows,q,offset,limit),
+        found=geographic_index.search(rows,q,offset,limit)
+        presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
+        for row in found["regions"]:
+            options=region_presets.pack_options(rows,row["id"],presets)
+            row["pack_names"]=[p["name"] for p in options["presets"]]
+            row["broader_region_names"]=[p["name"] for p in options["broader_regions"]]
+        return {**found,
                 "source":"cached" if saved else "built-in",
                 "checked_at":saved["checked_at"] if saved else None,
                 "refresh_allowed":not (recovery_core_only or recovery_offline)}
@@ -983,6 +989,15 @@ def create_app(data_dir=None):
         with db() as con:
             saved=geographic_index.cached(con)
         return saved["rows"] if saved else geographic_index.fallback()
+
+    @api.get("/api/admin/geography/packs")
+    def geography_packs(request: Request,id: str):
+        require_admin(request)
+        try:
+            geographic_index.identifier(id)
+            return region_presets.pack_options(geography_rows(),id)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from None
 
     @api.get("/api/admin/geography/presets")
     def geography_presets(request: Request):

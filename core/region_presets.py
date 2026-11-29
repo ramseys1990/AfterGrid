@@ -82,3 +82,30 @@ def resolve_selection(rows, selected):
     return {"regions": [by_id[i] for i in ids], "duplicates_removed": len(selected) - len(ids),
             "nested": nested, "overlap_unverified": len(ids) > 1,
             "requires_review": len(ids) > 1}
+
+
+def pack_options(rows, ident, resolved=None):
+    """Reverse lookup by exact catalog ID, entirely from the saved catalog.
+
+    Curated memberships are explicit. A downloadable ancestor is a broader
+    provider candidate, not proof of polygon containment or an exact combined
+    pack. Unrelated siblings and ambiguous codes are never inferred as packs.
+    """
+    by_id = {row["id"]: row for row in rows}
+    if ident not in by_id:
+        raise ValueError("Unknown geographic region")
+    row = by_id[ident]
+    presets = resolved if resolved is not None else [resolve_preset(rows,k) for k in PRESETS]
+    groups = [p for p in presets if any(m["id"] == ident for m in p["members"])]
+    parents, seen = [], {ident}
+    parent = row["parent"]
+    while parent in by_id:
+        if parent in seen or len(seen) > 16:
+            raise ValueError("Invalid region hierarchy")
+        seen.add(parent)
+        candidate = by_id[parent]
+        if candidate["path"]:
+            parents.append(candidate)
+        parent = candidate["parent"]
+    return {"region": row, "individual": row if row["path"] else None,
+            "presets": groups, "broader_regions": parents}
