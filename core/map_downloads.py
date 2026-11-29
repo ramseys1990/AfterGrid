@@ -67,6 +67,17 @@ def local_coverage(path,job):
     return {"state":"verified" if verified else "declared",
             "bbox":bounds["bbox"],"min_zoom":bounds["min_zoom"],"max_zoom":bounds["max_zoom"]}
 
+def storage_estimate(size, free):
+    """Conservative incremental space; existing archives already use disk."""
+    required = math.ceil(size * 1.2) + 64 * 1024**2
+    return {"archive_bytes": size, "peak_additional_bytes": required,
+            "reserve_bytes": RESERVE, "required_free_bytes": required + RESERVE,
+            "free_bytes": free, "limit_bytes": LIMIT,
+            "within_limit": 0 < size and required <= LIMIT,
+            "fits": free is not None and 0 < size and required <= LIMIT and free >= required + RESERVE,
+            "approximate": True, "backup_additional_bytes": None}
+
+
 def estimate_bytes(log):
     # Upstream humanize.Bytes uses decimal SI units; estimate is rounded and
     # excludes archive metadata. Storage checks include conservative headroom.
@@ -128,6 +139,7 @@ class MapDownloads:
                     if p.is_file() and not p.is_symlink():
                         files.append({"name":name,"size_bytes":p.stat().st_size})
             return {**{k:v for k,v in job.items() if k!="verified_archive"},"output":output,"files":files,"free_bytes":free,
+                    "storage_estimate":storage_estimate(job["estimate_bytes"],free) if job.get("state")=="estimated" else None,
                     "coverage":local_coverage(self.content/"region.pmtiles",job)}
 
     def storage(self):
@@ -169,10 +181,10 @@ class MapDownloads:
             self.launch(job,"downloading")
 
     def check_space(self,size):
-        required=math.ceil(size*1.2)+64*1024**2
-        if required>LIMIT:
+        estimate=storage_estimate(size,shutil.disk_usage(self.content).free)
+        if not estimate["within_limit"]:
             raise ValueError("Extract exceeds the development 4 GiB limit; reduce region or zoom")
-        if shutil.disk_usage(self.content).free < required+RESERVE:
+        if not estimate["fits"]:
             raise ValueError("Insufficient map storage including 512 MiB reserve")
 
     def run(self,args,seconds):
