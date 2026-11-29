@@ -10,13 +10,12 @@
   }
   for(const button of $("ag-comms-tabs").querySelectorAll("button"))button.addEventListener("click",()=>selectComms(button.dataset.agCommsTab));
   selectComms(mobileComms.matches?"plans":"all");
-  mobileComms.addEventListener("change",()=>selectComms(mobileComms.matches?"plans":"all"));
   async function api(path,body){
     const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const data=await r.json();if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed");return data;
   }
   function add(root,tag,value){const n=document.createElement(tag);n.textContent=value;root.append(n);return n;}
-  function button(root,label,fn){const b=add(root,"button",label);b.type="button";b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>$("message").textContent=e.message));}
+  function button(root,label,fn){const b=add(root,"button",label);b.type="button";b.className="ag-secondary";b.addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>$("message").textContent=e.message));}
   function edit(kind,record){const f=$(kind);for(const [key,value] of Object.entries({...record,...(record.steps||{})})){if(f.elements.namedItem(key))f.elements.namedItem(key).value=value??"";}f.scrollIntoView({block:"start"});}
   async function remove(kind,id){if(await confirmPortalAction("Delete this shared "+kind+"?")){await api("/api/admin/communications/delete",{kind,id});await refresh();}}
   async function refresh(){
@@ -32,7 +31,9 @@
       if(m?.status==="running"&&m.shared&&m.lan_url){
         if(id==="meshmonitor"){const link=add(card,"a","Open native MeshMonitor");link.href=m.lan_url;link.rel="noopener noreferrer";}
         else{const host=new URL(m.lan_url).hostname;add(card,"p",host+":8446 enrollment TLS · :8443 Marti mTLS · :8089 CoT mTLS");}
-      }else add(card,"p","Not shared on LAN or not running. Manage from the portal.");
+      }else if(m?.status==="running")add(card,"p","LAN access: private to the server");
+      else add(card,"p","LAN access: unavailable");
+      if(canEdit){const link=add(card,"a","Manage application");link.href="/#app-"+id;}
       add(card,"small","Device connectivity: not measured here");$("services").append(card);
     }
     for(const p of data.plans){

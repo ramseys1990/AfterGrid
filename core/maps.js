@@ -6,7 +6,7 @@
   // Keep the real map mounted and retain route input, overlays and plan state.
   const toolTabs=document.getElementById("ag-map-tabs"),toolPanel=document.getElementById("route-panel");
   const mobileMap=matchMedia("(max-width: 850px)");
-    function selectMapTools(id){
+  function selectMapTools(id){
     if(!["map","route","places","plans","all"].includes(id))return;
     toolPanel.hidden=id==="map";
     for(const panel of toolPanel.querySelectorAll("[data-ag-map-section]")){
@@ -18,33 +18,50 @@
   }
   for(const button of toolTabs.querySelectorAll("button"))button.addEventListener("click",()=>selectMapTools(button.dataset.agMapTab));
   selectMapTools(mobileMap.matches?"map":"all");
-  mobileMap.addEventListener("change",()=>selectMapTools(mobileMap.matches?"map":"all"));
   try{
     const archive=location.origin+"/maps/archive.pmtiles";
-    const protocol=new pmtiles.Protocol();
-    maplibregl.addProtocol("pmtiles",protocol.tile);
-    const source=new pmtiles.PMTiles(archive);
-    protocol.add(source);
-    const header=await source.getHeader();
-    const vector=header.tileType===1;
-    const raster=[2,3,4,5].includes(header.tileType);
-    if(!vector&&!raster)throw Error("Unsupported encoding; use Protomaps MVT or raster PMTiles.");
-    const style={version:8,sources:{region:{type:vector?"vector":"raster",url:"pmtiles://"+archive,attribution:"© OpenStreetMap contributors; preserve original archive attribution"}},layers:[]};
-    if(vector){
-      const metadata=await source.getMetadata();
-      const layers=new Set((metadata.vector_layers||[]).map(l=>l.id));
-      if(!["roads","places","water"].every(l=>layers.has(l)))throw Error("Not a compatible Protomaps basemap. Use the native Maps viewer for other schemas.");
-      style.glyphs=location.origin+"/map-assets/fonts/{fontstack}/{range}.pbf";
-      style.sprite=location.origin+"/map-assets/sprites/v4/light";
-      style.layers=basemaps.layers("region",basemaps.namedFlavor("light"),{lang:"en"});
-    }else{style.layers=[{id:"region-raster",type:"raster",source:"region"}];}
-    map=new maplibregl.Map({container:"map",style,center:[header.centerLon,header.centerLat],zoom:Math.min(header.maxZoom,Math.max(header.minZoom,header.centerZoom)),maxZoom:Math.min(22,header.maxZoom+3),hash:true});
-    map.addControl(new maplibregl.NavigationControl(),"top-right");
-    map.addControl(new maplibregl.ScaleControl());
-    map.on("load",()=>{mapReady=true;message.textContent="Local map loaded";document.body.dataset.mapReady="true";if(lastRoute)drawRoute(lastRoute);drawWaypoints();});
-    map.on("error",event=>{message.textContent="Map resource error: "+(event.error?.message||"inspect local archive");});
-    map.on("click",event=>{document.getElementById("coordinates").textContent=event.lngLat.lat.toFixed(6)+", "+event.lngLat.lng.toFixed(6);if(pick){const target=pick==="waypoint"?document.getElementById("waypoint-form").elements.coords:form.elements[pick];target.value=event.lngLat.lng.toFixed(6)+","+event.lngLat.lat.toFixed(6);pick=null;routeMessage.textContent="Location selected";}});
-  }catch(e){message.textContent="Map unavailable: "+e.message+" Download or import a regional PMTiles archive first.";}
+    const availability=await fetch(archive,{method:"HEAD"});
+    if(availability.status===404)showUnavailableMap(true);
+    else{
+      if(!availability.ok)throw Error("Map archive unavailable");
+      const protocol=new pmtiles.Protocol();
+      maplibregl.addProtocol("pmtiles",protocol.tile);
+      const source=new pmtiles.PMTiles(archive);
+      protocol.add(source);
+      const header=await source.getHeader();
+      const vector=header.tileType===1;
+      const raster=[2,3,4,5].includes(header.tileType);
+      if(!vector&&!raster)throw Error("Unsupported encoding; use Protomaps MVT or raster PMTiles.");
+      const style={version:8,sources:{region:{type:vector?"vector":"raster",url:"pmtiles://"+archive,attribution:"© OpenStreetMap contributors; preserve original archive attribution"}},layers:[]};
+      if(vector){
+        const metadata=await source.getMetadata();
+        const layers=new Set((metadata.vector_layers||[]).map(l=>l.id));
+        if(!["roads","places","water"].every(l=>layers.has(l)))throw Error("Not a compatible Protomaps basemap. Use the native Maps viewer for other schemas.");
+        style.glyphs=location.origin+"/map-assets/fonts/{fontstack}/{range}.pbf";
+        style.sprite=location.origin+"/map-assets/sprites/v4/light";
+        style.layers=basemaps.layers("region",basemaps.namedFlavor("light"),{lang:"en"});
+      }else{style.layers=[{id:"region-raster",type:"raster",source:"region"}];}
+      map=new maplibregl.Map({container:"map",style,center:[header.centerLon,header.centerLat],zoom:Math.min(header.maxZoom,Math.max(header.minZoom,header.centerZoom)),maxZoom:Math.min(22,header.maxZoom+3),hash:true});
+      map.addControl(new maplibregl.NavigationControl(),"top-right");
+      map.addControl(new maplibregl.ScaleControl());
+      map.on("load",()=>{mapReady=true;message.textContent="Local map ready";
+        for(const id of ["route-start","route-end","waypoint-pick"])document.getElementById(id).disabled=false;
+        document.getElementById("coordinates").hidden=false;document.body.dataset.mapReady="true";if(lastRoute)drawRoute(lastRoute);drawWaypoints();});
+      map.on("error",()=>{message.textContent="Part of the map could not load. Check the archive in Resources.";});
+      map.on("click",event=>{document.getElementById("coordinates").textContent=event.lngLat.lat.toFixed(6)+", "+event.lngLat.lng.toFixed(6);if(pick){const target=pick==="waypoint"?document.getElementById("waypoint-form").elements.coords:form.elements[pick];target.value=event.lngLat.lng.toFixed(6)+","+event.lngLat.lat.toFixed(6);pick=null;routeMessage.textContent="Location selected";}});
+    }
+  }catch{
+    showUnavailableMap(false);
+  }
+  function showUnavailableMap(missing){
+    message.textContent="";
+    document.getElementById("map").hidden=true;
+    if(!missing){
+      document.getElementById("map-empty-title").textContent="Could not open the offline map";
+      document.getElementById("map-empty-help").textContent="Ask an administrator to check the archive, or try reloading the page.";
+    }
+    document.getElementById("map-empty").hidden=false;
+  }
   function drawRoute(route){
     if(!map||!mapReady)return;
     const data={type:"Feature",geometry:{type:"LineString",coordinates:route.coordinates},properties:{}};
@@ -96,6 +113,10 @@
   async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
   async function refreshPlans(){
     const status=await planApi("/api/status");canEdit=!!status.admin;
+    document.getElementById("map-download-link").hidden=!canEdit;
+    if(canEdit&&document.getElementById("map-empty-title").textContent==="No offline map installed"){
+      document.getElementById("map-empty-help").textContent="Download or import a regional map to view it offline.";
+    }
     document.getElementById("place-admin").hidden=!canEdit;
     if(canEdit)refreshPlaceIndex().catch(e=>{document.getElementById("place-index-status").textContent=e.message;});
     document.getElementById("plan-admin").hidden=!canEdit;
