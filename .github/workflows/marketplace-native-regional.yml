@@ -17,19 +17,31 @@ jobs:
           persist-credentials: false
       - name: Build existing core
         run: docker build -t aftergrid-m2-regional:smoke core
-      - name: Estimate and acquire small regional map and PBF
+      - name: Estimate and acquire small regional map
         run: |
           mkdir "$RUNNER_TEMP/m2-regional"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-regional:/fixture" \
             -v "$PWD/tests/marketplace_native_regional_smoke.py:/smoke.py:ro" \
-            aftergrid-m2-regional:smoke python /smoke.py prepare /fixture
-      - name: Verify local map and routing source with no external network
+            aftergrid-m2-regional:smoke python /smoke.py prepare-map /fixture
+      - name: Verify local map with no external network
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-regional:/fixture" \
             -v "$PWD/tests/marketplace_native_regional_smoke.py:/smoke.py:ro" \
-            aftergrid-m2-regional:smoke python /smoke.py verify /fixture
+            aftergrid-m2-regional:smoke python /smoke.py verify-map /fixture
+      - name: Estimate and acquire routing PBF (hosted runner network)
+        run: |
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-regional:/fixture" \
+            -v "$PWD/tests/marketplace_native_regional_smoke.py:/smoke.py:ro" \
+            aftergrid-m2-regional:smoke python /smoke.py prepare-routing /fixture
+      - name: Verify routing source with no external network
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-regional:/fixture" \
+            -v "$PWD/tests/marketplace_native_regional_smoke.py:/smoke.py:ro" \
+            aftergrid-m2-regional:smoke python /smoke.py verify-routing /fixture
       - name: Clean disposable fixture
         if: always()
         run: rm -rf "$RUNNER_TEMP/m2-regional"
