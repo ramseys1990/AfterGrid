@@ -1632,12 +1632,17 @@ async function refreshMaps(){
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
   if(result.output){const pre=document.createElement("pre");pre.textContent=result.output;root.append(pre);}
   $("map-download").hidden=result.state!=="estimated";
+  window.dispatchEvent(new CustomEvent("aftergrid-map-coverage",{detail:{...result,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
 }
 $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
   try{await api("/api/admin/maps/estimate",{build:v.build,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
   catch(e){error(e.message);}
+});
+$("region-verify").addEventListener("click",async()=>{
+  if(!await confirmPortalAction("Verify the existing local map archive? This is a read-only native structure check."))return;
+  try{await api("/api/admin/maps/verify-local",{});await refreshMaps();}catch(e){error(e.message);}
 });
 $("map-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download this regional archive? Internet and free storage are required."))return;
@@ -1678,6 +1683,7 @@ async function refreshRoutingData(){
   }
   restorePollFocus(controls,focused);
   $("routing-download").hidden=r.state!=="estimated";
+  window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:r}));
 }
 $("routing-estimate").addEventListener("submit",async event=>{
   event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e.message);}
