@@ -39,7 +39,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace
+    from . import ui_themes, marketplace, marketplace_content
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -56,7 +56,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace
+    import ui_themes, marketplace, marketplace_content
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -188,6 +188,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS marketplace_content_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
                 CREATE TABLE IF NOT EXISTS marketplace_theme_receipts (id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, package_sha256 TEXT NOT NULL, commit_sha TEXT NOT NULL);
             """)
@@ -377,6 +378,27 @@ def create_app(data_dir=None):
         with db() as con:
             con.execute("BEGIN IMMEDIATE")
             return marketplace.configure_refresh(con,payload.enabled)
+
+    @api.get("/api/admin/marketplace/content")
+    def marketplace_content_status(request: Request):
+        require_admin(request)
+        try:
+            with db() as con:
+                value=marketplace_content.cached(con)
+        except (ValueError,OSError,sqlite3.Error):
+            return {"cached":None,"status":"invalid","refresh_allowed":False}
+        return {"cached":value,"status":"cached" if value else "empty",
+                "refresh_allowed":not (recovery_core_only or recovery_offline)}
+
+    @api.post("/api/admin/marketplace/content/refresh")
+    def marketplace_content_refresh(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            value=marketplace_content.refresh(db)
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Content catalog refresh failed; saved listings kept if available") from None
+        return {"cached":value,"status":"refreshed","refresh_allowed":True}
 
     @api.get("/api/admin/marketplace")
     def marketplace_status(request: Request):
