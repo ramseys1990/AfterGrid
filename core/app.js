@@ -1627,7 +1627,14 @@ async function refreshMaps(){
   if(!status?.admin)return;
   const root=$("map-status");root.replaceChildren();
   const state=document.createElement("p");state.textContent="Map operation: "+result.state+" — "+(result.detail||"");root.append(state);
-  if(result.estimate_bytes!==undefined){const p=document.createElement("p");p.textContent="Estimated archive: "+bytes(result.estimate_bytes)+" (approximate; extra space required)";root.append(p);}
+  if(result.estimate_bytes!==undefined){
+    if(Array.isArray(result.bbox)&&result.bbox.length===4){
+      const selected=document.createElement("p");
+      selected.textContent="Estimated region: "+result.bbox.map(v=>Number(v).toFixed(3)).join(", ")+" · build "+result.build+" · zoom "+result.zoom;
+      root.append(selected);
+    }
+    const p=document.createElement("p");p.textContent="Estimated archive: "+bytes(result.estimate_bytes)+" (approximate; extra space required)";root.append(p);
+  }
   const free=document.createElement("p");free.textContent="Available storage: "+bytes(result.free_bytes);root.append(free);
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
   if(result.output){const pre=document.createElement("pre");pre.textContent=result.output;root.append(pre);}
@@ -1656,7 +1663,11 @@ async function refreshRoutingData(){
   function line(value){const p=document.createElement("p");p.textContent=value;root.append(p);}
   line("Routing data: "+r.state+" — "+(r.detail||""));
   line("Available storage: "+bytes(r.free_bytes));
-  if(r.size_bytes!==undefined)line("PBF size: "+bytes(r.size_bytes)+" (graph requires additional space)");
+  if(r.size_bytes!==undefined){
+    const region=r.regions?.find(item=>item.id===r.region);
+    if(region)line("Selected dataset: "+region.name);
+    line("PBF size: "+bytes(r.size_bytes)+" (graph requires additional space)");
+  }
   for(const file of r.files)line(file.name+" — "+bytes(file.size_bytes));
   if(r.state==="downloading"&&r.size_bytes){const p=document.createElement("progress");p.max=r.size_bytes;p.value=r.bytes||0;root.append(p);line(bytes(r.bytes||0)+" downloaded");}
   line("Selected on disk: "+r.selected_slot+" · "+(r.graph_ready?"prepared":"not prepared")+" (see application status for actual availability)");
