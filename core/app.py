@@ -311,6 +311,10 @@ def create_app(data_dir=None):
     def theme_manager_script():
         return FileResponse(ROOT / "theme-manager.js", media_type="text/javascript")
 
+    @api.get("/marketplace-refresh.js")
+    def marketplace_refresh_script():
+        return FileResponse(ROOT / "marketplace-refresh.js", media_type="text/javascript")
+
     @api.get("/marketplace.js")
     def marketplace_script():
         return FileResponse(ROOT / "marketplace.js", media_type="text/javascript")
