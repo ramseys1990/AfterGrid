@@ -109,8 +109,8 @@ def main():
                     market_entry = {"manifest": {"id": "community.fixture.theme", "type": "theme",
                         "name": "Expedition fixture", "description": "Offline test theme",
                         "publisher": "Fixture publisher", "version": "1.0.0", "license": "MIT",
-                        "artifact": {"size_bytes": 1024},
-                        "compatibility": {"core_min": "1.1.0", "core_max_exclusive": "1.2.0", "theme_api": 1}}}
+                        "artifact": {"size_bytes": 1024, "sha256": "b"*64},
+                        "compatibility": {"core_min": "0.8.0", "core_max_exclusive": "2.0.0", "theme_api": 1}}}
                     market_state = {"status": "cached", "refresh_allowed": True,
                         "cached": {"commit": "a"*40, "refreshed_at": "2026-11-28T00:00:00Z",
                             "index": {"catalog": {"revision": 1, "packages": [market_entry]},
@@ -142,6 +142,24 @@ def main():
                     expect(page.locator('[data-ag-section="marketplace"]')).to_have_attribute("aria-pressed","true")
                     expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     shot("desktop-marketplace")
+                    install_requests = []
+                    def install_fixture(route):
+                        install_requests.append(route.request.post_data_json)
+                        route.fulfill(status=502,json={"detail":"Fixture download failed"})
+                    page.route("**/api/admin/marketplace/themes/install",install_fixture)
+                    page.get_by_text("Package details",exact=True).click()
+                    install_button=page.locator("#marketplace-list").get_by_role("button",name="Install theme")
+                    install_button.click()
+                    confirm=page.get_by_role("dialog",name="Install theme")
+                    confirm.get_by_role("button",name="Cancel").click()
+                    assert not install_requests
+                    install_button.click()
+                    confirm.get_by_role("button",name="Install theme").click()
+                    expect(page.locator("#marketplace-status")).to_contain_text("Theme not installed")
+                    assert install_requests==[{"id":"community.fixture.theme","version":"1.0.0","sha256":"b"*64}]
+                    expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
+                    page.unroute("**/api/admin/marketplace/themes/install")
+
                     page.set_viewport_size({"width":390,"height":844})
                     page.unroute("**/api/admin/marketplace")
                     page.unroute("**/api/admin/marketplace/refresh")
