@@ -131,3 +131,39 @@ def test_saved_boundary_api(tmp_path,monkeypatch):
         assert client.post("/api/login",json=CREDS,headers=ORIGIN).status_code==200
         assert client.get(PATH+"/boundary",params={"id":"us/sc"}).json()["bbox"]==[-83,32,-79,35]
         assert client.post(PATH+"/boundaries/refresh",headers=ORIGIN).status_code==409
+
+
+def test_geographic_cache_survives_private_core_export_and_offline_restore(tmp_path, monkeypatch):
+    import shutil
+    import sqlite3
+    from core.backup_export import export_database
+    original = tmp_path / "original"
+    original.mkdir()
+    (original / "setup-token").write_text("token")
+    rows = g.normalize(fixture())
+    monkeypatch.setattr(g, "fetch", lambda *args: (rows, '"fixture"', None))
+    with TestClient(create_app(original)) as client:
+        assert client.post("/api/setup", json={**CREDS, "token":"token",
+            "server_name":"Original"}, headers=ORIGIN).status_code == 201
+        assert client.post(PATH+"/refresh", headers=ORIGIN).status_code == 200
+        expected = client.get(PATH, params={"q":"Carolina"}).json()
+        assert expected["total"] == 2
+    exported = export_database(original, 1)
+    with sqlite3.connect(exported / "core.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM geographic_index").fetchone()[0] == 1
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    shutil.copyfile(exported / "core.sqlite3", restored / "core.sqlite3")
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE", "1")
+    monkeypatch.setattr(g, "fetch", lambda *args: pytest.fail("No upstream request during offline recovery"))
+    with TestClient(create_app(restored)) as client:
+        assert client.get(PATH).status_code == 401
+        assert client.post("/api/login", json=CREDS, headers=ORIGIN).status_code == 200
+        result = client.get(PATH, params={"q":"Carolina"}).json()
+        for key in ("regions", "total", "source", "checked_at"):
+            assert result[key] == expected[key]
+        assert result["refresh_allowed"] is False
+        assert client.post(PATH+"/refresh", headers=ORIGIN).status_code == 409
+    with sqlite3.connect(original / "core.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM geographic_index").fetchone()[0] == 1
