@@ -93,7 +93,7 @@
   }
   function button(row,label,handler){const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",async()=>{try{await handler();}catch(e){planMessage.textContent=e.message;}});row.append(b);}
   function text(row,value){const n=document.createElement("span");n.textContent=value;row.append(n);}
-  async function deletePlan(kind,id){if(confirm("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
+  async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
   async function refreshPlans(){
     const status=await planApi("/api/status");canEdit=!!status.admin;
     document.getElementById("place-admin").hidden=!canEdit;
@@ -131,7 +131,7 @@
     try{
       if(!file||file.size>1000000)throw Error("Choose a GPX or KML file no larger than 1 MB");
       const fmt=file.name.split(".").pop().toLowerCase();if(!["gpx","kml"].includes(fmt))throw Error("Choose GPX or KML");
-      if(!confirm("Import the supported points and tracks into the shared LAN directory? All LAN users will be able to see them."))return;
+      if(!await confirmPortalAction("Import the supported points and tracks into the shared LAN directory? All LAN users will be able to see them."))return;
       const response=await fetch("/api/admin/maps/import/"+fmt,{method:"POST",headers:{"Content-Type":"application/xml"},body:file});
       const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"Import failed");
       await refreshPlans();f.reset();planMessage.textContent="Imported "+data.waypoints+" waypoints and "+data.routes+" route snapshots.";
@@ -144,7 +144,7 @@
   }
   document.getElementById("place-status-refresh").addEventListener("click",()=>refreshPlaceIndex().catch(e=>{document.getElementById("place-index-status").textContent=e.message;}));
   document.getElementById("place-build").addEventListener("click",async()=>{
-    if(!confirm("Build an offline search index? This uses CPU, RAM and disk. The selected PBF is not changed."))return;
+    if(!await confirmPortalAction("Build an offline search index? This uses CPU, RAM and disk. The selected PBF is not changed."))return;
     try{await planApi("/api/admin/maps/places/build",{});await refreshPlaceIndex();}catch(e){document.getElementById("place-index-status").textContent=e.message;}
   });
   document.getElementById("place-search").addEventListener("submit",async event=>{

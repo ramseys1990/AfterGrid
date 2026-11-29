@@ -26,3 +26,8 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 @media(max-width:540px){header{flex-wrap:wrap}.ag-appearance{margin-left:auto}}
 @media(forced-colors:active){.ag-appearance summary,:focus-visible{outline:2px solid Highlight}}
+
+#ag-action-confirmation{width:min(560px,calc(100% - 24px));max-height:85vh;overflow:auto;box-sizing:border-box;color:var(--ag-text);background:var(--ag-panel);border:1px solid var(--ag-border);border-radius:var(--ag-radius);padding:16px}
+#ag-action-confirmation::backdrop{background:rgba(0,0,0,.64)}
+#ag-action-confirmation .controls{display:flex;flex-wrap:wrap;gap:.5rem}
+#ag-action-confirmation button{min-height:44px}

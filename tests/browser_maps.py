@@ -223,8 +223,10 @@ def browser_maps():
             with page.expect_download() as download:
                 page.locator("#theme-list article",has_text="CI test theme").get_by_role("button",name="Export JSON").click()
             assert download.value.suggested_filename=="local.ci-theme.json"
-            page.once("dialog",lambda dialog:dialog.accept())
             page.locator("#theme-list article",has_text="CI test theme").get_by_role("button",name="Remove theme").click()
+            confirmation = page.get_by_role("dialog", name="Confirm action")
+            expect(confirmation.get_by_role("button", name="Cancel")).to_be_focused()
+            confirmation.get_by_role("button", name="Continue").click()
             expect(page.locator("#theme-message")).to_have_text("Theme removed.")
             expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
             page.locator("#ag-appearance summary").click()

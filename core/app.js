@@ -296,7 +296,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -373,7 +373,7 @@ async function renderModules(){
           const credentials=document.createElement("pre");credentials.hidden=true;credentials.dataset.agCredential="";reveal.dataset.agReveal=reveal.textContent;
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show initial MeshMonitor credentials";return;}
-            if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("Initial credentials will travel over unencrypted HTTP. Continue only on a trusted LAN?"))return;
+            if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!await confirmPortalAction("Initial credentials will travel over unencrypted HTTP. Continue only on a trusted LAN?"))return;
             try{const generation=credentialGeneration;const c=await api("/api/admin/meshmonitor/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
@@ -382,7 +382,7 @@ async function renderModules(){
           const credentials=document.createElement("pre");credentials.hidden=true;credentials.dataset.agCredential="";reveal.dataset.agReveal=reveal.textContent;
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show backup credentials";return;}
-            if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!confirm("These backup credentials will travel over unencrypted HTTP. Continue only on your trusted LAN?"))return;
+            if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!await confirmPortalAction("These backup credentials will travel over unencrypted HTTP. Continue only on your trusted LAN?"))return;
             try{const generation=credentialGeneration;const c=await api("/api/admin/kopia/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
             catch(e){error(e.message);}
           });service.append(reveal,credentials);
@@ -411,7 +411,7 @@ async function renderModules(){
           const snapshot=document.createElement("button");snapshot.type="button";snapshot.textContent="Create consistent snapshot";
           snapshot.disabled=pending.has(mod.id);
           snapshot.addEventListener("click",async()=>{
-            if(!confirm("Temporarily stop "+mod.name+" if running, create a Kopia snapshot, then restore its prior state. Confirm Kopia is connected, no other backups or native administration are active and no one is editing application files. This does not verify a restore or separate worker secrets. Continue?"))return;
+            if(!await confirmPortalAction("Temporarily stop "+mod.name+" if running, create a Kopia snapshot, then restore its prior state. Confirm Kopia is connected, no other backups or native administration are active and no one is editing application files. This does not verify a restore or separate worker secrets. Continue?"))return;
             snapshot.disabled=true;
             try{await api("/api/admin/modules/"+mod.id+"/snapshot",{confirmed:true});await renderJobs();await renderModules();}
             catch(e){error(e.message);snapshot.disabled=false;}
@@ -421,7 +421,7 @@ async function renderModules(){
           const verify=document.createElement("button");verify.type="button";verify.textContent="Verify latest managed snapshot";
           verify.disabled=pending.has(mod.id);
           verify.addEventListener("click",async()=>{
-            if(!confirm("Restore the latest successful managed "+mod.name+" snapshot into a NEW private directory under /restore, then check application data. Live files are not replaced. Confirm space is available and no native backup administration is active. Restored files remain on disk for review. Continue?"))return;
+            if(!await confirmPortalAction("Restore the latest successful managed "+mod.name+" snapshot into a NEW private directory under /restore, then check application data. Live files are not replaced. Confirm space is available and no native backup administration is active. Restored files remain on disk for review. Continue?"))return;
             verify.disabled=true;
             try{await api("/api/admin/modules/"+mod.id+"/verify-snapshot",{confirmed:true});await renderJobs();await renderModules();}
             catch(e){error(e.message);verify.disabled=false;}
@@ -432,7 +432,7 @@ async function renderModules(){
             const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=pending.has(mod.id);
             b.addEventListener("click",async()=>{
               const message=action==="snapshot"?"Finish all downloads, graph operations and external imports. AfterGrid pauses new managed content changes during snapshot, but external writes are not blocked. Large snapshots can take hours. Continue?":"Read every file from the latest managed content snapshot using Kopia. This may take hours and does not restore files or prove native startup. Continue?";
-              if(!confirm(message))return;
+              if(!await confirmPortalAction(message))return;
               b.disabled=true;
               try{await api("/api/admin/backups/content/"+mod.id+"/"+action,{confirmed:true});await renderJobs();await renderModules();}
               catch(e){error(e.message);b.disabled=false;}
@@ -465,7 +465,7 @@ async function renderModules(){
         const registry=document.createElement("button");registry.type="button";registry.textContent="Check configured registry image (internet)";
         const registryInfo=document.createElement("div");
         registry.addEventListener("click",async()=>{
-          if(!confirm("Contact the image registry for this reviewed reference? No image layers will be downloaded or containers changed."))return;
+          if(!await confirmPortalAction("Contact the image registry for this reviewed reference? No image layers will be downloaded or containers changed."))return;
           registry.disabled=true;registryInfo.textContent="Reading registry metadata…";
           try{
             const result=await api("/api/admin/modules/"+mod.id+"/registry-check",{});
@@ -488,7 +488,7 @@ async function renderModules(){
           localButton.textContent="Review guarded update eligibility";
           onlineButton.textContent="Confirm approved candidate with registry (internet)";
           async function readEligibility(online){
-            if(online&&!confirm("Check the approved candidate's registry identity? No image layers are downloaded or containers changed."))return;
+            if(online&&!await confirmPortalAction("Check the approved candidate's registry identity? No image layers are downloaded or containers changed."))return;
             localButton.disabled=onlineButton.disabled=true;eligibility.textContent="Checking eligibility…";
             try{
               const r=await api("/api/admin/modules/kiwix/update-eligibility",online?{}:undefined);
@@ -502,7 +502,7 @@ async function renderModules(){
                 const guarded=document.createElement("button");guarded.type="button";guarded.textContent="Run guarded approved update";
                 eligibility.append(prep,guarded);
                 guarded.addEventListener("click",async()=>{
-                  if(!confirm("Run the reviewed Kiwix update? A fresh pinned backup, full content verification and prior image archive must succeed first. The reader may be interrupted. If recreation fails, AfterGrid attempts image-only local reader recovery. The update remains failed and paused for review."))return;
+                  if(!await confirmPortalAction("Run the reviewed Kiwix update? A fresh pinned backup, full content verification and prior image archive must succeed first. The reader may be interrupted. If recreation fails, AfterGrid attempts image-only local reader recovery. The update remains failed and paused for review."))return;
                   guarded.disabled=prep.disabled=true;
                   try{
                     const job=await api("/api/admin/modules/kiwix/guarded-update",{candidate:r.candidate,platform:r.platform,previous_image_id:r.installed_image_ids[0],target_image_id:r.expected_target_image_id,confirmed:true});
@@ -511,7 +511,7 @@ async function renderModules(){
                   finally{guarded.disabled=prep.disabled=false;}
                 });
                 prep.addEventListener("click",async()=>{
-                  if(!confirm("Create a new pinned Kiwix snapshot and read every file? Content operations are paused during preparation. This may take hours and consume storage. No update will be installed."))return;
+                  if(!await confirmPortalAction("Create a new pinned Kiwix snapshot and read every file? Content operations are paused during preparation. This may take hours and consume storage. No update will be installed."))return;
                   prep.disabled=true;
                   try{
                     const job=await api("/api/admin/modules/kiwix/update-preparation",{candidate:r.candidate,platform:r.platform,previous_image_id:r.installed_image_ids[0],target_image_id:r.expected_target_image_id,confirmed:true});
@@ -565,7 +565,7 @@ async function renderModules(){
                 if(!start.checkValidity()||!duration.checkValidity())return;
                 const parts=start.value.split(":").map(Number),minute=parts[0]*60+parts[1];
                 if(minute+duration.valueAsNumber>1440){message.textContent="Window must end on the same UTC day.";return;}
-                if(!confirm("Save this preference only? No automatic update will run until separately activated after acceptance."))return;
+                if(!await confirmPortalAction("Save this preference only? No automatic update will run until separately activated after acceptance."))return;
                 save.disabled=true;
                 try{
                   await api("/api/admin/modules/kiwix/update-preferences",{enabled:enabled.checked,weekday:Number(weekday.value),start_minute:minute,duration_minutes:duration.valueAsNumber,confirmed:true});
@@ -594,11 +594,11 @@ async function renderModules(){
           const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action;b.addEventListener("click",async()=>{
             if(action==="share"){
               const warning=mod.id==="homebox"?"Confirm you created your Homebox account. Sharing closes public registration.":mod.id==="grocy"?"Confirm you changed Grocy's default administrator password.":mod.id==="meshmonitor"?"MeshMonitor has a generated administrator password and disables anonymous access. Save the initial credentials (or use your existing native password), then sign in after sharing. Review native users and permissions before adding radios.":mod.id==="tak"?"Confirm native administrator enrollment and secure storage of the CA and credentials. Only authenticated TLS endpoints will be shared.":mod.id==="kolibri"?"Confirm Kolibri facility and administrator setup is complete and learner permissions are configured.":mod.id==="media"?"Confirm Jellyfin setup is complete, administrator password is set, remote access is disabled and local library permissions are configured.":mod.id==="notes"?"Confirm DokuWiki native setup is complete, ACLs are enabled, Closed Wiki is selected, public registration is disabled and users have appropriate access.":"Kopia uses its generated native administrator password. Keep it private.";
-              if(!confirm(warning+" "+(mod.lan_dns?"Confirm local DNS is configured. ":"")+(mod.id==="tak"?"Continue only on a trusted LAN?":"LAN HTTP is unencrypted. Continue only on a trusted LAN?")))return;
+              if(!await confirmPortalAction(warning+" "+(mod.lan_dns?"Confirm local DNS is configured. ":"")+(mod.id==="tak"?"Continue only on a trusted LAN?":"LAN HTTP is unencrypted. Continue only on a trusted LAN?")))return;
             }
-            if(action==="unshare"&&!confirm("Return to loopback-only access? This recreates and starts the application while keeping its data."))return;
-            if(action==="uninstall"&&!confirm("Remove this application's containers? Its data will be retained."))return;
-            if(action==="update"&&!confirm("Confirm you have a current application-consistent backup and can restore it. This pulls only the reviewed configured image, may interrupt service, and cannot automatically roll back data migrations. Continue?"))return;
+            if(action==="unshare"&&!await confirmPortalAction("Return to loopback-only access? This recreates and starts the application while keeping its data."))return;
+            if(action==="uninstall"&&!await confirmPortalAction("Remove this application's containers? Its data will be retained."))return;
+            if(action==="update"&&!await confirmPortalAction("Confirm you have a current application-consistent backup and can restore it. This pulls only the reviewed configured image, may interrupt service, and cannot automatically roll back data migrations. Continue?"))return;
             b.disabled=true;error("");
             try{await api("/api/admin/modules/"+mod.id+"/"+action,action==="update"?{backup_confirmed:true}:{});await renderJobs();await renderModules();}
             catch(e){error(e.message);}finally{b.disabled=false;}
@@ -649,19 +649,8 @@ async function refreshCoreUpdate(){
   finally{button.disabled=false;}
 }
 $("core-update-refresh").addEventListener("click",refreshCoreUpdate);
-const coreUpdateConfirmation=$("core-update-confirmation");
-async function confirmCoreUpdate(trigger,message){
-  if(coreUpdateBusy||coreUpdateConfirmation.open)return false;
-  $("core-update-confirmation-title").textContent=trigger.textContent;
-  $("core-update-confirmation-message").textContent=message;
-  $("core-update-confirmation-accept").textContent=trigger.textContent;
-  coreUpdateConfirmation.returnValue="cancel";
-  const closed=new Promise(resolve=>coreUpdateConfirmation.addEventListener("close",resolve,{once:true}));
-  coreUpdateConfirmation.showModal();
-  await closed;
-  if(coreUpdateConfirmation.returnValue==="confirm")return true;
-  trigger.focus();
-  return false;
+function confirmCoreUpdate(trigger,message){
+  return coreUpdateBusy?false:confirmPortalAction(message,trigger.textContent,trigger);
 }
 
 async function coreUpdateAction(fn){
@@ -739,7 +728,7 @@ $("update-health-refresh").addEventListener("click",async()=>{
       if(resolution.clear_enabled){
         const resolve=document.createElement("button");resolve.textContent="Verify and resolve rollback hold";
         resolve.addEventListener("click",async()=>{
-          if(!confirm("Reverify the exact archive, protected snapshot and catalog before removing the override? No image update or data restore will be performed."))return;
+          if(!await confirmPortalAction("Reverify the exact archive, protected snapshot and catalog before removing the override? No image update or data restore will be performed."))return;
           resolve.disabled=true;
           try{const job=await api("/api/admin/modules/kiwix/resolve-rollback",{failed_job:resolution.failed_job,image_id:r.rollback_hold.image_id,confirmed:true});line(root,"Resolution queued · #"+job.id);}
           catch(e){line(root,e.message);resolve.disabled=false;}
@@ -760,7 +749,7 @@ $("update-health-refresh").addEventListener("click",async()=>{
     if(pref.release_enabled&&pref.preference?.enabled){
       const activate=document.createElement("button");activate.textContent=pref.execution_enabled?"Deactivate automatic updates":"Activate automatic updates";
       activate.addEventListener("click",async()=>{
-        if(!confirm(pref.execution_enabled?"Disable future automatic admissions? Running jobs will continue.":"Allow reviewed Kiwix updates in the configured UTC window, with protected backup and rollback?"))return;
+        if(!await confirmPortalAction(pref.execution_enabled?"Disable future automatic admissions? Running jobs will continue.":"Allow reviewed Kiwix updates in the configured UTC window, with protected backup and rollback?"))return;
         activate.disabled=true;
         try{await api("/api/admin/modules/kiwix/update-activation",{enabled:!pref.execution_enabled,confirmed:true});button.click();}
         catch(e){line(root,e.message);activate.disabled=false;}
@@ -804,9 +793,10 @@ $("backup-health-refresh").addEventListener("click",async()=>{
     line(root,"Repository connection: "+report.repository.connection+(report.repository.storage_type?" · "+report.repository.storage_type:""));
     line(root,"Inventory check: "+(report.inventory_job?"job "+report.inventory_job+" · "+date(report.inventory_checked_at):"not generated")+". Availability and pin observations are historical, not current.");
     const supported=report.sources.filter(s=>s.supported);
+    const excluded=report.sources.length-supported.length;
     const attention=supported.filter(s=>["failed","interrupted","unknown","dispatching"].includes(s.schedule.result)||[s.latest_attempt,s.latest_verification_attempt].some(a=>a&&["failed","interrupted"].includes(a.state))||s.repository_at_inventory==="unavailable");
     const due=supported.filter(s=>s.schedule.enabled&&s.schedule.next_due<=report.observed_at);
-    line(root,supported.filter(s=>s.verified).length+" of "+supported.length+" reviewed sources have recorded verification of their latest successful capture. "+attention.length+" need review; "+due.length+" schedules due (may be deferred). Optional sources may not be installed.");
+    line(root,supported.filter(s=>s.verified).length+" of "+supported.length+" reviewed sources have recorded verification of their latest successful capture. "+attention.length+" need review; "+due.length+" schedules due (may be deferred). The total includes supported optional sources even if they are not installed. "+excluded+" unsupported sources are excluded.");
     if(report.maintenance_active||!report.managed_execution_enabled)line(root,"Managed scheduling deferred or disabled by recovery mode.");
     if(report.latest_retention_attempt)line(root,"Last retention operation: "+attempt(report.latest_retention_attempt));
     for(const s of report.sources){
@@ -880,7 +870,7 @@ $("backup-policy-check").addEventListener("click",async()=>{
       apply.addEventListener("click",async()=>{
         if(select.value!==result.key){controls.replaceChildren();root.textContent="Reload policy for selected source.";return;}
         if(!Object.values(fields).every(input=>input.checkValidity())){root.textContent="Enter valid retention counts; keep at least three latest snapshots.";return;}
-        if(!confirm("Change retention for "+result.key+"? Older unpinned snapshots may expire. Confirm a fresh verified protected snapshot and independent recovery package."))return;
+        if(!await confirmPortalAction("Change retention for "+result.key+"? Older unpinned snapshots may expire. Confirm a fresh verified protected snapshot and independent recovery package."))return;
         apply.disabled=true;
         try{
           const counts=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.valueAsNumber]));
@@ -920,7 +910,7 @@ async function loadBackupSchedules(){
 }
 $("backup-schedule-load").addEventListener("click",loadBackupSchedules);
 async function changeBackupSchedule(enabled){
-  if(!confirm(enabled?"Enable this managed snapshot schedule? Application sources may be stopped and restarted. Confirm native raw scheduling is disabled and automatic verification can consume additional time and storage.":"Disable future scheduled snapshots? An existing job is not cancelled."))return;
+  if(!await confirmPortalAction(enabled?"Enable this managed snapshot schedule? Application sources may be stopped and restarted. Confirm native raw scheduling is disabled and automatic verification can consume additional time and storage.":"Disable future scheduled snapshots? An existing job is not cancelled."))return;
   try{
     await api("/api/admin/backups/schedules",{key:$("backup-schedule-source").value,interval:$("backup-schedule-interval").value,enabled,confirmed:true});
     await loadBackupSchedules();
@@ -929,7 +919,7 @@ async function changeBackupSchedule(enabled){
 $("backup-schedule-enable").addEventListener("click",()=>changeBackupSchedule(true));
 $("backup-schedule-disable").addEventListener("click",()=>changeBackupSchedule(false));
 $("backup-protected-create").addEventListener("click",async()=>{
-  if(!confirm("Create a NEW pinned snapshot? This may temporarily stop the application. The snapshot will not expire automatically and may consume storage. Verify it separately. Continue?"))return;
+  if(!await confirmPortalAction("Create a NEW pinned snapshot? This may temporarily stop the application. The snapshot will not expire automatically and may consume storage. Verify it separately. Continue?"))return;
   const button=$("backup-protected-create");button.disabled=true;
   try{
     const result=await api("/api/admin/backups/protected-snapshot",{key:$("backup-schedule-source").value,confirmed:true});
@@ -938,7 +928,7 @@ $("backup-protected-create").addEventListener("click",async()=>{
   finally{if(status?.admin)button.disabled=false;}
 });
 $("kopia-initialize").addEventListener("click",async()=>{
-  if(!confirm("Create a NEW encrypted repository in the configured empty /repository directory? Confirm the intended backup destination is mounted and the generated repository password is stored securely off-server. Do not use this to connect existing storage."))return;
+  if(!await confirmPortalAction("Create a NEW encrypted repository in the configured empty /repository directory? Confirm the intended backup destination is mounted and the generated repository password is stored securely off-server. Do not use this to connect existing storage."))return;
   $("kopia-initialize").disabled=true;
   try{
     await api("/api/admin/kopia/initialize",{confirmed:true});
@@ -948,7 +938,7 @@ $("kopia-initialize").addEventListener("click",async()=>{
   }catch(e){if(status?.admin)$("kopia-repository-result").textContent=e.message;}
 });
 $("backup-core-snapshot").addEventListener("click",async()=>{
-  if(!confirm("Create a private SQLite export of AfterGrid accounts and configuration, then snapshot it using connected Kopia. Active sessions are removed from the copy only. Finish all downloads and regional operations first; stable download metadata is included. This does not capture worker secrets or full recovery. Continue?"))return;
+  if(!await confirmPortalAction("Create a private SQLite export of AfterGrid accounts and configuration, then snapshot it using connected Kopia. Active sessions are removed from the copy only. Finish all downloads and regional operations first; stable download metadata is included. This does not capture worker secrets or full recovery. Continue?"))return;
   const button=$("backup-core-snapshot"),root=$("backup-core-result");
   button.disabled=true;
   try{
@@ -958,7 +948,7 @@ $("backup-core-snapshot").addEventListener("click",async()=>{
   finally{button.disabled=false;}
 });
 $("backup-core-verify").addEventListener("click",async()=>{
-  if(!confirm("Restore the latest successful managed core database snapshot to a NEW private directory. Verify its integrity, administrator record and absence of login sessions. The restored copy contains sensitive credentials; retain it securely or remove it manually after review. Live data will not be replaced. Continue?"))return;
+  if(!await confirmPortalAction("Restore the latest successful managed core database snapshot to a NEW private directory. Verify its integrity, administrator record and absence of login sessions. The restored copy contains sensitive credentials; retain it securely or remove it manually after review. Live data will not be replaced. Continue?"))return;
   const button=$("backup-core-verify"),root=$("backup-core-result");
   button.disabled=true;
   try{
@@ -968,7 +958,7 @@ $("backup-core-verify").addEventListener("click",async()=>{
   finally{button.disabled=false;}
 });
 $("backup-worker-snapshot").addEventListener("click",async()=>{
-  if(!confirm("Back up the worker database and existing generated application credentials to connected encrypted Kopia. Confirm you have saved the repository password securely off-server and no native backup administration is active. Unfinished jobs are marked interrupted in the copy only. This is not a verified recovery yet. Continue?"))return;
+  if(!await confirmPortalAction("Back up the worker database and existing generated application credentials to connected encrypted Kopia. Confirm you have saved the repository password securely off-server and no native backup administration is active. Unfinished jobs are marked interrupted in the copy only. This is not a verified recovery yet. Continue?"))return;
   const button=$("backup-worker-snapshot"),root=$("backup-core-result");
   button.disabled=true;
   try{
@@ -978,7 +968,7 @@ $("backup-worker-snapshot").addEventListener("click",async()=>{
   finally{button.disabled=false;}
 });
 $("backup-worker-verify").addEventListener("click",async()=>{
-  if(!confirm("Restore the latest successful worker snapshot into a NEW private directory and verify the original export digest, database and generated secret sets. The restored envelope contains plaintext credentials. Keep it private and remove it manually when no longer needed. No live secrets or database will be changed. Continue?"))return;
+  if(!await confirmPortalAction("Restore the latest successful worker snapshot into a NEW private directory and verify the original export digest, database and generated secret sets. The restored envelope contains plaintext credentials. Keep it private and remove it manually when no longer needed. No live secrets or database will be changed. Continue?"))return;
   const button=$("backup-worker-verify"),root=$("backup-core-result");
   button.disabled=true;
   try{
@@ -988,7 +978,7 @@ $("backup-worker-verify").addEventListener("click",async()=>{
   finally{button.disabled=false;}
 });
 $("backup-manifest-generate").addEventListener("click",async()=>{
-  if(!confirm("Check the exact latest successful managed snapshots in connected Kopia. No backups are created or pinned. Independent capture points do not constitute an atomic recovery set. Continue?"))return;
+  if(!await confirmPortalAction("Check the exact latest successful managed snapshots in connected Kopia. No backups are created or pinned. Independent capture points do not constitute an atomic recovery set. Continue?"))return;
   const button=$("backup-manifest-generate"),root=$("backup-core-result");
   button.disabled=true;
   try{
@@ -1225,7 +1215,7 @@ async function refreshLocalContent(){
   function control(parent,file,action,label,question){
     const b=document.createElement("button");b.textContent=label;
     b.addEventListener("click",async()=>{
-      if(question&&!confirm(question))return;
+      if(question&&!await confirmPortalAction(question))return;
       b.disabled=true;error("");
       try{await api("/api/admin/content/local",{name:file.name,action});await refreshLocalContent();await renderDownloads();}
       catch(e){error(e.message);}finally{b.disabled=false;}
@@ -1271,7 +1261,7 @@ async function searchContent(offset){
       card.append(h,p,meta);
       if(entry.download_key){
         const b=document.createElement("button");b.textContent="Download to server";
-        b.addEventListener("click",async()=>{if(!confirm("Download and verify "+entry.title+" ("+bytes(entry.size_bytes)+")?"))return;b.disabled=true;try{await api("/api/admin/content/downloads",{key:entry.download_key});await renderDownloads();}catch(e){error(e.message);}finally{b.disabled=false;}});
+        b.addEventListener("click",async()=>{if(!await confirmPortalAction("Download and verify "+entry.title+" ("+bytes(entry.size_bytes)+")?"))return;b.disabled=true;try{await api("/api/admin/content/downloads",{key:entry.download_key});await renderDownloads();}catch(e){error(e.message);}finally{b.disabled=false;}});
         card.append(b);
       }
       root.append(card);
@@ -1348,7 +1338,7 @@ async function renderInstallationSummary(){
       if(item.retry_available&&!status.recovery_maintenance&&!status.recovery_core_only&&!status.recovery_offline){
         const b=document.createElement("button");b.type="button";b.dataset.pollFocus="installation-"+item.module;b.textContent="Retry "+item.name;
         b.addEventListener("click",async()=>{
-          if(!confirm("Retry "+item.name+" using existing data?"))return;
+          if(!await confirmPortalAction("Retry "+item.name+" using existing data?"))return;
           b.disabled=true;
           try{await api("/api/admin/modules/"+item.module+"/install",{});await renderJobs();await renderInstallationSummary();await renderModules();}
           catch(e){error(e.message);b.disabled=false;}
@@ -1380,7 +1370,7 @@ async function renderJobs(){
     const stage=document.createElement("p");stage.textContent=job.stage;row.append(stage);
     if(job.action==="install"&&["failed","interrupted"].includes(job.state)&&!pending.has(job.module)&&jobs.find(j=>j.module===job.module)?.id===job.id&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance){
       const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="retry-"+job.id;retry.textContent="Retry this application";
-      retry.addEventListener("click",async()=>{if(!confirm("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await api("/api/admin/modules/"+job.module+"/install",{});await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
+      retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await api("/api/admin/modules/"+job.module+"/install",{});await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
     }
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
     const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
@@ -1449,7 +1439,7 @@ function renderDirectory(){
     card.append(title,summary);
     if(admin){
       directoryButton(card,"Edit",()=>{const form=$("household-form");form.elements.id.value=h.id;form.elements.name.value=h.name;form.scrollIntoView();});
-      directoryButton(card,"Delete",async()=>{if(confirm("Delete this household? Remove or reassign its location references first."))await changeDirectory("/delete",{id:h.id});});
+      directoryButton(card,"Delete",async()=>{if(await confirmPortalAction("Delete this household? Remove or reassign its location references first."))await changeDirectory("/delete",{id:h.id});});
     }
     root.append(card);
   }
@@ -1475,7 +1465,7 @@ function renderDirectory(){
         }catch(e){report.textContent=e.message;}
       });
       card.append(report);
-      directoryButton(card,"Remove reference",async()=>{if(confirm("Remove this AfterGrid reference only? Native inventory is not changed."))await changeDirectory("/locations/delete",{id:l.id});});
+      directoryButton(card,"Remove reference",async()=>{if(await confirmPortalAction("Remove this AfterGrid reference only? Native inventory is not changed."))await changeDirectory("/locations/delete",{id:l.id});});
     }
     locations.append(card);
   }
@@ -1578,7 +1568,7 @@ async function refreshInventoryConnections(){
     if(connected){
       directoryButton(row,"Discover locations",async()=>showNativeLocations(module,(await api("/api/admin/inventory/locations/"+module)).locations));
       directoryButton(row,"Disconnect",async()=>{
-        if(!confirm("Forget the saved API key? Native inventory and location mappings remain unchanged."))return;
+        if(!await confirmPortalAction("Forget the saved API key? Native inventory and location mappings remain unchanged."))return;
         await api("/api/admin/inventory/disconnect",{module});clearOverview();$("native-locations").replaceChildren();await refreshInventoryConnections();
       });
     }
@@ -1626,7 +1616,7 @@ $("map-estimate").addEventListener("submit",async event=>{
   catch(e){error(e.message);}
 });
 $("map-download").addEventListener("click",async()=>{
-  if(!confirm("Download this regional archive? Internet and free storage are required."))return;
+  if(!await confirmPortalAction("Download this regional archive? Internet and free storage are required."))return;
   try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
 });
 async function refreshRoutingData(){
@@ -1643,11 +1633,13 @@ async function refreshRoutingData(){
   line("Selected on disk: "+r.selected_slot+" · "+(r.graph_ready?"prepared":"not prepared")+" (see application status for actual availability)");
   line("Slot A: "+(r.original_ready?"ready":"not prepared")+" · Slot B: "+(r.candidate_ready?"ready":"not prepared"));
   for(const archived of r.archives||[])line("Retained archive: "+archived.name+(archived.complete?"":" (incomplete; inspect storage)"));
-  const controls=$("routing-graph-controls");controls.replaceChildren();
+  const controls=$("routing-graph-controls");
+  const focused=pollFocusKey(controls);
+  controls.replaceChildren();
   const busy=pending.has("routing")||["estimating","downloading","verifying"].includes(r.state);
   function graphButton(label,action,question){
-    const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=busy;
-    b.addEventListener("click",async()=>{if(!confirm(question))return;b.disabled=true;try{await api("/api/admin/modules/routing/"+action,{});await renderJobs();await renderModules();await refreshRoutingData();}catch(e){error(e.message);b.disabled=false;}});controls.append(b);
+    const b=document.createElement("button");b.type="button";b.dataset.pollFocus="routing-"+action;b.textContent=label;b.disabled=busy;
+    b.addEventListener("click",async()=>{if(!await confirmPortalAction(question))return;b.disabled=true;try{await api("/api/admin/modules/routing/"+action,{});await renderJobs();await renderModules();await refreshRoutingData();}catch(e){error(e.message);b.disabled=false;}});controls.append(b);
   }
   const a=r.selected_slot==="tiles", b=r.selected_slot==="tiles-next";
   if((a&&r.original_ready&&!r.candidate_occupied&&r.files.some(f=>f.name==="incoming.osm.pbf"))||(b&&r.candidate_ready&&!r.original_occupied&&r.files.some(f=>f.name==="region.osm.pbf")))
@@ -1660,13 +1652,14 @@ async function refreshRoutingData(){
     graphButton("Switch to slot A","rollback-graph","Switch routing to slot A? Routing briefly stops. Slot B is retained.");
     graphButton("Archive inactive slot A","archive-original","Move inactive slot A and its source into retained archives? This frees the slot, not disk space. Slot A will no longer be available for immediate rollback.");
   }
+  restorePollFocus(controls,focused);
   $("routing-download").hidden=r.state!=="estimated";
 }
 $("routing-estimate").addEventListener("submit",async event=>{
   event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e.message);}
 });
 $("routing-download").addEventListener("click",async()=>{
-  if(!confirm("Download selected PBF? Existing routing graph will not be replaced."))return;
+  if(!await confirmPortalAction("Download selected PBF? Existing routing graph will not be replaced."))return;
   try{await api("/api/admin/routing-data/download",{});await refreshRoutingData();}catch(e){error(e.message);}
 });
 refresh().catch(e=>error(e.message));

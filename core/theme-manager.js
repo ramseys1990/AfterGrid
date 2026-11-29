@@ -28,7 +28,7 @@
       card.append(h,p);
       if(item.p){const d=document.createElement("p");d.textContent=item.p.theme.description;card.append(d);button(card,"Export JSON",()=>download(item.p));}
       else button(card,"Export starting palette",async()=>{const pkg=await request("/api/themes/template/"+item.id);download(pkg);});
-      if(admin&&!item.builtin)button(card,"Remove theme",async()=>{if(!confirm("Remove this local theme? Browsers using it will fall back on their next refresh. No application data is removed."))return;await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");});
+      if(admin&&!item.builtin)button(card,"Remove theme",async()=>{if(!await confirmPortalAction("Remove this local theme? Browsers using it will fall back on their next refresh. No application data is removed."))return;await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");});
       list.append(card);const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);
     }
     select.value=data.default;$("theme-admin").hidden=!admin;$("theme-guest").hidden=!!status.admin;

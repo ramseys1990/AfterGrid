@@ -294,6 +294,11 @@ def main(fixture,exported=None):
             call(old,"/api/setup",{**creds,"token":token,"server_name":"Guided recovery fixture"},201)
             call(old,"/api/admin/first-run",{"modules":[]},202)
             call(old,"/api/admin/households",{"name":"Guided household"})
+            theme=json.loads((original_source/"core/theme-templates.json").read_text())["outpost"]
+            theme_id=theme["theme"]["id"]
+            call(old,"/api/admin/themes/import",theme,201)
+            call(old,"/api/admin/themes/default",{"theme":theme_id})
+            expected_themes={"packages":[theme],"default":theme_id}
             # Images are pre-pulled by CI. Start uses normal native lifecycle
             # without another registry pull.
             for ident in ("kiwix","kopia"):post_job(old,"/api/admin/modules/"+ident+"/start")
@@ -425,6 +430,7 @@ def main(fixture,exported=None):
                     assert promoted["phase"]=="promoted"
                     assert all(core_update.live_core(original)[name]["image"]==candidate_images[name]["image"] for name in prior)
                     assert (original/"core/update-fixture.txt").is_file()
+                    assert call(old,"/api/themes")==expected_themes
                     # Recreate from base Compose, not the trial override. The
                     # promoted images and authoritative state must survive.
                     run(cmd,"up","-d","--no-build","--pull","never","--force-recreate","--wait","--wait-timeout","120","worker","core")
@@ -727,6 +733,7 @@ print(j)
             fresh=client()
             assert call(fresh,"/api/status")["recovery_core_only"]
             assert not call(fresh,"/api/status")["recovery_maintenance"]
+            assert call(fresh,"/api/themes")==expected_themes
             call(fresh,"/api/login",creds)
             assert call(fresh,"/api/households")["households"][0]["name"]=="Guided household"
             assert call(fresh,"/api/admin/kopia/status")["connection"]=="connected"
