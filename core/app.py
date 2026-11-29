@@ -39,7 +39,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes
+    from . import ui_themes, marketplace
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -56,7 +56,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes
+    import ui_themes, marketplace
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -182,6 +182,7 @@ def create_app(data_dir=None):
                     selection TEXT, result TEXT);
                 CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
             """)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
         households.init()
@@ -302,6 +303,30 @@ def create_app(data_dir=None):
     @api.get("/theme-manager.js")
     def theme_manager_script():
         return FileResponse(ROOT / "theme-manager.js", media_type="text/javascript")
+
+    @api.get("/api/admin/marketplace")
+    def marketplace_status(request: Request):
+        require_admin(request)
+        try:
+            with db() as con:
+                value = marketplace.cached(con)
+        except (ValueError, OSError, sqlite3.Error):
+            return {"cached": None, "status": "invalid", "refresh_allowed": False}
+        return {"cached": value, "status": "cached" if value else "empty",
+                "refresh_allowed": not (recovery_core_only or recovery_offline)}
+
+    @api.post("/api/admin/marketplace/refresh")
+    def marketplace_refresh(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            commit, index = marketplace.retrieve()
+            with db() as con:
+                con.execute("BEGIN IMMEDIATE")
+                value = marketplace.store(con, commit, index)
+        except (ValueError, OSError, sqlite3.Error):
+            raise HTTPException(502, "Marketplace refresh failed; previous catalog kept if available") from None
+        return {"cached": value, "status": "refreshed", "refresh_allowed": True}
 
     @api.get("/api/themes")
     def theme_catalog():
