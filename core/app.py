@@ -796,7 +796,7 @@ def create_app(data_dir=None):
         return {"queued":True}
 
     class MapEstimate(BaseModel):
-        build: str = Field(min_length=8,max_length=8)
+        build: str | None = Field(default=None,min_length=8,max_length=8)
         bbox: list[float] = Field(min_length=4,max_length=4)
         zoom: int = Field(ge=0,le=15)
 

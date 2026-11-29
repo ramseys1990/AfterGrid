@@ -33,13 +33,13 @@
   function setBox(next){box=next;fields.forEach((field,i)=>form.elements[field].value=next[i].toFixed(4));draw();}
   function fromInputs(){const next=fields.map(f=>form.elements[f].value===""?NaN:Number(form.elements[f].value));box=next.every(Number.isFinite)&&next[0]<next[2]&&next[1]<next[3]?next:null;draw();}
   function selection(a,b){return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];}
-  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
+  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="custom";});
   canvas.addEventListener("pointermove",event=>{if(anchor){box=selection(anchor,coordinate(event));draw();}});
   canvas.addEventListener("pointerup",event=>{if(!anchor)return;const next=selection(anchor,coordinate(event));anchor=null;if(next[2]-next[0]>.0001&&next[3]-next[1]>.0001)setBox(next);else fromInputs();});
   canvas.addEventListener("pointercancel",()=>{anchor=null;fromInputs();});
-  preset.addEventListener("change",()=>{if(presets[preset.value]){view.value="southeast";setBox(presets[preset.value]);}});
+  preset.addEventListener("change",()=>{if(preset.value==="custom")document.getElementById("map-advanced").open=true;if(presets[preset.value]){view.value="southeast";setBox(presets[preset.value]);}});
   view.addEventListener("change",draw);
-  for(const field of fields)form.elements[field].addEventListener("input",()=>{preset.value="";fromInputs();});
+  for(const field of fields)form.elements[field].addEventListener("input",()=>{preset.value="custom";fromInputs();});
   draw();
   fetch("/map-assets/land.geojson").then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{if(!Array.isArray(data.features))throw Error();land=data.features;draw();}).catch(()=>{document.getElementById("region-help").textContent="Local overview unavailable. Use numeric fields or presets; selection still works on the coordinate grid.";});
 })();

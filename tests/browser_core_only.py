@@ -122,11 +122,12 @@ def main():
                     shot("mobile-library-import")
                     page.locator('[data-ag-resource-tab="maps"]').click()
                     page.locator("#region-preset").select_option("sc")
-                    page.locator('#map-estimate [name="build"]').fill("2025-01-02")
+
                     page.route("**/api/admin/maps/estimate", lambda route: route.fulfill(status=202,json={}))
                     with page.expect_request("**/api/admin/maps/estimate") as estimate:
                         page.locator("#map-estimate button").click()
-                    assert estimate.value.post_data_json["build"]=="20250102"
+                    assert estimate.value.post_data_json["build"] is None
+                    assert estimate.value.post_data_json["bbox"] == [-83.4,31.9,-78.4,35.3]
                     page.unroute("**/api/admin/maps/estimate")
                     page.locator('[data-ag-resource-tab="directory"]').click()
                     page.locator("#location-connections").click()

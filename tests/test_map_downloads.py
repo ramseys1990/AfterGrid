@@ -42,3 +42,17 @@ def test_map_api_requires_admin(tmp_path):
         assert c.get("/api/admin/maps").json()["state"]=="idle"
         assert c.post("/api/admin/maps/download",json={}).status_code==403
         assert c.post("/api/admin/maps/download",json={},headers=origin).status_code==409
+
+
+def test_automatic_build_is_pinned_to_the_estimate(tmp_path, monkeypatch):
+    content = tmp_path / "maps"
+    content.mkdir()
+    manager = m.MapDownloads(tmp_path, content)
+    monkeypatch.setattr(m, "latest_build", lambda: "20260101")
+    manager.log.write_text("for an archive size of 20 MB")
+    commands = []
+    monkeypatch.setattr(manager, "run", lambda args, timeout: commands.append(args))
+    manager.execute({"build": None, "bbox": [-81, 34, -80, 35], "zoom": 12}, "estimating")
+    assert manager.read()["build"] == "20260101"
+    assert manager.read()["state"] == "estimated"
+    assert commands[0][2] == "https://build.protomaps.com/20260101.pmtiles"

@@ -1707,6 +1707,14 @@ async function refreshMaps(){
   const labels={idle:"Choose a map region to get started.",estimating:"Checking download size…",estimated:"Size checked. Review storage before downloading.",downloading:"Downloading regional map…",verifying:"Checking the downloaded map…",complete:"Map downloaded. Restart Offline maps to load it.",failed:"Map operation failed."};
   const state=document.createElement("p");state.textContent=labels[result.state]||result.state;root.append(state);
   if(result.detail&&result.state==="failed"){const p=document.createElement("p");p.textContent=result.detail;root.append(p);}
+  if(result.build&&result.estimate_bytes!==undefined){
+    const p=document.createElement("p");p.textContent="Source build: "+result.build+" · detail level "+result.zoom;root.append(p);
+  }
+  if(result.state==="estimated"&&result.bbox?.length===4){
+    const p=document.createElement("p");
+    p.textContent="Estimated coverage (west, south, east, north): "+result.bbox.join(", ");
+    root.append(p);
+  }
   if(result.estimate_bytes!==undefined){const p=document.createElement("p");p.textContent="Estimated archive: "+bytes(result.estimate_bytes)+" (approximate; extra space required)";root.append(p);}
   const free=document.createElement("p");free.textContent="Available storage: "+bytes(result.free_bytes);root.append(free);
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
@@ -1719,12 +1727,22 @@ async function refreshMaps(){
 $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
-  try{await api("/api/admin/maps/estimate",{build:v.build.replaceAll("-",""),bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
+  if(!v.west||!v.south||!v.east||!v.north){$("map-advanced").open=true;error("Choose a named region or provide all four boundaries.");return;}
+  error("");
+  try{await api("/api/admin/maps/estimate",{build:v.build?v.build.replaceAll("-",""):null,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom)});await refreshMaps();}
   catch(e){error(e.message);}
 });
 $("map-download").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Download this regional archive? Internet and free storage are required."))return;
-  try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
+  try{
+    const estimate=await api("/api/admin/maps"),form=$("map-estimate").elements;
+    const bounds=["west","south","east","north"].map(key=>form[key].value);
+    if(bounds.some(Boolean)&&(!estimate.bbox||bounds.some((value,index)=>!value||Number(value)!==estimate.bbox[index])||Number(form.zoom.value)!==estimate.zoom||(form.build.value&&form.build.value.replaceAll("-","")!==estimate.build))){
+      error("The region or settings changed. Check the download size again.");
+      return;
+    }
+    if(!await confirmPortalAction("Download the estimated regional archive? Internet and free storage are required."))return;
+    await api("/api/admin/maps/download",{});await refreshMaps();
+  }catch(e){error(e.message);}
 });
 async function refreshRoutingData(){
   const r=await api("/api/admin/routing-data");if(!status?.admin)return;
