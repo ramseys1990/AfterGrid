@@ -46,7 +46,9 @@ def serve():
     import uvicorn
     # Only the explicitly reviewed draft ref changes. Native HTTPS paths and
     # validation remain untouched. No arbitrary URL or injected catalog bytes.
-    if os.environ.get("AFTERGRID_TEST_PUBLISHED_CONTENT")!="1":
+    if os.environ.get("AFTERGRID_TEST_MAP_PRESET")=="1":
+        marketplace.resolve_commit=lambda:"4ef2ea66d66e6137c48c1d4bee1bc95a444a5f4e"
+    elif os.environ.get("AFTERGRID_TEST_PUBLISHED_CONTENT")!="1":
         marketplace.resolve_commit=lambda:COMMIT
     def worker(path,payload=None,timeout=20):
         if path=="/modules" and payload is None:
