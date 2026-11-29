@@ -6,6 +6,8 @@ import os
 import re
 import shutil
 import subprocess
+import stat
+import struct
 import threading
 import time
 from pathlib import Path
@@ -32,6 +34,38 @@ def validate(build,bbox,zoom):
         raise ValueError("Select a smaller region (maximum 25 degrees per side and 200 square degrees)")
     if not 0<=zoom<=15:
         raise ValueError("Zoom must be 0–15")
+
+def archive_identity(path):
+    """Local file identity, not a cryptographic trust claim."""
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or not 127<=info.st_size:
+        raise ValueError("Invalid local PMTiles archive")
+    return [info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns]
+
+def archive_bounds(path):
+    # PMTiles v3 fixed 127-byte header. Only declared bounding extent,
+    # not an assertion that every tile within the rectangle is present.
+    before=archive_identity(path)
+    with path.open("rb") as stream:header=stream.read(127)
+    if len(header)!=127 or header[:8]!=b"PMTiles\x03":
+        raise ValueError("Unsupported local PMTiles header")
+    west,south,east,north=[value/10**7 for value in struct.unpack_from("<iiii",header,102)]
+    if not -180<=west<east<=180 or not -90<=south<north<=90 or header[100]>header[101] or header[101]>31:
+        raise ValueError("Invalid local PMTiles bounds")
+    if archive_identity(path)!=before:
+        raise ValueError("Local archive changed")
+    return {"bbox":[west,south,east,north],"min_zoom":header[100],"max_zoom":header[101],"identity":before}
+
+def local_coverage(path,job):
+    if not path.exists() and not path.is_symlink():
+        return {"state":"missing"}
+    try:
+        bounds=archive_bounds(path)
+    except (OSError,ValueError):
+        return {"state":"unverified"}
+    verified=job.get("state")=="complete" and job.get("verified_archive")==bounds["identity"]
+    return {"state":"verified" if verified else "declared",
+            "bbox":bounds["bbox"],"min_zoom":bounds["min_zoom"],"max_zoom":bounds["max_zoom"]}
 
 def estimate_bytes(log):
     # Upstream humanize.Bytes uses decimal SI units; estimate is rounded and
@@ -93,7 +127,8 @@ class MapDownloads:
                     p=self.content/name
                     if p.is_file() and not p.is_symlink():
                         files.append({"name":name,"size_bytes":p.stat().st_size})
-            return {**job,"output":output,"files":files,"free_bytes":free}
+            return {**{k:v for k,v in job.items() if k!="verified_archive"},"output":output,"files":files,"free_bytes":free,
+                    "coverage":local_coverage(self.content/"region.pmtiles",job)}
 
     def storage(self):
         if not self.content.is_dir() or not os.access(self.content,os.W_OK):
@@ -115,6 +150,14 @@ class MapDownloads:
                 raise ValueError("A map operation is running")
             self.storage()
             self.launch({"build":build,"bbox":bbox,"zoom":zoom},"estimating")
+
+    def verify_local(self):
+        with self.lock:
+            if self.read()["state"] in ACTIVE:
+                raise ValueError("A map operation is running")
+            path=self.content/"region.pmtiles"
+            archive_bounds(path)
+            self.launch({"operation":"verify-local"},"verifying")
 
     def download(self):
         with self.lock:
@@ -157,6 +200,15 @@ class MapDownloads:
     def execute(self,job,phase):
         import tempfile
         try:
+            if job.get("operation")=="verify-local":
+                path=self.content/"region.pmtiles"
+                before=archive_bounds(path)
+                self.run(["pmtiles","verify",str(path)],300)
+                if archive_bounds(path)!=before:
+                    raise ValueError("Local archive changed during verification")
+                with self.lock:
+                    self.write({**job,"state":"complete","verified_archive":before["identity"],"detail":"Local PMTiles structure verified"})
+                return
             with tempfile.TemporaryDirectory(prefix=".extract-",dir=self.content) as tmp:
                 path=Path(tmp)/"archive.pmtiles"
                 if phase=="estimating":
@@ -172,10 +224,13 @@ class MapDownloads:
                 if not path.is_file() or path.is_symlink() or not 0<path.stat().st_size<=LIMIT:
                     raise ValueError("Invalid archive output")
                 self.run(["pmtiles","verify",str(path)],300)
+                archive_bounds(path)
                 os.chmod(path,0o644)
-                os.link(path,self.content/"region.pmtiles")
+                dest=self.content/"region.pmtiles"
+                os.link(path,dest)
+                identity=archive_identity(dest)
                 with self.lock:
-                    self.write({**job,"state":"complete","detail":"Verified archive published; restart Maps to load it"})
+                    self.write({**job,"state":"complete","verified_archive":identity,"detail":"Verified archive published; restart Maps to load it"})
         except Exception as exc:
             with self.lock:
                 self.write({**job,"state":"failed","detail":str(exc)[:240]})
