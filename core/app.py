@@ -183,6 +183,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS ui_themes (id TEXT PRIMARY KEY, package TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ui_appearance (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS marketplace_theme_receipts (id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, package_sha256 TEXT NOT NULL, commit_sha TEXT NOT NULL);
             """)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
         households.init()
@@ -308,6 +309,30 @@ def create_app(data_dir=None):
     def marketplace_script():
         return FileResponse(ROOT / "marketplace.js", media_type="text/javascript")
 
+    class MarketplaceThemeSelection(BaseModel):
+        id: str = Field(min_length=1,max_length=64)
+        version: str = Field(min_length=1,max_length=20)
+        sha256: str = Field(min_length=64,max_length=64)
+
+    @api.post("/api/admin/marketplace/themes/install", status_code=201)
+    def marketplace_theme_install(payload: MarketplaceThemeSelection, request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            commit,index = marketplace.retrieve()
+            entry = marketplace.select_theme(index,payload.id,payload.version,payload.sha256,api.version)
+            with db() as con:
+                previous = marketplace.cached(con)
+                marketplace.transition(previous["index"] if previous else None,index)
+            package = marketplace.download_theme(commit,entry)
+            with db() as con:
+                con.execute("BEGIN IMMEDIATE")
+                return marketplace.install_theme(con,commit,index,entry,package)
+        except marketplace.SelectionChanged as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Theme verification or download failed; existing themes were kept") from None
+
     @api.get("/api/admin/marketplace")
     def marketplace_status(request: Request):
         require_admin(request)
@@ -398,6 +423,7 @@ def create_app(data_dir=None):
             con.execute("BEGIN IMMEDIATE")
             if not con.execute("DELETE FROM ui_themes WHERE id=?",(payload.theme,)).rowcount:
                 raise HTTPException(404,"Theme not found")
+            con.execute("DELETE FROM marketplace_theme_receipts WHERE id=?",(payload.theme,))
             con.execute("UPDATE ui_appearance SET theme='overwatch' WHERE id=1 AND theme=?",(payload.theme,))
         return {"removed":payload.theme}
 
