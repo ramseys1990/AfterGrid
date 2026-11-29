@@ -189,3 +189,41 @@ def test_pack_estimation_is_dry_run_and_never_revokes_previous_map(tmp_path,monk
     with pytest.raises(ValueError):manager.download()
     assert m.pack_archive_name("us/sc")!=m.pack_archive_name("us-sc")
     assert m.ARCHIVE_NAME.fullmatch(m.pack_archive_name("A/"*70))
+
+
+def test_confirmed_pack_download_retains_completed_regions_after_failure(tmp_path,monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=10*m.LIMIT))
+    regions=[{"id":"a","name":"A","bbox":[0,0,1,1]},{"id":"b","name":"B","bbox":[1,1,2,2]}]
+    count=[]
+    def native(args,seconds):
+        if "--dry-run" in args:
+            manager.log.write_text("for an archive size of 2 MB")
+        elif args[1]=="extract":
+            count.append(args)
+            if len(count)==2:raise ValueError("interrupted")
+            Path(args[3]).write_bytes(archive_header())
+    monkeypatch.setattr(manager,"run",native)
+    def sync(job,phase):
+        manager.write({**job,"state":phase})
+        manager.execute(job,phase)
+    monkeypatch.setattr(manager,"launch",sync)
+    manager.estimate_pack("20260101",12,regions)
+    token=manager.read()["pack_token"]
+    with pytest.raises(ValueError):manager.download_pack("0"*32)
+    assert not count
+    manager.download_pack(token)
+    result=manager.status()
+    assert result["state"]=="failed" and result["completed"]==["a"]
+    assert result["archives"][0]["coverage"]["state"]=="verified"
+    assert not (content/m.pack_archive_name("b")).exists()
+    assert not list(content.glob(".extract-*"))
+    with pytest.raises(ValueError):manager.download_pack(token)
+    manager.estimate_pack("20260101",12,regions[1:])
+    manager.download_pack(manager.read()["pack_token"])
+    assert manager.status()["state"]=="pack-complete"
+    assert len(manager.status()["archives"])==2
+    assert all(x["coverage"]["state"]=="verified" for x in manager.status()["archives"])

@@ -1,6 +1,7 @@
 """One regional extract at a time, using the upstream pmtiles CLI."""
 import datetime
 import hashlib
+import secrets
 import json
 import math
 import os
@@ -199,7 +200,11 @@ class MapDownloads:
             receipts[old.get("archive","region.pmtiles")]=old["verified_archive"]
         # Never preserve a receipt for an archive currently being verified or
         # published, or one whose local file identity has changed.
-        if job.get("operation")!="estimate-pack":
+        if job.get("operation") in ("estimate-pack","download-pack"):
+            # Only internally published archive identities are added; validate below.
+            for name,identity in job.get("published_receipts",{}).items():
+                receipts[name]=identity
+        else:
             target=archive_target(job.get("archive","region.pmtiles"))
             receipts.pop(target,None)
             if job.get("state")=="complete" and job.get("verified_archive"):
@@ -244,7 +249,7 @@ class MapDownloads:
                     p=self.content/name
                     if p.is_file() and not p.is_symlink():
                         files.append({"name":name,"size_bytes":p.stat().st_size})
-            return {**{k:v for k,v in job.items() if k not in ("verified_archive","archive_receipts")},"output":output,"files":files,"free_bytes":free,
+            return {**{k:v for k,v in job.items() if k not in ("verified_archive","archive_receipts","published_receipts")},"output":output,"files":files,"free_bytes":free,
                     "archives":local_archives(self.content,job),
                     "storage_estimate":storage_estimate(job["estimate_bytes"],free) if job.get("state")=="estimated" else None,
                     "pack_storage_estimate":pack_storage_estimate(job["pack_items"],free) if job.get("state")=="pack-estimated" else None,
@@ -293,7 +298,7 @@ class MapDownloads:
                               "archive":name,"build":build,"zoom":zoom})
             if len(local_archives(self.content,self.read()))+len(items)>MAX_LISTED_ARCHIVES:
                 raise ValueError("Local map archive limit reached")
-            self.launch({"operation":"estimate-pack","pack_items":items},"estimating")
+            self.launch({"operation":"estimate-pack","pack_items":items,"pack_token":secrets.token_hex(16)},"estimating")
 
     def verify_local(self,archive="region.pmtiles"):
         with self.lock:
@@ -311,6 +316,72 @@ class MapDownloads:
             self.storage(job.get("archive","region.pmtiles"))
             self.check_space(job["estimate_bytes"])
             self.launch(job,"downloading")
+
+    def download_pack(self,token):
+        with self.lock:
+            job=self.read()
+            if job.get("state")!="pack-estimated" or not isinstance(token,str) or token!=job.get("pack_token"):
+                raise ValueError("Review the current pack estimate first")
+            items=job["pack_items"]
+            if not 1<=len(items)<=MAX_PACK_REGIONS:
+                raise ValueError("Invalid pack estimate")
+            for item in items:
+                self.storage(item["archive"])
+                validate(item["build"],item["bbox"],item["zoom"])
+            if len(local_archives(self.content,job))+len(items)>MAX_LISTED_ARCHIVES:
+                raise ValueError("Local map archive limit reached")
+            if not pack_storage_estimate(items,shutil.disk_usage(self.content).free)["fits"]:
+                raise ValueError("Pack exceeds available storage or native archive limit")
+            self.launch({**job,"operation":"download-pack","completed":[],"published_receipts":{}},"downloading")
+
+    def acquire_pack(self,job):
+        import tempfile
+        completed=[]
+        receipts={}
+        items=job["pack_items"]
+        for index,item in enumerate(items):
+            if self.stop.is_set():
+                raise ValueError("Map pack interrupted; review remaining regions")
+            self.storage(item["archive"])
+            # Recheck all remaining estimates against actual current free space.
+            if not pack_storage_estimate(items[index:],shutil.disk_usage(self.content).free)["fits"]:
+                raise ValueError("Insufficient storage for remaining pack regions")
+            self.log.write_text("")
+            with self.lock:
+                self.write({**job,"state":"downloading","completed":completed,
+                            "published_receipts":receipts,"current_region":item["name"],
+                            "detail":f"Downloading {index+1} of {len(items)} map regions"})
+            with tempfile.TemporaryDirectory(prefix=".extract-",dir=self.content) as tmp:
+                path=Path(tmp)/"archive.pmtiles"
+                self.run(command(item,path,True),60)
+                current=estimate_bytes(self.log.read_text(errors="replace"))
+                if current>item["estimate_bytes"]:
+                    raise ValueError("Provider estimate increased; review remaining regions again")
+                self.check_space(current)
+                self.log.write_text("")
+                self.run(command(item,path),3600)
+                with self.lock:
+                    self.write({**job,"state":"verifying","completed":completed,
+                                "published_receipts":receipts,"current_region":item["name"],
+                                "detail":f"Verifying {index+1} of {len(items)} map regions"})
+                if not path.is_file() or path.is_symlink() or not 0<path.stat().st_size<=LIMIT:
+                    raise ValueError("Invalid archive output")
+                self.run(["pmtiles","verify",str(path)],300)
+                archive_bounds(path)
+                if self.stop.is_set():
+                    raise ValueError("Map pack interrupted")
+                os.chmod(path,0o644)
+                dest=self.content/archive_target(item["archive"])
+                os.link(path,dest)
+                receipts[item["archive"]]=archive_identity(dest)
+                completed.append(item["id"])
+                with self.lock:
+                    self.write({**job,"state":"downloading","completed":completed,
+                                "published_receipts":receipts,
+                                "detail":f"Verified {len(completed)} of {len(items)} map regions"})
+        with self.lock:
+            self.write({**job,"state":"pack-complete","completed":completed,
+                        "published_receipts":receipts,"detail":"All selected map archives verified and retained"})
 
     def check_space(self,size):
         estimate=storage_estimate(size,shutil.disk_usage(self.content).free)
@@ -344,6 +415,9 @@ class MapDownloads:
     def execute(self,job,phase):
         import tempfile
         try:
+            if job.get("operation")=="download-pack":
+                self.acquire_pack(job)
+                return
             if job.get("operation")=="estimate-pack":
                 estimates=[]
                 with tempfile.TemporaryDirectory(prefix=".extract-",dir=self.content) as tmp:
@@ -358,7 +432,7 @@ class MapDownloads:
                             self.write({**job,"state":"estimating","detail":f"Estimated {len(estimates)} of {len(job['pack_items'])} map regions"})
                 with self.lock:
                     self.write({**job,"pack_items":estimates,"state":"pack-estimated",
-                                "detail":"Pack size review; download regions individually for now"})
+                                "detail":"Review estimated pack size before confirming download"})
                 return
             if job.get("operation")=="verify-local":
                 path=map_archive_path(self.content,job.get("archive","region.pmtiles"))
@@ -394,4 +468,5 @@ class MapDownloads:
                     self.write({**job,"state":"complete","verified_archive":identity,"detail":"Verified archive published; open Offline Maps to view it"})
         except Exception as exc:
             with self.lock:
-                self.write({**job,"state":"failed","detail":str(exc)[:240]})
+                current=self.read() if job.get("operation")=="download-pack" else job
+                self.write({**current,"state":"failed","detail":str(exc)[:240]})

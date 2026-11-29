@@ -1648,8 +1648,15 @@ async function refreshMaps(){
   if(result.pack_storage_estimate){
     const e=result.pack_storage_estimate;
     for(const item of result.pack_items){const p=document.createElement("p");p.textContent=item.name+" — "+bytes(item.estimate_bytes);root.append(p);}
-    const p=document.createElement("p");p.textContent="Estimated retained archives: "+bytes(e.archive_bytes)+". Required free space: "+bytes(e.required_free_bytes)+". "+(e.fits?"Estimated space available.":"Reduce scope or free storage.")+(e.overlapping_bounds.length?" Some bounds overlap; estimate includes all archive bytes.":"")+" No combined download yet.";root.append(p);
+    const p=document.createElement("p");p.textContent="Estimated retained archives: "+bytes(e.archive_bytes)+". Required free space: "+bytes(e.required_free_bytes)+". "+(e.fits?"Estimated space available.":"Reduce scope or free storage.")+(e.overlapping_bounds.length?" Some bounds overlap; estimate includes all archive bytes.":"");root.append(p);
   }
+  if(Array.isArray(result.completed)&&Array.isArray(result.pack_items)){
+    const progress=document.createElement("p");progress.textContent=result.completed.length+" of "+result.pack_items.length+" regions verified"+(result.current_region?" · "+result.current_region:"");root.append(progress);
+  }
+  const packButton=$("map-pack-download");
+  packButton.hidden=result.state!=="pack-estimated";
+  packButton.disabled=!result.pack_storage_estimate?.fits||!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance);
+  packButton.dataset.token=result.pack_token||"";
   $("map-download").hidden=result.state!=="estimated";
   $("map-download").disabled=result.storage_estimate?.fits===false;
   window.dispatchEvent(new CustomEvent("aftergrid-map-coverage",{detail:{...result,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
@@ -1663,6 +1670,14 @@ $("map-estimate").addEventListener("submit",async event=>{
 $("region-verify").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Verify the existing local map archive? This is a read-only native structure check."))return;
   try{await api("/api/admin/maps/verify-local",{});await refreshMaps();}catch(e){error(e.message);}
+});
+$("map-pack-download").addEventListener("click",async()=>{
+  const button=$("map-pack-download"),token=button.dataset.token;
+  if(button.disabled||!token)return;
+  if(!await confirmPortalAction("Download the reviewed map pack? Internet and free storage are required. Completed maps will be kept if a later region fails."))return;
+  button.disabled=true;
+  try{await api("/api/admin/maps/pack-download",{token});await refreshMaps();}
+  catch(e){error(e.message);await refreshMaps();}
 });
 $("map-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download this regional archive? Internet and free storage are required."))return;

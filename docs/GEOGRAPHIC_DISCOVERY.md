@@ -56,3 +56,7 @@ Geofabrik's official combined US South, Northeast, Midwest, West and Pacific ext
 Free public OpenStreetMap extracts (ODbL; preserve contributor attribution); no paid geocoding/routing API, no public exposure, no new service, no automatic module installation or graph activation. All external data is untrusted; native validated path construction, explicit admin admission, size/checksum and storage guards remain authoritative. Discovery should work with WAN unavailable after a valid cache has been saved. No assumption that user location or search requires transmitting personal coordinates upstream.
 
 Implementation order: G1/G2 first, G3 official combined and curated group selection, G4 safe estimates, G5 measured multi-region storage/graph support, G6 integrated acceptance. Coordinate with existing M2 automation and merge small vertical slices; do not block the original M2 exit on an unlimited multi-region graph rewrite. No new M3 executable module scope.
+
+### Pack acquisition follow-on
+
+A selected map pack is estimated with native bounded dry runs, then confirmed with the exact current estimate token. Process at most twelve selected regions sequentially; recheck free space and upstream size before each transfer; never overwrite existing archives. A failure stops the sequence and retains completed verified archives. Retry by reviewing only the remaining regions; do not silently retry or replace a completed archive. Routing pack admission, exact overlap elimination, continuous tile presentation and actual recovery remain separate acceptance items.

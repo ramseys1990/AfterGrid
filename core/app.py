@@ -1119,6 +1119,20 @@ def create_app(data_dir=None):
             raise HTTPException(400,str(exc)) from None
         return {"queued":True}
 
+    class MapPackConfirmation(BaseModel):
+        token: str = Field(min_length=32,max_length=32)
+
+    @api.post("/api/admin/maps/pack-download",status_code=202)
+    def map_pack_download(payload: MapPackConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                maps.download_pack(payload.token)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from None
+        return {"queued":True}
+
     @api.get("/api/admin/maps")
     def map_status(request: Request):
         require_admin(request)
