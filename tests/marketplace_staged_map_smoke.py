@@ -35,7 +35,10 @@ def prepare(root):
     with core(root) as client:
         client.request("/api/setup",{**CREDS,"token":"disposable-map-catalog","server_name":"Map test"},201)
         cache=client.request(PATH+"/refresh",{})["cached"]
-        assert cache["commit"]==COMMIT and cache["index"]["catalog"]["revision"]==3
+        if os.environ.get("AFTERGRID_TEST_PUBLISHED_MAP")=="1":
+            assert cache["index"]["catalog"]["revision"]>=3
+        else:
+            assert cache["commit"]==COMMIT and cache["index"]["catalog"]["revision"]==3
         row=next(x for x in cache["index"]["catalog"]["packages"] if x["manifest"]["id"]==IDENT)
         assert row["manifest_sha256"]==SHA
         assert row["manifest"]["acquisition"]["bbox"]==BBOX
@@ -58,7 +61,7 @@ def prepare(root):
     exported=export_database(root/"state",1)
     shutil.copytree(exported,root/"export")
     clear_export(root/"state",1)
-    print("Real draft map listing, separate native estimate and download, verified local extent passed.",flush=True)
+    print("Real map listing, separate native estimate and download, verified local extent passed.",flush=True)
 
 def verify(root):
     assert {name for _,name in socket.if_nameindex()}=={"lo"}
@@ -94,5 +97,8 @@ def verify(root):
     print("Disconnected copied map re-verification and restored cached preset passed.",flush=True)
 
 if __name__=="__main__":
-    os.environ["AFTERGRID_TEST_MAP_PRESET"]="1"
+    if os.environ.get("AFTERGRID_TEST_PUBLISHED_MAP")=="1":
+        os.environ["AFTERGRID_TEST_PUBLISHED_CONTENT"]="1"
+    else:
+        os.environ["AFTERGRID_TEST_MAP_PRESET"]="1"
     {"prepare":prepare,"verify":verify}[sys.argv[1]](Path(sys.argv[2]))
