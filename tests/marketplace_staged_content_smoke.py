@@ -46,7 +46,8 @@ def serve():
     import uvicorn
     # Only the explicitly reviewed draft ref changes. Native HTTPS paths and
     # validation remain untouched. No arbitrary URL or injected catalog bytes.
-    marketplace.resolve_commit=lambda:COMMIT
+    if os.environ.get("AFTERGRID_TEST_PUBLISHED_CONTENT")!="1":
+        marketplace.resolve_commit=lambda:COMMIT
     def worker(path,payload=None,timeout=20):
         if path=="/modules" and payload is None:
             return 200,[{"id":"kiwix","status":"running","name":"Kiwix",
@@ -86,16 +87,18 @@ def prepare(root):
         client.request("/api/setup",{**CREDS,"token":"disposable-content-catalog","server_name":"Content test"},201)
         assert client.request(PATH)["status"]=="empty"
         cached=client.request(PATH+"/refresh",{})["cached"]
-        assert cached["commit"]==COMMIT
+        published=os.environ.get("AFTERGRID_TEST_PUBLISHED_CONTENT")=="1"
+        if not published:assert cached["commit"]==COMMIT
         catalog=cached["index"]["catalog"]
-        assert catalog["revision"]==2
-        assert len(catalog["packages"])==2
+        assert catalog["revision"]>=2 if published else catalog["revision"]==2
         selections=[]
         for row in catalog["packages"]:
             m=row["manifest"]
             a=m["acquisition"]
+            if a["kind"]!="kiwix-zim" or a["key"] not in expected:continue
             assert (a["size_bytes"],a["sha256"])==expected[a["key"]]
             selections.append({"id":m["id"],"version":m["version"],"sha256":row["manifest_sha256"],"confirmed":True})
+        assert len(selections)==len(expected)
         for payload in selections:
             client.request(PATH+"/acquire",{**payload,"confirmed":False},400)
             client.request(PATH+"/acquire",{**payload,"sha256":"0"*64},409)
@@ -110,7 +113,7 @@ def prepare(root):
     target=root/"export"
     shutil.copytree(exported,target)
     clear_export(state,1)
-    print("Actual draft GitHub index, native API admission, pinned downloads and recovery export passed.",flush=True)
+    print("Actual "+("published main-ref" if published else "draft")+" GitHub index, native API admission, pinned downloads and recovery export passed.",flush=True)
 
 def verify(root):
     # Existing independent no-network restore/removal/read test copies the
