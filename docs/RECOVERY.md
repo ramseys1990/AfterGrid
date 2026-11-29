@@ -366,3 +366,5 @@ Use the trusted recovery tools from the same release as the source. Use a separa
 ### Evidence carried forward
 
 [Core checks 46208397492](https://github.com/ramseys1990/AfterGrid/actions/runs/46208397492) passed guided native recovery and the lifecycle smoke on the closeout PR. Its disconnected step was skipped. [Core checks 45513492158](https://github.com/ramseys1990/AfterGrid/actions/runs/45513492158) passed the older representative disconnected archive import and the full workflow. The Phase 3 CT116 restore and Phase 4 phone and desktop offline LAN checks remain valid for their recorded scopes. A fresh CT115 package and clean physical Proxmox rehearsal on the deployed closeout revision still need live evidence. Bare-metal verification remains deferred.
+
+The [Phase 4 closeout main-branch run 46210204496](https://github.com/ramseys1990/AfterGrid/actions/runs/46210204496) also passed the disconnected replacement archive step. This run used the deployed closeout runtime with subsequent documentation changes. The tested source package was generated from disposable fixtures. The fresh CT115 capture and physical replacement rehearsal remain open.
