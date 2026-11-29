@@ -1,0 +1,97 @@
+import copy
+import json
+from fastapi.testclient import TestClient
+import pytest
+from core import geographic_index as g
+from core.app import create_app
+
+PATH="/api/admin/geography"
+ORIGIN={"Origin":"http://testserver"}
+CREDS={"username":"admin","password":"disposable test password"}
+
+def feature(ident,name,parent=None,url=None,codes=None):
+    return {"type":"Feature","geometry":None,"properties":{"id":ident,"name":name,"parent":parent,
+        "urls":{"pbf":url} if url else {},"iso3166-2":codes or []}}
+
+def fixture():
+    return {"type":"FeatureCollection","features":[
+        feature("north-america","North America"),
+        feature("us","United States","north-america"),
+        feature("us/sc","South Carolina","us",g.HOST+"/north-america/us/south-carolina/south-carolina-latest.osm.pbf",["US-SC"]),
+        feature("us/nc","North Carolina","us",g.HOST+"/north-america/us/north-carolina-latest.osm.pbf",["US-NC"]),
+        feature("europe","Europe"),
+        feature("example","Québec","missing-parent",g.HOST+"/north-america/canada/quebec-latest.osm.pbf"),
+        feature("invalid","Unsupported","europe","https://evil.invalid/europe/file-latest.osm.pbf")]}
+
+def test_index_search():
+    rows=g.normalize(g.parse(json.dumps(fixture()).encode()))
+    result=g.search(rows,"United States Carolina")
+    assert result["total"]==2
+    assert g.search(rows,"US-SC")["regions"][0]["id"]=="us/sc"
+    assert g.search(rows,"quebec")["regions"][0]["name"]=="Québec"
+    assert g.search(rows,"invalid")["regions"][0]["path"] is None
+    assert g.search(rows,"North Carolina")["regions"][0]["path"]=="/north-america/us/north-carolina/north-carolina-latest.osm.pbf"
+    assert g.search(rows,"",0,2)["total"]==7
+    assert len(g.search(rows,"",2,2)["regions"])==2
+
+@pytest.mark.parametrize("url",[
+    "https://evil.invalid/europe/liechtenstein-latest.osm.pbf",
+    "http://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf",
+    g.HOST+":443/europe/liechtenstein-latest.osm.pbf",
+    g.HOST+"/europe/../liechtenstein-latest.osm.pbf",
+    g.HOST+"/europe/%2e%2e/liechtenstein-latest.osm.pbf",
+    g.HOST+"/europe/liechtenstein-latest.osm.pbf?x=1",
+    g.HOST+"/europe/liechtenstein-latest.osh.pbf",
+    g.HOST+"/europe/liechtenstein-260101.osm.pbf",
+])
+def test_reject_unapproved_provider_paths(url):
+    with pytest.raises(ValueError):g.public_path(url)
+
+def test_invalid_index():
+    doc=fixture()
+    bad=copy.deepcopy(doc);bad["features"].append(bad["features"][0])
+    with pytest.raises(ValueError):g.normalize(bad)
+    bad=copy.deepcopy(doc);bad["features"][0]["properties"]["parent"]="us/sc"
+    with pytest.raises(ValueError):g.normalize(bad)
+    with pytest.raises(ValueError):g.parse(b'{"features":[],"features":[]}')
+    with pytest.raises(ValueError):g.parse(b"x"*(g.MAX_BYTES+1))
+    with pytest.raises(ValueError):g.parse(b'['*3000+b']'*3000)
+    with pytest.raises(ValueError):g.normalize({"type":"FeatureCollection","features":[]})
+
+def test_cache_and_admin_guards(tmp_path,monkeypatch):
+    (tmp_path/"setup-token").write_text("token")
+    calls=[]
+    rows=g.normalize(fixture())
+    active={"result":(rows,'"v1"',"Sat, 28 Nov 2026 12:00:00 GMT")}
+    def fetch(etag=None,modified=None):
+        calls.append((etag,modified))
+        if active["result"]=="error":raise ValueError("bad upstream")
+        return active["result"]
+    monkeypatch.setattr(g,"fetch",fetch)
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.get(PATH).status_code==401
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==401
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        fallback=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert fallback["source"]=="built-in" and fallback["regions"][0]["id"]=="sc"
+        assert not calls
+        assert client.post(PATH+"/refresh").status_code==403
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        saved=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert saved["source"]=="cached" and saved["regions"][0]["id"]=="us/sc"
+        assert calls==[(None,None)]
+        active["result"]=None
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        assert calls[-1][0]=='"v1"'
+        active["result"]="error"
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==502
+        assert client.get(PATH,params={"q":"South Carolina"}).json()["regions"]==saved["regions"]
+        assert client.get(PATH,params={"limit":1000}).status_code==400
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE","1")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/login",json=CREDS,headers=ORIGIN).status_code==200
+        before=len(calls)
+        result=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert result["regions"]==saved["regions"] and result["refresh_allowed"] is False
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==409
+        assert len(calls)==before
