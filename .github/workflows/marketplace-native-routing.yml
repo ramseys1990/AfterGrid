@@ -1,0 +1,38 @@
+name: Marketplace live routing acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/marketplace_native_routing_smoke.py
+      - .github/workflows/marketplace-native-routing.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build existing native core
+        run: docker build -t aftergrid-m2-routing:smoke core
+      - name: Diagnose official provider connectivity (no credentials)
+        run: |
+          getent ahosts download.geofabrik.de || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 10 --max-time 20 -4 -I https://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 10 --max-time 20 -6 -I https://download.geofabrik.de/europe/liechtenstein-latest.osm.pbf || true
+      - name: Acquire actual official PBF with native metadata and integrity checks
+        run: |
+          mkdir "$RUNNER_TEMP/m2-routing"
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
+            aftergrid-m2-routing:smoke python /smoke.py prepare /fixture
+      - name: Verify actual PBF without external networking
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
+            aftergrid-m2-routing:smoke python /smoke.py verify /fixture
+      - name: Clean disposable fixture
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/m2-routing"
