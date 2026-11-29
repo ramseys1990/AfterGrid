@@ -227,3 +227,77 @@ def store(con, commit, index):
     con.execute("INSERT INTO marketplace_cache VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET commit_sha=excluded.commit_sha,refreshed_at=excluded.refreshed_at,index_json=excluded.index_json",
                 (commit, refreshed, canonical(index).decode("ascii")))
     return cached(con)
+
+
+class SelectionChanged(ValueError):
+    """The administrator must review a current listing before proceeding."""
+
+def select_theme(index, ident, release, sha256, core_version):
+    validate(index)
+    match(ident, IDENT, 64)
+    version(release)
+    match(sha256, SHA)
+    # Development builds use the same numeric core API version as their base.
+    current = version(core_version.removesuffix("-dev"))
+    for entry in index["catalog"]["packages"]:
+        manifest = entry["manifest"]
+        if (manifest["id"], manifest["version"]) != (ident, release):
+            continue
+        if manifest["artifact"]["sha256"] != sha256:
+            raise SelectionChanged("Package changed; refresh and review the listing")
+        c = manifest["compatibility"]
+        if not version(c["core_min"]) <= current < version(c["core_max_exclusive"]):
+            raise SelectionChanged("Theme is incompatible with this core version")
+        return entry
+    raise SelectionChanged("Theme version is no longer listed; refresh the catalog")
+
+def download_theme(commit, entry):
+    try:
+        from . import ui_themes
+    except ImportError:
+        import ui_themes
+    match(commit, COMMIT)
+    m = entry["manifest"]
+    art = m["artifact"]
+    match(art["sha256"], SHA)
+    target = "themes/" + art["sha256"] + ".json"
+    if entry["target"] != target:
+        fail()
+    try:
+        raw = fetch(RAW_BASE + commit + "/catalog/" + target, art["size_bytes"])
+    except TransportError as exc:
+        raise ValueError("Incomplete theme download") from exc
+    if len(raw) != art["size_bytes"] or digest(raw) != art["sha256"]:
+        fail("Theme integrity check failed")
+    package = ui_themes.parse(raw)
+    if (package["theme"]["id"], package["theme"]["name"], package["version"], package["license"]) != (
+        m["id"], m["name"], m["version"], m["license"]
+    ):
+        fail("Theme identity differs from listing")
+    return package
+
+def install_theme(con, commit, index, entry, package):
+    """Use the existing theme table; receipts protect local imports from overwrite."""
+    try:
+        from . import ui_themes
+    except ImportError:
+        import ui_themes
+    ui_themes.validate(package)
+    m = entry["manifest"]
+    ident = m["id"]
+    current = con.execute("SELECT package FROM ui_themes WHERE id=?", (ident,)).fetchone()
+    receipt = con.execute("SELECT package_sha256 FROM marketplace_theme_receipts WHERE id=?", (ident,)).fetchone()
+    if current is not None:
+        old = ui_themes.parse(current[0].encode("utf-8"))
+        if receipt is None or receipt[0] != digest(canonical(old)):
+            raise SelectionChanged("A local theme already uses this ID; remove it first")
+        if version(package["version"]) <= version(old["version"]):
+            raise SelectionChanged("Only a newer marketplace theme version can replace an installed one")
+    elif con.execute("SELECT COUNT(*) FROM ui_themes").fetchone()[0] >= ui_themes.MAX_CUSTOM:
+        raise SelectionChanged("Local theme limit reached")
+    store(con, commit, index)
+    con.execute("INSERT INTO ui_themes VALUES (?,?) ON CONFLICT(id) DO UPDATE SET package=excluded.package",
+                (ident, json.dumps(package, ensure_ascii=False)))
+    con.execute("INSERT INTO marketplace_theme_receipts VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version, artifact_sha256=excluded.artifact_sha256, package_sha256=excluded.package_sha256, commit_sha=excluded.commit_sha",
+                (ident, m["version"], m["artifact"]["sha256"], digest(canonical(package)), commit))
+    return {"id": ident, "version": m["version"], "updated": current is not None}
