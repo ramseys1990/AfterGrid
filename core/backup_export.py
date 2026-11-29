@@ -59,10 +59,19 @@ def export_content_metadata(data,target):
             if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=65536:
                 raise RuntimeError("Invalid regional metadata")
             value=json.loads(path.read_text())
-            if not isinstance(value,dict) or value.get("state") not in {"idle","complete","failed","estimated"}:
+            stable={"idle","complete","failed","estimated"}
+            if name=="map-job.json":stable|={"pack-complete","pack-estimated"}
+            if not isinstance(value,dict) or value.get("state") not in stable:
                 raise RuntimeError("Finish active regional operations before core recovery capture")
-            if value["state"]=="estimated":
+            if value["state"] in ("estimated","pack-estimated"):
                 value={**value,"state":"failed","detail":"Recovered estimate; estimate again before downloading"}
+            # Keep format-1 compatibility with the existing worker restore
+            # validator. File identity receipts must be checked on the new
+            # machine; exported completion alone cannot establish coverage.
+            if value["state"]=="pack-complete":
+                value={**value,"state":"complete","detail":"Recovered map pack metadata; verify restored archives"}
+            value.pop("pack_token",None)
+            value.pop("published_receipts",None)
             records[name]=value
         envelope=json.dumps({"format":1,"downloads_sqlite3":payload,"regional_records":records},separators=(",",":")).encode("utf-8")
         if len(envelope)>METADATA_LIMIT:raise RuntimeError("Content metadata export exceeds limit")
