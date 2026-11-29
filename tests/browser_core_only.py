@@ -250,7 +250,14 @@ def main():
                     page.evaluate("async()=>{await refreshMaps();}")
                     page.locator("#region-view").select_option("world")
                     assert page.locator("#region-canvas").evaluate("e=>e.getBoundingClientRect().width<=innerWidth")
-                    geographic={"id":"us/sc","name":"South Carolina","hierarchy":["North America","United States"],"path":"/north-america/us/south-carolina/south-carolina-latest.osm.pbf"}
+                    geographic={"id":"us/sc","name":"South Carolina","hierarchy":["North America","United States"],"path":"/north-america/us/south-carolina/south-carolina-latest.osm.pbf","pack_names":["Southeast"]}
+                    group={"id":"southeast","name":"Southeast","members":[geographic],
+                           "missing":["GA"],"ambiguous":[],"complete":False}
+                    pack_calls=[]
+                    def pack_lookup(route):
+                        pack_calls.append(route.request.method)
+                        route.fulfill(json={"region":geographic,"individual":geographic,"presets":[group],"broader_regions":[]})
+                    page.route("**/api/admin/geography/packs?id=**",pack_lookup)
                     calls=[]
                     def geographic_search(route):
                         calls.append(route.request.method)
@@ -261,12 +268,45 @@ def main():
                     page.locator('#geography-search [name="q"]').fill("South Carolina")
                     page.locator('#geography-search button').click()
                     expect(page.locator("#geography-results")).to_contain_text("United States")
-                    page.locator("#geography-results").get_by_role("button",name="South Carolina").click()
+                    expect(page.locator("#geography-results")).to_contain_text("Included in: Southeast Pack")
+                    page.locator("#geography-results").get_by_role("button",name="South Carolina",exact=True).click()
                     expect(page.locator("#geography-status")).to_contain_text("Review approximate map bounds")
                     assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
                     expect(page.locator("#region-coverage")).to_contain_text("9.450")
                     assert calls==["GET"]
+                    expect(page.locator("#geography-packs")).to_be_visible()
+                    expect(page.locator("#geography-packs-list")).to_contain_text("Includes South Carolina")
+                    expect(page.locator("#geography-packs-list")).to_contain_text("1 unresolved")
+                    assert pack_calls==["GET"]
                     shot("mobile-geographic-search")
+                    page.route("**/api/admin/geography/presets",lambda route:route.fulfill(json={"presets":[group]}))
+                    page.route("**/api/admin/geography/selection",lambda route:route.fulfill(json={
+                        "regions":[geographic],"duplicates_removed":0,"nested":[],
+                        "overlap_unverified":False,"requires_review":False}))
+                    page.get_by_role("button",name="Select Southeast Pack",exact=True).click()
+                    expect(page.locator("#geography-selected")).to_contain_text("South Carolina")
+                    page.locator("#geography-group").select_option("southeast")
+                    page.locator("#geography-use-preset").click()
+                    expect(page.locator("#geography-selection-status")).to_contain_text("GA")
+                    page.locator("#geography-review").click()
+                    expect(page.locator("#geography-selection-status")).to_contain_text("One region selected")
+                    estimates=[]
+                    def estimate_pack(route):
+                        estimates.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"queued":True})
+                    page.route("**/api/admin/maps/pack-estimate",estimate_pack)
+                    page.locator("#map-estimate [name=build]").fill("20260101")
+                    page.locator("#geography-estimate-maps").click()
+                    expect(page.locator("#geography-selection-status")).to_contain_text("Estimating selected maps")
+                    assert estimates==[{"regions":["us/sc"],"build":"20260101","zoom":12}]
+                    page.unroute("**/api/admin/maps/pack-estimate")
+                    shot("mobile-geographic-presets")
+                    page.get_by_role("button",name="Remove South Carolina",exact=True).click()
+                    expect(page.locator("#geography-review")).to_be_disabled()
+                    page.locator("#geography-selection summary").click()
+                    page.unroute("**/api/admin/geography/packs?id=**")
+                    page.unroute("**/api/admin/geography/presets")
+                    page.unroute("**/api/admin/geography/selection")
                     page.unroute("**/api/admin/geography?q=**")
                     page.unroute("**/api/admin/geography/boundary?id=**")
                     shot("mobile-world-coverage")

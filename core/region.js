@@ -86,7 +86,103 @@
   const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
   let q="",offset=0,generation=0,selectionGeneration=0,loading=false;
   function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
+  const group=document.getElementById("geography-group"),selectedRoot=document.getElementById("geography-selected"),selectionNote=document.getElementById("geography-selection-status");
+  const selected=new Map();
+  let groupRows=[],reviewGeneration=0,presetGeneration=0,packGeneration=0;
+  const review=document.getElementById("geography-review");
+  function renderSelected(message){
+    reviewGeneration++;
+    selectedRoot.replaceChildren();
+    for(const row of selected.values()){
+      const line=document.createElement("div");line.className="ag-geography-result";
+      const button=node("button","Remove "+row.name);button.type="button";
+      button.addEventListener("click",()=>{selected.delete(row.id);renderSelected();});
+      line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")),button);selectedRoot.append(line);
+    }
+    review.disabled=!selected.size;
+    document.getElementById("geography-estimate-maps").disabled=!selected.size||selected.size>12;
+    selectionNote.textContent=message||selected.size+" regions selected.";
+  }
+  function addRegion(row){
+    if(!selected.has(row.id)&&selected.size>=32){selectionNote.textContent="Select up to 32 regions.";return;}
+    selected.set(row.id,row);document.getElementById("geography-selection").open=true;renderSelected();
+  }
+  async function loadPresets(){
+    const token=++presetGeneration;
+    try{
+      const data=await api("/api/admin/geography/presets");
+      if(token!==presetGeneration)return;
+      groupRows=data.presets;
+      const previous=group.value;
+      group.replaceChildren(new Option("Choose a preset",""));
+      for(const item of groupRows)group.add(new Option(item.name,item.id));
+      group.value=previous;
+    }catch(e){if(token===presetGeneration)selectionNote.textContent="Saved presets unavailable.";}
+  }
+  document.getElementById("geography-selection").addEventListener("toggle",event=>{if(event.currentTarget.open)loadPresets();});
+  function applyPreset(item){
+    if(!item)return;
+    document.getElementById("geography-selection").open=true;
+    selected.clear();for(const row of item.members)selected.set(row.id,row);
+    const missing=[...item.missing,...item.ambiguous];
+    renderSelected(missing.length?"Some regions unavailable: "+missing.join(", ")+". Refresh regions or edit selection.":item.name+" loaded. Review or edit included regions.");
+  }
+  document.getElementById("geography-use-preset").addEventListener("click",()=>applyPreset(groupRows.find(row=>row.id===group.value)));
+  document.getElementById("geography-clear").addEventListener("click",()=>{selected.clear();renderSelected();});
+  review.addEventListener("click",async()=>{
+    const token=++reviewGeneration;
+    try{
+      const data=await api("/api/admin/geography/selection",{regions:[...selected.keys()]});
+      if(token!==reviewGeneration)return;
+      selectionNote.textContent=data.overlap_unverified?"Review "+data.regions.length+" regions. Coverage may overlap"+(data.nested.length?" (including parent/child regions)":"")+". Combined downloads are not available yet.":"One region selected. Use its individual map or routing workflow.";
+    }catch(e){if(token===reviewGeneration)selectionNote.textContent="Selection no longer available; refresh regions and review again.";}
+  });
+  document.getElementById("geography-estimate-maps").addEventListener("click",async()=>{
+    const button=document.getElementById("geography-estimate-maps");
+    if(button.disabled)return;
+    const build=form.elements.build,zoom=form.elements.zoom;
+    if(!build.reportValidity()||!zoom.reportValidity())return;
+    const token=++reviewGeneration;
+    button.disabled=true;
+    try{
+      await api("/api/admin/maps/pack-estimate",{regions:[...selected.keys()],build:build.value,zoom:Number(zoom.value)});
+      if(token===reviewGeneration)selectionNote.textContent="Estimating selected maps. Review results below before downloading.";
+      await refreshMaps();
+    }catch(e){if(token===reviewGeneration)selectionNote.textContent=e.message||"Pack estimate unavailable.";}
+    finally{button.disabled=!selected.size||selected.size>12;}
+  });
+  renderSelected();
+  const packPanel=document.getElementById("geography-packs"),packList=document.getElementById("geography-packs-list"),packStatus=document.getElementById("geography-packs-status");
+  function clearPacks(){
+    packGeneration++;packPanel.hidden=true;packList.replaceChildren();
+  }
+  function packLine(label,description,action,handler){
+    const line=document.createElement("div");line.className="ag-geography-result";
+    const info=document.createElement("div");info.append(node("strong",label),node("p",description));
+    const button=node("button",action);button.type="button";button.addEventListener("click",handler);
+    line.append(info,button);packList.append(line);
+  }
+  async function showPacks(row){
+    const token=++packGeneration;
+    packPanel.hidden=false;packList.replaceChildren();
+    document.getElementById("geography-packs-heading").textContent="Download options for "+row.name;
+    packStatus.textContent="Checking saved packs…";
+    try{
+      const options=await api("/api/admin/geography/packs?id="+encodeURIComponent(row.id));
+      if(token!==packGeneration)return;
+      if(options.individual)packLine(row.name,"Individual provider region. Use the map selection above or the routing workflow when available.","Select region",()=>addRegion(options.individual));
+      for(const item of options.presets){
+        const unavailable=item.missing.length+item.ambiguous.length;
+        packLine(item.name+" Pack",item.members.length+" available regions"+(unavailable?" · "+unavailable+" unresolved":"")+" · Includes "+row.name+". "+item.members.map(m=>m.name).join(", "),"Select "+item.name+" Pack",()=>applyPreset(item));
+      }
+      for(const parent of options.broader_regions){
+        packLine(parent.name,"Broader provider region; actual coverage and size require review.","Explore "+parent.name,()=>choose(parent));
+      }
+      packStatus.textContent=packList.children.length?"Choose a scope to review. No download starts automatically.":"No matching downloadable region or preset in the saved catalog.";
+    }catch(e){if(token===packGeneration)packStatus.textContent="Pack lookup unavailable. Individual region selection remains available.";}
+  }
   async function choose(row){
+    showPacks(row);
     const token=++selectionGeneration;
     requested=null;box=null;preset.value="";fields.forEach(field=>form.elements[field].value="");draw();
     try{
@@ -101,6 +197,7 @@
   }
   async function load(){
     const token=++generation;
+    clearPacks();
     loading=true;prev.disabled=true;next.disabled=true;
     try{
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");
@@ -111,7 +208,9 @@
       for(const row of value.regions){
         const line=document.createElement("div");line.className="ag-geography-result";
         const button=node("button",row.name);button.type="button";button.addEventListener("click",()=>choose(row));
-        line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?" · Routing dataset available":" · Browse area")));
+        line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?" · Provider extract listed":" · Browse area")));if(row.path){const add=node("button","Add");add.type="button";add.setAttribute("aria-label","Add "+row.name+" to selection");add.addEventListener("click",()=>addRegion(row));line.append(add);}
+        const names=row.pack_names||[];
+        if(names.length)line.append(node("small","Included in: "+names.map(n=>n+" Pack").join(", ")));
         result.append(line);
       }
       if(!value.regions.length)result.append(node("p","No matching regions."));
@@ -131,6 +230,7 @@
       try{await api("/api/admin/geography/boundaries/refresh",{});}
       catch(e){partial=true;}
       await load();
+      if(document.getElementById("geography-selection").open)await loadPresets();
       if(partial)note.textContent+=" · Boundaries could not be refreshed.";
     }catch(e){note.textContent="Refresh failed. Saved regions retained.";refresh.disabled=false;}
     finally{loading=false;}

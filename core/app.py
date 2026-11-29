@@ -39,7 +39,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, geographic_index
+    from . import ui_themes, marketplace, marketplace_content, geographic_index, region_presets
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -56,7 +56,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content, geographic_index
+    import ui_themes, marketplace, marketplace_content, geographic_index, region_presets
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -978,10 +978,48 @@ def create_app(data_dir=None):
             raise HTTPException(400,"Invalid region search")
         with db() as con:saved=geographic_index.cached(con)
         rows=saved["rows"] if saved else geographic_index.fallback()
-        return {**geographic_index.search(rows,q,offset,limit),
+        found=geographic_index.search(rows,q,offset,limit)
+        presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
+        for row in found["regions"]:
+            options=region_presets.pack_options(rows,row["id"],presets)
+            row["pack_names"]=[p["name"] for p in options["presets"]]
+            row["broader_region_names"]=[p["name"] for p in options["broader_regions"]]
+        return {**found,
                 "source":"cached" if saved else "built-in",
                 "checked_at":saved["checked_at"] if saved else None,
                 "refresh_allowed":not (recovery_core_only or recovery_offline)}
+
+    def geography_rows():
+        with db() as con:
+            saved=geographic_index.cached(con)
+        return saved["rows"] if saved else geographic_index.fallback()
+
+    @api.get("/api/admin/geography/packs")
+    def geography_packs(request: Request,id: str):
+        require_admin(request)
+        try:
+            geographic_index.identifier(id)
+            return region_presets.pack_options(geography_rows(),id)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from None
+
+    @api.get("/api/admin/geography/presets")
+    def geography_presets(request: Request):
+        require_admin(request)
+        rows=geography_rows()
+        return {"presets":[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]}
+
+    class GeographicSelection(BaseModel):
+        regions: list[str] = Field(min_length=1,max_length=32)
+
+    @api.post("/api/admin/geography/selection")
+    def geography_selection(payload: GeographicSelection,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            return region_presets.resolve_selection(geography_rows(),payload.regions)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from None
 
     @api.post("/api/admin/geography/refresh")
     def geography_refresh(request: Request):
