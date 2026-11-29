@@ -140,8 +140,12 @@ The operator confirmed on a physical phone over the LAN that AfterGrid displayed
 
 ### Household favorites
 
-PR #33 completes the household landing row. The app catalog offers a browser-local favorite toggle and the household overview links to favorites that are currently accessible. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46194205646) passed for adding, removing, reloading, stopped apps and administrator-only app visibility using disposable catalog fixtures. Phase 4 is now 11/20. Live acceptance of the favorites feature on CT115 remains open.
+PR #33 completes the household landing row. The app catalog offers a browser-local favorite toggle and the household overview links to favorites that are currently accessible. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46194205646) passed for adding, removing, reloading, stopped apps and administrator-only app visibility using disposable catalog fixtures. Phase 4 is now 11/20. CT115 live favorite persistence was verified in the bundled update below.
 
 ### Polling and keyboard focus
 
 PR #34 preserves focus on matching activity and download controls when rows change. When a focused action disappears, focus moves to its containing panel without scrolling. Unchanged download responses leave the rendered controls in place. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46196005807) verified that job logs stay open, retry focus survives a job update, and focus falls back to the panel when retry becomes unavailable. Broader polling, operation-specific error guidance and backup coverage wording remain open. Phase 4 stays at 11/20.
+
+### CT115 bundled UI update
+
+The operator approved `3890999a50ea8e676e283ac4879c979f30d78dbd`. CT115 verified the archive and extracted source, created and verified protected core and worker backups, sealed recovery inventory, and promoted the release. The installed source digest matched `ccab3a447367fd132d6e1534ff12830f312d27e866ac35db0dcd4ec84e11be35`. Both services were healthy, the administrator session survived, and all eight independent containers retained their IDs, images, start times and running states. The in-page Finish maintenance confirmation cleared maintenance. The desktop search control measured 360 px and opened its dialog. The Kiwix favorite persisted across reload in the administrator browser. Activity polling focus was verified in disposable Chromium, with live polling acceptance still open.
