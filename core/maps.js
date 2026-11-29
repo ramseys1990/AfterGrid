@@ -5,6 +5,15 @@
   let map=null, mapReady=false, pick=null, lastRoute=null, requestNumber=0, routeMode=null, mapPlans={waypoints:[],routes:[]}, canEdit=false;
   // Keep the real map mounted and retain route input, overlays and plan state.
   const toolTabs=document.getElementById("ag-map-tabs"),toolPanel=document.getElementById("route-panel");
+  let worldGeography;
+  function loadWorldGeography(){
+    worldGeography??=fetch("/map-assets/land.geojson").then(async response=>{
+      if(!response.ok)return null;
+      const data=await response.json();
+      return data.type==="FeatureCollection"&&Array.isArray(data.features)?data:null;
+    }).catch(()=>null);
+    return worldGeography;
+  }
   const mobileMap=matchMedia("(max-width: 850px)");
   function selectMapTools(id){
     if(!["map","route","places","plans","all"].includes(id))return;
@@ -41,10 +50,37 @@
         style.sprite=location.origin+"/map-assets/sprites/v4/light";
         style.layers=basemaps.layers("region",basemaps.namedFlavor("light"),{lang:"en"});
       }else{style.layers=[{id:"region-raster",type:"raster",source:"region"}];}
+      const geography=await loadWorldGeography();
+      if(geography){
+        style.sources.world={type:"geojson",data:geography,attribution:"Natural Earth"};
+        const backgrounds=style.layers.filter(layer=>layer.type==="background");
+        style.layers=[
+          ...(backgrounds.length?backgrounds:[{id:"world-water",type:"background",paint:{"background-color":"#c9dce6"}}]),
+          {id:"world-land",type:"fill",source:"world",paint:{"fill-color":"#e7d8b7","fill-outline-color":"#ae9a75"}},
+          ...style.layers.filter(layer=>layer.type!=="background")
+        ];
+      }
+      const {minLon:west,minLat:south,maxLon:east,maxLat:north}=header;
+      const bounds=[west,south,east,north];
+      const hasBounds=bounds.every(Number.isFinite)&&west>=-180&&east<=180&&south>=-90&&north<=90&&west<east&&south<north;
+      const worldBounds=hasBounds&&east-west===360;
+      const outline=hasBounds&&!worldBounds;
+      if(outline){
+        style.sources.coverage={type:"geojson",data:{
+          type:"Feature",properties:{},geometry:{type:"LineString",coordinates:[[west,south],[east,south],[east,north],[west,north],[west,south]]}
+        }};
+        style.layers.push({id:"downloaded-bounds",type:"line",source:"coverage",paint:{
+          "line-color":"#365745","line-width":2,"line-dasharray":[3,2]
+        }});
+      }
       map=new maplibregl.Map({container:"map",style,center:[header.centerLon,header.centerLat],zoom:Math.min(header.maxZoom,Math.max(header.minZoom,header.centerZoom)),maxZoom:Math.min(22,header.maxZoom+3),hash:true});
       map.addControl(new maplibregl.NavigationControl(),"top-right");
       map.addControl(new maplibregl.ScaleControl());
       map.on("load",()=>{mapReady=true;message.textContent="Local map ready";
+        document.getElementById("map-coverage").hidden=false;
+        document.getElementById("coverage-detail").textContent=outline?"Dashed outline: estimated downloaded coverage":worldBounds?"Archive bounds span all longitudes":"Downloaded coverage boundary unavailable";
+        document.getElementById("map-world-view").hidden=!geography;
+        document.getElementById("coverage-overview").hidden=!geography||!outline;
         for(const id of ["route-start","route-end","waypoint-pick"])document.getElementById(id).disabled=false;
         document.getElementById("coordinates").hidden=false;document.body.dataset.mapReady="true";if(lastRoute)drawRoute(lastRoute);drawWaypoints();});
       map.on("error",()=>{message.textContent="Part of the map could not load. Check the archive in Resources.";});
@@ -53,6 +89,9 @@
   }catch{
     showUnavailableMap(false);
   }
+  document.getElementById("map-world-view").addEventListener("click",()=>{
+    map?.fitBounds([[-175,-70],[175,78]],{padding:12,maxZoom:2,duration:0});
+  });
   function showUnavailableMap(missing){
     message.textContent="";
     document.getElementById("map").hidden=true;
@@ -67,9 +106,8 @@
     const canvas=document.getElementById("world-overview"),ctx=canvas.getContext("2d");
     if(!ctx)return;
     try{
-      const response=await fetch("/map-assets/land.geojson");
-      if(!response.ok)return;
-      const geography=await response.json();
+      const geography=await loadWorldGeography();
+      if(!geography)return;
       const w=canvas.width,h=canvas.height;
       const land=new Path2D();
       for(const {geometry} of geography.features){

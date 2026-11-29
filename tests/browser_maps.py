@@ -402,6 +402,8 @@ def browser_maps():
             expect(page.locator("#ag-appearance summary")).to_be_focused()
 
             expect(page.locator("#map canvas.maplibregl-canvas")).to_be_visible()
+            expect(page.locator("#coverage-detail")).to_have_text("Archive bounds span all longitudes")
+            page.locator("#map-world-view").click()
             capture(page,"native-desktop-map")
             assert 206 in range_responses,range_responses
             page.locator("#route-form [name=start]").fill("9.5209,47.1394")

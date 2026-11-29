@@ -115,3 +115,22 @@
   border: 1px solid var(--ag-overview-hatch);
   background: repeating-linear-gradient(45deg, transparent 0 3px, var(--ag-overview-hatch) 3px 4px);
 }
+
+.ag-map-coverage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px var(--ag-page-gutter);
+  border-top: 1px solid var(--ag-border);
+  color: var(--ag-muted);
+  font-size: .8rem;
+}
+.ag-map-coverage i {
+  display: inline-block;
+  width: .8em;
+  height: .8em;
+  border: 1px solid #ae9a75;
+  background: #e7d8b7;
+}
+.ag-map-coverage button { margin-inline-start: auto; }
