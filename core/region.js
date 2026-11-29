@@ -49,13 +49,13 @@
   function setBox(next){box=next;fields.forEach((field,i)=>form.elements[field].value=next[i].toFixed(4));draw();}
   function fromInputs(){const next=fields.map(f=>form.elements[f].value===""?NaN:Number(form.elements[f].value));box=next.every(Number.isFinite)&&next[0]<next[2]&&next[1]<next[3]?next:null;draw();}
   function selection(a,b){return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];}
-  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;selection++;requested=null;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
+  canvas.addEventListener("pointerdown",event=>{if(event.button!==0)return;selectionGeneration++;requested=null;anchor=coordinate(event);canvas.setPointerCapture(event.pointerId);preset.value="";});
   canvas.addEventListener("pointermove",event=>{if(anchor){box=selection(anchor,coordinate(event));draw();}});
   canvas.addEventListener("pointerup",event=>{if(!anchor)return;const next=selection(anchor,coordinate(event));anchor=null;if(next[2]-next[0]>.0001&&next[3]-next[1]>.0001)setBox(next);else fromInputs();});
   canvas.addEventListener("pointercancel",()=>{anchor=null;fromInputs();});
-  preset.addEventListener("change",()=>{if(presets[preset.value]){selection++;requested=null;view.value=preset.value==="liechtenstein"?"europe":"southeast";setBox(presets[preset.value]);}});
+  preset.addEventListener("change",()=>{if(presets[preset.value]){selectionGeneration++;requested=null;view.value=preset.value==="liechtenstein"?"europe":"southeast";setBox(presets[preset.value]);}});
   view.addEventListener("change",draw);
-  for(const field of fields)form.elements[field].addEventListener("input",()=>{selection++;requested=null;preset.value="";fromInputs();});
+  for(const field of fields)form.elements[field].addEventListener("input",()=>{selectionGeneration++;requested=null;preset.value="";fromInputs();});
   window.addEventListener("aftergrid-map-coverage",event=>{
     coverage=event.detail.coverage;
     const note=document.getElementById("region-coverage");
@@ -75,20 +75,20 @@
   const searchForm=document.getElementById("geography-search");
   const result=document.getElementById("geography-results"),note=document.getElementById("geography-status");
   const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
-  let q="",offset=0,generation=0,selection=0,loading=false;
+  let q="",offset=0,generation=0,selectionGeneration=0,loading=false;
   function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
   async function choose(row){
-    const token=++selection;
+    const token=++selectionGeneration;
     requested=null;box=null;preset.value="";fields.forEach(field=>form.elements[field].value="");draw();
     try{
       const value=await api("/api/admin/geography/boundary?id="+encodeURIComponent(row.id));
-      if(token!==selection)return;
+      if(token!==selectionGeneration)return;
       requested=value;view.value="world";preset.value="";
       const [w,s,e,n]=value.bbox;
       const supported=w<e&&s<n&&s>=-85&&n<=85&&e-w<=25&&n-s<=25&&(e-w)*(n-s)<=200;
       if(supported){setBox(value.bbox);note.textContent=row.name+" selected. Review approximate map bounds before estimating.";}
       else{box=null;fields.forEach(field=>form.elements[field].value="");draw();note.textContent=row.name+" is too large for one map extract. Select a smaller area or drag a custom box.";}
-    }catch(e){if(token===selection)note.textContent=row.name+": no saved boundary. Refresh regions while online or select a custom area.";}
+    }catch(e){if(token===selectionGeneration)note.textContent=row.name+": no saved boundary. Refresh regions while online or select a custom area.";}
   }
   async function load(){
     const token=++generation;
