@@ -34,7 +34,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 ### 4A — Design foundation
 - [x] Inventory existing routes, DOM components, API/security boundaries and UX evidence; map current features to the new navigation without losing functionality.
 - [x] Approve representative household/admin/first-run desktop and mobile prototypes; select default theme.
-- [ ] Implement shared tokens, shell, semantic status, cards, forms, buttons, accessible dialog, navigation and error components; local fonts/icons.
+- [x] Implement shared tokens, shell, semantic status, cards, forms, buttons, accessible dialog, navigation and error components; local fonts/icons.
 - [x] Implement versioned theme schema, renderer, four built-ins and light/dark/system preference with safe fallback.
 
 ### 4B — Household experience
@@ -46,7 +46,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 - [x] Redesign overview, applications catalog and dedicated application detail/native onboarding views.
 - [x] Redesign content/download and maps/routing management, inventory/household views.
 - [x] Redesign updates, backups/recovery and activity/job views with linked current verification evidence.
-- [ ] Replace native confirm/alert with accessible in-page dialogs; retain explicit consequences, server-side checks, cancel and focus return.
+- [x] Replace native confirm/alert with accessible in-page dialogs; retain explicit consequences, server-side checks, cancel and focus return.
 - [ ] Preserve expanded sections, focus, selected filters and scroll across polling; operation-specific errors and next steps; clarify backup denominators/exclusions.
 
 ### 4D — Setup and personalization
@@ -56,10 +56,10 @@ Support browser-local preference per device, system mode using prefers-color-sch
 - [ ] Verify custom-theme storage, core updates, backup/restore and browser preference persistence without adding a new service.
 
 ### 4E — Release acceptance
-- [ ] Test all eight theme/mode combinations, system switching, high contrast, keyboard/focus, reduced motion, mobile/tablet/desktop and no horizontal overflow.
+- [x] Test all eight theme/mode combinations, system switching, high contrast, keyboard/focus, reduced motion, mobile/tablet/desktop and no horizontal overflow.
 - [ ] Run shared functional regression: guest/admin boundaries, setup, native LAN sharing, lifecycle, maps, content, updates, backup/restore, jobs, error/retry and destructive confirmations; no regressions to existing guards.
 - [x] Verify physical LAN phone and desktop on designated test host with WAN unavailable; no CDN/external asset requests, themes load, native tools retain access, and core-only update isolation remains intact. Distinguish disposable/browser network blocking from physical acceptance.
-- [ ] Publish user screenshots/appearance docs and acceptance evidence (revision, environment, actual results, remaining exceptions); update release readiness and hand off to 1.0 gates.
+- [x] Publish user screenshots/appearance docs and acceptance evidence (revision, environment, actual results, remaining exceptions); update release readiness and hand off to 1.0 gates.
 
 Do not mark checks complete based on design images or unrun tests. Use focused PRs and keep real-machine validation separate. Existing [Phase 3 roadmap](ROADMAP.md#phase-3-master-checklist--installation-and-deployment) remains authoritative for current deployment work. Native application theme settings are optional upstream features, not part of the core theme guarantee. No marketplace polling, community module admission, content marketplace, theme editor or additional infrastructure is required to complete Phase 4 or 1.0.
 
@@ -155,3 +155,9 @@ The operator approved `3890999a50ea8e676e283ac4879c979f30d78dbd`. CT115 verified
 Open **Appearance** in the portal header to choose a theme, color mode, density, and reduced motion for this browser. **Reset appearance** clears your local choices. Use **Installed themes and management** to view installed themes. An administrator can set the default for browsers without a saved theme choice.
 
 On CT115 at `3890999a50ea8e676e283ac4879c979f30d78dbd`, all four built-in themes applied in both light and dark modes. Reload retained the selected theme, Follow system, Compact density, and Reduce motion. Reset restored Overwatch dark, Comfortable density, and normal motion. The existing [theme API regression](../tests/test_ui_themes.py) covers setting and serving an administrator default, and the [production UI suite](https://github.com/ramseys1990/AfterGrid/actions/runs/46204050749) provides disposable browser evidence. Phase 4 is now 13/20. The broader accessibility matrix and custom-theme recovery and update continuity remain open.
+
+### Shared dialogs, accessibility, and release evidence
+
+PR #36 shares the in-page confirmation dialog across the portal, maps, communications and theme management. Confirmation copy and server-side checks remain in place. [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/46208188365) passed for all eight palettes at phone, tablet and desktop sizes without horizontal overflow, system color change, forced colors, keyboard search and confirmation focus, reduced-motion preference, and custom-theme storage and SQLite export recovery.
+
+The [README screenshots](../README.md#screenshots--themes) identify the rendered revision and disposable environment. The CT115 deployment sections above record the actual live revisions and offline access tests. Phase 4 is 17/20. The open items are polling and error guidance, native custom-theme recovery and update continuity, and the complete functional regression. The [roadmap](ROADMAP.md) retains disconnected and clean-machine recovery and release documentation as 1.0 gates. PR #36 awaits live deployment on CT115.
