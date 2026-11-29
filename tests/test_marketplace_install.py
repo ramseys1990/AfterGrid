@@ -104,3 +104,28 @@ def test_bad_artifact_and_offline_preserve_installed(tmp_path,monkeypatch):
         monkeypatch.setattr(m,"retrieve",offline)
         assert c.post(endpoint,json=selection,headers=ORIGIN).status_code == 502
         assert c.get("/api/themes").json()["packages"] == [package()]
+
+
+def test_preview_is_verified_and_read_only(tmp_path,monkeypatch):
+    (tmp_path/"setup-token").write_text("token")
+    index,raw,selection=fixture()
+    transport(monkeypatch,index,raw)
+    endpoint="/api/admin/marketplace/themes/preview"
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post(endpoint,json=selection,headers=ORIGIN).status_code == 401
+        login(c,tmp_path)
+        assert c.post(endpoint,json=selection).status_code == 403
+        assert c.get("/api/admin/marketplace").json()["status"] == "empty"
+        response=c.post(endpoint,json=selection,headers=ORIGIN)
+        assert response.status_code == 200
+        assert response.json() == {"theme":package()["theme"],"version":"1.0.0"}
+        assert c.get("/api/themes").json() == {"packages":[],"default":"overwatch"}
+        assert c.get("/api/admin/marketplace").json()["status"] == "empty"
+        assert c.post(endpoint,json={**selection,"sha256":"b"*64},headers=ORIGIN).status_code == 409
+        monkeypatch.setattr(m,"fetch",lambda *args: b"x"+raw[1:])
+        assert c.post(endpoint,json=selection,headers=ORIGIN).status_code == 502
+        assert c.get("/api/themes").json()["packages"] == []
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE","1")
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post("/api/login",json={"username":"admin","password":"disposable test password"},headers=ORIGIN).status_code == 200
+        assert c.post(endpoint,json=selection,headers=ORIGIN).status_code == 409
