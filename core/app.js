@@ -1638,7 +1638,14 @@ async function refreshMaps(){
   const free=document.createElement("p");free.textContent="Available storage: "+bytes(result.free_bytes);root.append(free);
   for(const file of result.files){const p=document.createElement("p");p.textContent=file.name+" — "+bytes(file.size_bytes);root.append(p);}
   if(result.output){const pre=document.createElement("pre");pre.textContent=result.output;root.append(pre);}
+  if(result.storage_estimate){
+    const e=result.storage_estimate;
+    const p=document.createElement("p");
+    p.textContent="Required free space: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller area or lower zoom.":!e.fits?"Free more storage or choose a smaller area.":"Enough space for estimated archive.");
+    root.append(p);
+  }
   $("map-download").hidden=result.state!=="estimated";
+  $("map-download").disabled=result.storage_estimate?.fits===false;
   window.dispatchEvent(new CustomEvent("aftergrid-map-coverage",{detail:{...result,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
 }
 $("map-estimate").addEventListener("submit",async event=>{
@@ -1693,7 +1700,13 @@ async function refreshRoutingData(){
     graphButton("Archive inactive slot A","archive-original","Move inactive slot A and its source into retained archives? This frees the slot, not disk space. Slot A will no longer be available for immediate rollback.");
   }
   restorePollFocus(controls,focused);
+  if(r.storage_estimate){
+    const e=r.storage_estimate;
+    line("Required free space for download: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller dataset.":!e.fits?"Free more storage or choose a smaller dataset.":"Enough space for PBF download."));
+    line("Graph preparation and backup capacity are not estimated.");
+  }
   $("routing-download").hidden=r.state!=="estimated";
+  $("routing-download").disabled=r.storage_estimate?.fits===false;
   window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:r}));
 }
 $("routing-estimate").addEventListener("submit",async event=>{

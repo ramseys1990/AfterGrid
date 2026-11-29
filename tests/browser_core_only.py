@@ -236,6 +236,25 @@ def main():
                     expect(page.locator("#region-verify")).to_be_hidden()
                     page.locator("#region-view").select_option("world")
                     assert page.locator("#region-canvas").evaluate("e=>e.getBoundingClientRect().width<=innerWidth")
+                    geographic={"id":"us/sc","name":"South Carolina","hierarchy":["North America","United States"],"path":"/north-america/us/south-carolina/south-carolina-latest.osm.pbf"}
+                    calls=[]
+                    def geographic_search(route):
+                        calls.append(route.request.method)
+                        route.fulfill(json={"total":1,"offset":0,"regions":[geographic],"source":"cached","checked_at":"2026-11-29T00:00:00Z","refresh_allowed":True})
+                    page.route("**/api/admin/geography?q=**",geographic_search)
+                    page.route("**/api/admin/geography/boundary?id=**",lambda route:route.fulfill(json={
+                        "bbox":[-83,32,-79,35],"polygons":[[[[-83,32],[-79,32],[-79,35],[-83,35],[-83,32]]]]}))
+                    page.locator('#geography-search [name="q"]').fill("South Carolina")
+                    page.locator('#geography-search button').click()
+                    expect(page.locator("#geography-results")).to_contain_text("United States")
+                    page.locator("#geography-results").get_by_role("button",name="South Carolina").click()
+                    expect(page.locator("#geography-status")).to_contain_text("Review approximate map bounds")
+                    assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
+                    expect(page.locator("#region-coverage")).to_contain_text("9.450")
+                    assert calls==["GET"]
+                    shot("mobile-geographic-search")
+                    page.unroute("**/api/admin/geography?q=**")
+                    page.unroute("**/api/admin/geography/boundary?id=**")
                     shot("mobile-world-coverage")
                     page.set_viewport_size({"width":1440,"height":900})
                     expect(page.locator("#region-view")).to_have_value("world")

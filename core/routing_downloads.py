@@ -31,6 +31,17 @@ ACTIVE={"estimating","downloading","verifying"}
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
+def storage_estimate(size, free):
+    """Exact PBF metadata size; no graph or backup capacity claim."""
+    return {"archive_bytes": size, "peak_additional_bytes": size,
+            "reserve_bytes": RESERVE, "required_free_bytes": size + RESERVE,
+            "free_bytes": free, "limit_bytes": LIMIT,
+            "within_limit": 0 < size <= LIMIT,
+            "fits": free is not None and 0 < size <= LIMIT and free >= size + RESERVE,
+            "approximate": False, "graph_disk_bytes": None,
+            "graph_ram_bytes": None, "backup_additional_bytes": None}
+
+
 def source_identity(path):
     info=path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size<=0:
@@ -182,7 +193,7 @@ class RoutingDownloads:
 
     def check_space(self,size):
         # This is only the PBF requirement. Native graph preparation has its own much larger needs.
-        if not 0<size<=LIMIT or shutil.disk_usage(self.content).free<size+RESERVE:
+        if not storage_estimate(size,shutil.disk_usage(self.content).free)["fits"]:
             raise ValueError("Insufficient download space or dataset exceeds 2 GiB")
 
     def status(self):
@@ -213,7 +224,8 @@ class RoutingDownloads:
                  "slot": slot, "size_bytes": receipt["size_bytes"]}
                 for slot, receipt in retained_receipts(self.content, job).items()
             ]
-            return {**{k:v for k,v in job.items() if k not in ("verified_source","source_receipts")}, "verified_sources": verified_sources,"verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
+            return {**{k:v for k,v in job.items() if k not in ("verified_source","source_receipts")}, "verified_sources": verified_sources, "verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
+                    "storage_estimate":storage_estimate(job["size_bytes"],free) if job.get("state")=="estimated" else None,
                     "selected_slot":selected,"original_ready":original,"candidate_ready":candidate,
                     "candidate_occupied":(self.content/"tiles-next").exists() or (self.content/"tiles-next").is_symlink(),
                     "original_occupied":(self.content/"tiles").exists() or (self.content/"tiles").is_symlink(),
