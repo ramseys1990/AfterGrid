@@ -16,15 +16,23 @@ An administrator opens Maps, selects **Download maps**, chooses a named region, 
 
 Use the shared AfterGrid header, status styles, control sizes, and focus treatment. Keep one primary action per step, with region choices that fit a phone screen. Give download status and the active map distinct areas. Reuse the same status and action patterns in the offline library where they fit.
 
+## One world map with offline coverage
+
+- [ ] Show a low-detail world overview from local assets, including on core-only installs and with WAN disconnected. Keep downloaded regional detail on the same map as users pan and zoom.
+- [ ] Add a **Downloaded detail** / **Overview only** legend. Show a clear outline around downloaded coverage and prototype subtle amber hatching in areas without downloaded detail. Test the pattern in light and dark themes. Use labels and outlines so color alone does not carry the meaning. Keep hatching toggleable and avoid obscuring names or gestures.
+- [ ] Derive the displayed coverage from the installed archive. Rectangular archive bounds may be approximate and can contain gaps. If coverage metadata cannot be read, show **Coverage unknown**. Use a separate status for offline routing.
+- [ ] Let administrators select an uncovered area to open the region picker. Household users can still pan, zoom, and see which coverage is available. Keep regional detail and the map job separate so a failed download leaves the existing map usable.
+- [ ] Prototype the overview with existing bundled geographic data first. Evaluate a small offline basemap only if it improves orientation. Start with one downloaded region. Draw the combined coverage of multiple archives when multi-map support is available.
+
 ## Verification before release
 
 - [ ] Walk through the mobile and desktop flows for core-only, active map, and failed upstream estimate states. Check touch, keyboard, and focus behavior across all built-in themes.
 - [ ] Verify a real regional estimate and download, storage refusal, failure recovery, and status after reload. Confirm existing coverage survives a failed or refused download.
-- [ ] Open the downloaded map on desktop and a physical phone with WAN disabled. Verify tiles inside the region and a clear message outside coverage. Check routing readiness separately and record the result.
+- [ ] Open the downloaded map on desktop and a physical phone with WAN disabled. Verify that regional detail and the world overview render together, that panning beyond the region keeps the overview visible, and that coverage remains understandable without color. Check routing readiness separately and record the result.
 
 ## Later slices
 
 1. **Multiple downloads.** Add named archives with a deliberate active-map selector and rules for overlap, storage, backup, removal, and migration of existing `region.pmtiles`. Validate switching and opening retained maps offline before offering prebuilt packs.
-2. **Curated packs and broader coverage.** Evaluate reviewed prebuilt PMTiles packs, a small world overview, and country or polygon selection once the multi-map model is proven. Record provenance, attribution, build date, size, and integrity metadata for any distributed pack.
+2. **Curated packs and broader coverage.** Evaluate reviewed prebuilt PMTiles packs and country or polygon selection once the multi-map model is proven. Record provenance, attribution, build date, size, and integrity metadata for any distributed pack.
 
 Keep the first slice on the current AfterGrid stack. The region picker and size review should work with the existing map service and one active archive.
