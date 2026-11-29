@@ -1,5 +1,6 @@
 """One regional extract at a time, using the upstream pmtiles CLI."""
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -123,6 +124,45 @@ def storage_estimate(size, free):
             "approximate": True, "backup_additional_bytes": None}
 
 
+MAX_PACK_REGIONS=12
+
+
+def pack_archive_name(ident):
+    # Stable bounded name, independent of user text or upstream paths.
+    slug=re.sub(r"[^a-z0-9_-]+","-",ident.lower()).strip("-")[:40] or "area"
+    digest=hashlib.sha256(ident.encode("utf-8")).hexdigest()[:16]
+    return "region-"+slug+"-"+digest+".pmtiles"
+
+
+def pack_storage_estimate(items,free):
+    """Sequential estimates, including all retained duplicate/overlap bytes.
+
+    Each archive obeys the existing native cap. Reserve is shared; the
+    previous archives remain on disk while each next extract is produced.
+    No assertion of exact transfer size, geographic union or backup size.
+    """
+    retained=peak=0
+    within=True
+    for item in items:
+        size=item["estimate_bytes"]
+        estimate=storage_estimate(size,free)
+        peak=max(peak,retained+estimate["peak_additional_bytes"])
+        retained+=size
+        within=within and estimate["within_limit"]
+    overlap=[]
+    for i,item in enumerate(items):
+        a=item["bbox"]
+        for other in items[i+1:]:
+            b=other["bbox"]
+            if max(a[0],b[0])<min(a[2],b[2]) and max(a[1],b[1])<min(a[3],b[3]):
+                overlap.append([item["id"],other["id"]])
+    return {"archive_bytes":retained,"peak_additional_bytes":peak,
+            "required_free_bytes":peak+RESERVE,"reserve_bytes":RESERVE,
+            "free_bytes":free,"within_limit":bool(items) and within,
+            "fits":bool(items) and within and free is not None and free>=peak+RESERVE,
+            "approximate":True,"overlapping_bounds":overlap,"backup_additional_bytes":None}
+
+
 def estimate_bytes(log):
     # Upstream humanize.Bytes uses decimal SI units; estimate is rounded and
     # excludes archive metadata. Storage checks include conservative headroom.
@@ -159,10 +199,11 @@ class MapDownloads:
             receipts[old.get("archive","region.pmtiles")]=old["verified_archive"]
         # Never preserve a receipt for an archive currently being verified or
         # published, or one whose local file identity has changed.
-        target=archive_target(job.get("archive","region.pmtiles"))
-        receipts.pop(target,None)
-        if job.get("state")=="complete" and job.get("verified_archive"):
-            receipts[target]=job["verified_archive"]
+        if job.get("operation")!="estimate-pack":
+            target=archive_target(job.get("archive","region.pmtiles"))
+            receipts.pop(target,None)
+            if job.get("state")=="complete" and job.get("verified_archive"):
+                receipts[target]=job["verified_archive"]
         valid={}
         for name,identity in receipts.items():
             try:
@@ -206,6 +247,7 @@ class MapDownloads:
             return {**{k:v for k,v in job.items() if k not in ("verified_archive","archive_receipts")},"output":output,"files":files,"free_bytes":free,
                     "archives":local_archives(self.content,job),
                     "storage_estimate":storage_estimate(job["estimate_bytes"],free) if job.get("state")=="estimated" else None,
+                    "pack_storage_estimate":pack_storage_estimate(job["pack_items"],free) if job.get("state")=="pack-estimated" else None,
                     "coverage":local_coverage(self.content/"region.pmtiles",job)}
 
     def storage(self,archive="region.pmtiles"):
@@ -230,6 +272,28 @@ class MapDownloads:
                 raise ValueError("A map operation is running")
             self.storage(archive)
             self.launch({"build":build,"bbox":bbox,"zoom":zoom,"archive":archive},"estimating")
+
+    def estimate_pack(self,build,zoom,regions):
+        if not 1<=len(regions)<=MAX_PACK_REGIONS:
+            raise ValueError("Select 1–12 map regions per estimate")
+        with self.lock:
+            if self.read()["state"] in ACTIVE:
+                raise ValueError("A map operation is running")
+            items=[]
+            names=set()
+            for region in regions:
+                bbox=region["bbox"]
+                validate(build,bbox,zoom)
+                name=pack_archive_name(region["id"])
+                if name in names:
+                    raise ValueError("Duplicate map region")
+                names.add(name)
+                self.storage(name)
+                items.append({"id":region["id"],"name":region["name"],"bbox":bbox,
+                              "archive":name,"build":build,"zoom":zoom})
+            if len(local_archives(self.content,self.read()))+len(items)>MAX_LISTED_ARCHIVES:
+                raise ValueError("Local map archive limit reached")
+            self.launch({"operation":"estimate-pack","pack_items":items},"estimating")
 
     def verify_local(self,archive="region.pmtiles"):
         with self.lock:
@@ -280,6 +344,22 @@ class MapDownloads:
     def execute(self,job,phase):
         import tempfile
         try:
+            if job.get("operation")=="estimate-pack":
+                estimates=[]
+                with tempfile.TemporaryDirectory(prefix=".extract-",dir=self.content) as tmp:
+                    for item in job["pack_items"]:
+                        if self.stop.is_set():
+                            raise ValueError("Map pack estimate interrupted")
+                        self.log.write_text("")
+                        self.run(command(item,Path(tmp)/"estimate.pmtiles",True),60)
+                        size=estimate_bytes(self.log.read_text(errors="replace"))
+                        estimates.append({**item,"estimate_bytes":size})
+                        with self.lock:
+                            self.write({**job,"state":"estimating","detail":f"Estimated {len(estimates)} of {len(job['pack_items'])} map regions"})
+                with self.lock:
+                    self.write({**job,"pack_items":estimates,"state":"pack-estimated",
+                                "detail":"Pack size review; download regions individually for now"})
+                return
             if job.get("operation")=="verify-local":
                 path=map_archive_path(self.content,job.get("archive","region.pmtiles"))
                 before=archive_bounds(path)

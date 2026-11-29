@@ -1052,6 +1052,35 @@ def create_app(data_dir=None):
         zoom: int = Field(ge=0,le=15)
         archive: str = Field(default="region.pmtiles",max_length=80)
 
+    class MapPackEstimate(BaseModel):
+        build: str = Field(min_length=8,max_length=8)
+        zoom: int = Field(ge=0,le=15)
+        regions: list[str] = Field(min_length=1,max_length=12)
+
+    @api.post("/api/admin/maps/pack-estimate",status_code=202)
+    def map_pack_estimate(payload: MapPackEstimate,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            ids=list(dict.fromkeys(geographic_index.identifier(i) for i in payload.regions))
+            with db() as con:
+                catalog=geographic_index.cached(con)
+                saved=geographic_index.cached_boundaries(con)
+            if not catalog or not saved:
+                raise ValueError("Refresh the region catalog and boundaries first")
+            rows={row["id"]:row for row in catalog["rows"]}
+            regions=[]
+            for ident in ids:
+                if ident not in rows or ident not in saved["geometry"]:
+                    raise ValueError("A selected region has no saved boundary")
+                regions.append({"id":ident,"name":rows[ident]["name"],
+                                "bbox":saved["geometry"][ident]["bbox"]})
+            with content_admission(data):
+                maps.estimate_pack(payload.build,payload.zoom,regions)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,str(exc)) from None
+        return {"queued":True}
+
     @api.get("/api/admin/maps")
     def map_status(request: Request):
         require_admin(request)

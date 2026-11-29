@@ -1645,6 +1645,11 @@ async function refreshMaps(){
     p.textContent="Required free space: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller area or lower zoom.":!e.fits?"Free more storage or choose a smaller area.":"Enough space for estimated archive.");
     root.append(p);
   }
+  if(result.pack_storage_estimate){
+    const e=result.pack_storage_estimate;
+    for(const item of result.pack_items){const p=document.createElement("p");p.textContent=item.name+" — "+bytes(item.estimate_bytes);root.append(p);}
+    const p=document.createElement("p");p.textContent="Estimated retained archives: "+bytes(e.archive_bytes)+". Required free space: "+bytes(e.required_free_bytes)+". "+(e.fits?"Estimated space available.":"Reduce scope or free storage.")+(e.overlapping_bounds.length?" Some bounds overlap; estimate includes all archive bytes.":"")+" No combined download yet.";root.append(p);
+  }
   $("map-download").hidden=result.state!=="estimated";
   $("map-download").disabled=result.storage_estimate?.fits===false;
   window.dispatchEvent(new CustomEvent("aftergrid-map-coverage",{detail:{...result,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));

@@ -155,3 +155,37 @@ def test_named_acquisition_preserves_prior_verified_archive(tmp_path,monkeypatch
     assert (content/"region.pmtiles").read_bytes()==before
     assert not (content/"region-third.pmtiles").exists()
     assert manager.status()["coverage"]["state"]=="verified"
+
+
+def test_pack_estimates_include_overlap_and_sequential_peak():
+    items=[{"id":"a","bbox":[0,0,2,2],"estimate_bytes":100*1024**2},
+           {"id":"b","bbox":[1,1,3,3],"estimate_bytes":200*1024**2}]
+    e=m.pack_storage_estimate(items,10*1024**3)
+    assert e["archive_bytes"]==300*1024**2
+    assert e["peak_additional_bytes"]==100*1024**2+m.storage_estimate(200*1024**2,None)["peak_additional_bytes"]
+    assert e["overlapping_bounds"]==[["a","b"]]
+    assert e["fits"] and not m.pack_storage_estimate(items,e["required_free_bytes"]-1)["fits"]
+    assert not m.pack_storage_estimate([{**items[0],"estimate_bytes":m.LIMIT}],10*m.LIMIT)["within_limit"]
+
+
+def test_pack_estimation_is_dry_run_and_never_revokes_previous_map(tmp_path,monkeypatch):
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    prior=content/"region.pmtiles";prior.write_bytes(archive_header())
+    manager.write({"state":"complete","verified_archive":m.archive_identity(prior)})
+    calls=[]
+    def native(args,seconds):
+        assert "--dry-run" in args
+        calls.append(args)
+        manager.log.write_text("for an archive size of 2 MB")
+    monkeypatch.setattr(manager,"run",native)
+    monkeypatch.setattr(manager,"launch",lambda job,phase:manager.execute(job,phase))
+    regions=[{"id":"a","name":"A","bbox":[0,0,1,1]},{"id":"b","name":"B","bbox":[1,1,2,2]}]
+    manager.estimate_pack("20260101",12,regions)
+    assert len(calls)==2 and len(list(content.iterdir()))==1
+    assert manager.status()["state"]=="pack-estimated"
+    assert manager.status()["pack_storage_estimate"]["archive_bytes"]==4_000_000
+    assert manager.status()["coverage"]["state"]=="verified"
+    with pytest.raises(ValueError):manager.download()
+    assert m.pack_archive_name("us/sc")!=m.pack_archive_name("us-sc")
+    assert m.ARCHIVE_NAME.fullmatch(m.pack_archive_name("A/"*70))
