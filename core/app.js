@@ -255,7 +255,7 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
   for(const b of $("ag-navigation").querySelectorAll("button[data-ag-section]"))b.setAttribute("aria-pressed",String(b.dataset.agSection===id));
   $("ag-workspace").textContent=status?.admin?"Administrator":"Household";
   syncApplicationView();applyCatalogFilters();syncResourceView();syncMaintenanceViews();
-  window.dispatchEvent(new CustomEvent("aftergrid-marketplace-view",{detail:{admin:!!status?.admin,active:!!status?.admin&&["marketplace","all"].includes(id),restricted:!!(status?.recovery_core_only||status?.recovery_offline||status?.recovery_maintenance)}}));
+  window.dispatchEvent(new CustomEvent("aftergrid-marketplace-view",{detail:{admin:!!status?.admin,active:!!status?.admin&&["marketplace","all"].includes(id),restricted:!!(status?.recovery_core_only||status?.recovery_offline||status?.recovery_maintenance),version:status?.version}}));
   if(moveFocus){$("portal-main").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 function fragmentSection(){
