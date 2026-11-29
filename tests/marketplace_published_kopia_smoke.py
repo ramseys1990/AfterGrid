@@ -41,6 +41,9 @@ def main(root,owner):
         # uid when the restored core creates separate verification output.
         uid,gid=map(int,owner.split(":"))
         os.chown(dest,uid,gid)
+        for path in dest.rglob("*"):
+            if path.is_symlink():raise ValueError("Unexpected symlink in staged fixture")
+            os.chown(path,uid,gid)
     password=secrets.token_hex(32)
     env={**os.environ,"KOPIA_PASSWORD":password}
     cmd=["docker","run","--rm","--network","none","--pull","never",
