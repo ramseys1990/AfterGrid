@@ -78,3 +78,49 @@ def test_exact_selection_and_compatibility():
     with pytest.raises(m.SelectionChanged):mc.select(data,*args,"2.0.0")
     with pytest.raises(m.SelectionChanged):mc.select(data,*args[:2],"b"*64,"0.8.26-dev")
     with pytest.raises(m.SelectionChanged):mc.select(index(2,previous=data,listed=False),*args,"0.8.26-dev")
+
+
+def test_acquire_requires_current_listing_module_and_official_identity(tmp_path,monkeypatch):
+    import importlib
+    app_module=importlib.import_module("core.app")
+    from core.downloads import Downloads
+    (tmp_path/"setup-token").write_text("token")
+    first=index()
+    row=first["catalog"]["packages"][0]
+    manifest=row["manifest"]
+    acquisition=manifest["acquisition"]
+    expected=(acquisition["size_bytes"],acquisition["sha256"])
+    payload={"id":manifest["id"],"version":manifest["version"],"sha256":row["manifest_sha256"],"confirmed":True}
+    active={"commit":COMMIT,"index":first,"running":False,"metadata":expected}
+    calls=[]
+    def retrieve(previous=None,commit=None):return active["commit"],active["index"]
+    monkeypatch.setattr(mc,"retrieve",retrieve)
+    monkeypatch.setattr(app_module,"call",lambda path:(200,[{"id":"kiwix","status":"running" if active["running"] else "not installed"}]) if path=="/modules" else (200,[]))
+    monkeypatch.setattr(app_module,"zim_metadata",lambda key:active["metadata"])
+    monkeypatch.setattr(Downloads,"enqueue",lambda self,key,*,expected=None:calls.append((key,expected)))
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==401
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/acquire",json=payload).status_code==403
+        assert client.post(PATH+"/acquire",json={**payload,"confirmed":False},headers=ORIGIN).status_code==400
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
+        active["running"]=True
+        assert client.post(PATH+"/acquire",json={**payload,"sha256":"b"*64},headers=ORIGIN).status_code==409
+        active["metadata"]=(4,expected[1])
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
+        active["metadata"]=(3,"b"*64)
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
+        assert calls==[]
+        active["metadata"]=expected
+        response=client.post(PATH+"/acquire",json=payload,headers=ORIGIN)
+        assert response.status_code==202,response.text
+        assert calls==[(acquisition["key"],expected)]
+        active["commit"]="b"*40
+        active["index"]=index(2,previous=first,listed=False)
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
+        assert len(calls)==1
+    monkeypatch.setenv("AFTERGRID_RECOVERY_OFFLINE","1")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/login",json=CREDS,headers=ORIGIN).status_code==200
+        assert client.post(PATH+"/acquire",json=payload,headers=ORIGIN).status_code==409
+        assert len(calls)==1

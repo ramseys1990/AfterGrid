@@ -29,7 +29,7 @@ try:
     from .content_backup_guard import content_admission
     from .backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
     from .update_preferences import UpdatePreferences
-    from .downloads import Downloads
+    from .downloads import Downloads, metadata as zim_metadata
     from .households import Households
     from .inventory import Inventory, InventoryError
     from .native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
@@ -46,7 +46,7 @@ except ImportError:
     from content_backup_guard import content_admission
     from backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
     from update_preferences import UpdatePreferences
-    from downloads import Downloads
+    from downloads import Downloads, metadata as zim_metadata
     from households import Households
     from inventory import Inventory, InventoryError
     from native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
@@ -399,6 +399,54 @@ def create_app(data_dir=None):
         except (ValueError,OSError,sqlite3.Error):
             raise HTTPException(502,"Content catalog refresh failed; saved listings kept if available") from None
         return {"cached":value,"status":"refreshed","refresh_allowed":True}
+
+    class MarketplaceContentSelection(BaseModel):
+        id: str = Field(min_length=1,max_length=64)
+        version: str = Field(min_length=1,max_length=20)
+        sha256: str = Field(min_length=64,max_length=64)
+        confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/marketplace/content/acquire",status_code=202)
+    def marketplace_content_acquire(payload: MarketplaceContentSelection,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not payload.confirmed:
+            raise HTTPException(400,"Confirm the selected content download")
+        try:
+            with db() as con:previous=marketplace_content.cached(con)
+            commit,index=marketplace_content.retrieve(previous)
+            marketplace_content.c.transition(previous["index"] if previous else None,index)
+            entry=marketplace_content.select(index,payload.id,payload.version,payload.sha256,api.version)
+            a=entry["manifest"]["acquisition"]
+            if a["kind"]!="kiwix-zim":
+                raise marketplace.SelectionChanged("Use the native regional estimate and download workflow for map and routing presets")
+        except marketplace.SelectionChanged as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(502,"Could not verify the current content listing") from None
+        try:
+            code,rows=call("/modules")
+            if code!=200 or not isinstance(rows,list) or not any(isinstance(row,dict) and row.get("id")=="kiwix" and row.get("status")=="running" for row in rows):
+                raise HTTPException(409,"Install and start Kiwix first")
+        except WorkerUnavailable:
+            raise HTTPException(409,"Kiwix status unavailable; start Kiwix first") from None
+        expected=(a["size_bytes"],a["sha256"])
+        try:
+            if zim_metadata(a["key"])!=expected:
+                raise marketplace.SelectionChanged("Official archive size or checksum changed; select an updated listing")
+        except marketplace.SelectionChanged as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (ValueError,OSError,ET.ParseError):
+            raise HTTPException(502,"Official Kiwix metadata could not be verified") from None
+        try:
+            with db() as con:
+                con.execute("BEGIN IMMEDIATE")
+                marketplace_content.store(con,commit,index)
+            with content_admission(data):
+                downloads.enqueue(a["key"],expected=expected)
+        except (ValueError,OSError,sqlite3.Error) as exc:
+            raise HTTPException(409,str(exc) if isinstance(exc,ValueError) else "Content storage or queue unavailable") from None
+        return {"queued":True,"key":a["key"]}
 
     @api.get("/api/admin/marketplace")
     def marketplace_status(request: Request):
