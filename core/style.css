@@ -296,10 +296,18 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 #ag-wizard-refresh{background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border);min-height:44px;margin:.5rem 0}
 
 /* Marketplace: use the shared theme tokens and compact portal controls. */
-#marketplace-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+#marketplace-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
 #marketplace-list>article{min-width:0;overflow-wrap:anywhere;display:grid;align-content:start;gap:5px;padding:1rem}
 #marketplace-list>article p{margin:.3rem 0}
 #marketplace-list details{margin-top:.5rem;overflow-wrap:anywhere}
 #marketplace-list summary{cursor:pointer;min-height:32px;font-weight:650}
 #marketplace-status,#marketplace-count{font-size:.85rem;overflow-wrap:anywhere}
 @media(max-width:600px){#marketplace-list{grid-template-columns:minmax(0,1fr)}#marketplace-refresh{min-height:44px;font-size:.85rem;padding:8px 12px}}
+
+.ag-market-actions{display:flex;flex-wrap:wrap;gap:8px;margin:.35rem 0}
+.ag-market-actions button{min-height:44px;font-size:.85rem;padding:8px 12px}
+.ag-market-secondary{background:var(--ag-bg);color:var(--ag-text);border-color:var(--ag-border)}
+.ag-market-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:.4rem 0}
+.ag-market-preview figure{margin:0;min-width:0}
+.ag-market-preview svg{display:block;width:100%;height:auto}
+.ag-market-preview figcaption{font-size:.75rem;color:var(--ag-muted);text-align:center}
