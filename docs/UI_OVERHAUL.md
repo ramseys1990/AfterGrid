@@ -51,7 +51,7 @@ Support browser-local preference per device, system mode using prefers-color-sch
 
 ### 4D — Setup and personalization
 - [x] Redesign first-run wizard, progress, independent retries and interrupted-session/resume behavior; core-only default.
-- [ ] Add Appearance settings (theme, light/dark/system, comfortable/compact, reduced motion, reset); independent browser choices and admin default.
+- [x] Add Appearance settings (theme, light/dark/system, comfortable/compact, reduced motion, reset); independent browser choices and admin default.
 - [x] Implement bounded admin local theme import/export, schema/example and compatibility docs; invalid import and safe fallback tests.
 - [ ] Verify custom-theme storage, core updates, backup/restore and browser preference persistence without adding a new service.
 
@@ -149,3 +149,9 @@ PR #34 preserves focus on matching activity and download controls when rows chan
 ### CT115 bundled UI update
 
 The operator approved `3890999a50ea8e676e283ac4879c979f30d78dbd`. CT115 verified the archive and extracted source, created and verified protected core and worker backups, sealed recovery inventory, and promoted the release. The installed source digest matched `ccab3a447367fd132d6e1534ff12830f312d27e866ac35db0dcd4ec84e11be35`. Both services were healthy, the administrator session survived, and all eight independent containers retained their IDs, images, start times and running states. The in-page Finish maintenance confirmation cleared maintenance. The desktop search control measured 360 px and opened its dialog. The Kiwix favorite persisted across reload in the administrator browser. Activity polling focus was verified in disposable Chromium, with live polling acceptance still open.
+
+### Appearance settings and live verification
+
+Open **Appearance** in the portal header to choose a theme, color mode, density, and reduced motion for this browser. **Reset appearance** clears your local choices. Use **Installed themes and management** to view installed themes. An administrator can set the default for browsers without a saved theme choice.
+
+On CT115 at `3890999a50ea8e676e283ac4879c979f30d78dbd`, all four built-in themes applied in both light and dark modes. Reload retained the selected theme, Follow system, Compact density, and Reduce motion. Reset restored Overwatch dark, Comfortable density, and normal motion. The existing [theme API regression](../tests/test_ui_themes.py) covers setting and serving an administrator default, and the [production UI suite](https://github.com/ramseys1990/AfterGrid/actions/runs/46204050749) provides disposable browser evidence. Phase 4 is now 13/20. The broader accessibility matrix and custom-theme recovery and update continuity remain open.
