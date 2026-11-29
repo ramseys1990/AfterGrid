@@ -6,7 +6,11 @@ from fastapi.testclient import TestClient
 
 def test_metadata_and_slots(tmp_path,monkeypatch):
     p=tmp_path/"routing";p.mkdir();manager=m.RoutingDownloads(tmp_path,p)
-    assert m.url_for("sc").endswith("/us/south-carolina-latest.osm.pbf")
+    assert m.url_for("sc")=="https://download.geofabrik.de/north-america/us/south-carolina/south-carolina-latest.osm.pbf"
+    assert m.url_for("liechtenstein")=="https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf"
+    for region,slug in (("nc","north-carolina"),("ga","georgia"),("tn","tennessee"),("va","virginia"),("fl","florida")):
+        assert m.url_for(region)=="https://download.geofabrik.de/north-america/us/"+slug+"/"+slug+"-latest.osm.pbf"
+    assert m.NoRedirect().redirect_request(None,None,301,"Moved",{},"https://download.geofabrik.de/elsewhere") is None
     with pytest.raises(ValueError):m.url_for("https://other.test")
     digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
     assert m.parse_md5((digest+"  south-carolina-latest.osm.pbf\n").encode(),"south-carolina-latest.osm.pbf")==digest
