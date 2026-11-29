@@ -1,5 +1,5 @@
 """Read-only data marketplace catalog; fixed GitHub origin, no runtime installer."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import hashlib
 from http.client import HTTPException as TransportError
 import json
@@ -198,7 +198,7 @@ def retrieve():
     except TransportError as exc:
         raise ValueError("Marketplace response incomplete") from exc
 
-def retrieve_index():
+def resolve_commit():
     ref = parse(fetch(REF_URL, 16384), 16384)
     if not isinstance(ref, dict) or ref.get("ref") != "refs/heads/main" or not isinstance(ref.get("object"), dict):
         fail("Invalid marketplace branch reference")
@@ -207,6 +207,12 @@ def retrieve_index():
     if obj.get("type") != "commit":
         fail("Invalid marketplace source")
     match(commit, COMMIT)
+    return commit
+
+def retrieve_index(previous=None):
+    commit = resolve_commit()
+    if previous is not None and previous["commit"] == commit:
+        return commit, validate(previous["index"])
     index = validate(parse(fetch(RAW_BASE + commit + "/catalog/index.json", MAX_BYTES)))
     return commit, index
 
@@ -301,3 +307,58 @@ def install_theme(con, commit, index, entry, package):
     con.execute("INSERT INTO marketplace_theme_receipts VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version, artifact_sha256=excluded.artifact_sha256, package_sha256=excluded.package_sha256, commit_sha=excluded.commit_sha",
                 (ident, m["version"], m["artifact"]["sha256"], digest(canonical(package)), commit))
     return {"id": ident, "version": m["version"], "updated": current is not None}
+
+
+# A single optional catalog check per day; retry a failed check after one hour.
+# The immutable commit is the conditional key: unchanged commits need no index transfer.
+REFRESH_INTERVAL = timedelta(days=1)
+RETRY_INTERVAL = timedelta(hours=1)
+
+def utc_text(value):
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def refresh_policy(con):
+    row = con.execute("SELECT enabled,next_at FROM marketplace_refresh_policy WHERE id=1").fetchone()
+    if row is None:
+        return {"enabled": False, "next_at": None}
+    enabled, next_at = row
+    if enabled not in (0,1) or (enabled and next_at is None) or (not enabled and next_at is not None):
+        fail("Invalid marketplace refresh policy")
+    if next_at is not None:
+        stamp(next_at)
+    return {"enabled": bool(enabled), "next_at": next_at}
+
+def configure_refresh(con, enabled, now=None):
+    now = now or datetime.now(timezone.utc)
+    existing = refresh_policy(con)
+    if existing["enabled"] == enabled:
+        return existing
+    next_at = utc_text(now + REFRESH_INTERVAL) if enabled else None
+    con.execute("INSERT INTO marketplace_refresh_policy VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,next_at=excluded.next_at",(int(enabled),next_at))
+    return refresh_policy(con)
+
+def schedule_result(con, success, now=None):
+    if refresh_policy(con)["enabled"]:
+        now = now or datetime.now(timezone.utc)
+        con.execute("UPDATE marketplace_refresh_policy SET next_at=? WHERE id=1",
+                    (utc_text(now + (REFRESH_INTERVAL if success else RETRY_INTERVAL)),))
+
+def scheduled_refresh(db, now=None):
+    """Called under the existing core mutation lock, outside recovery/maintenance."""
+    now = now or datetime.now(timezone.utc)
+    with db() as con:
+        policy = refresh_policy(con)
+        if not policy["enabled"] or stamp(policy["next_at"]) > now:
+            return False
+        # Persist the retry before networking; a crash cannot cause a tight retry loop.
+        schedule_result(con, False, now)
+        previous = cached(con)
+    try:
+        commit,index = retrieve_index(previous)
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            store(con,commit,index)
+            schedule_result(con,True,now)
+    except (OSError,ValueError,TransportError):
+        return False
+    return True
