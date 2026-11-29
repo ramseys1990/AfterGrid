@@ -1,12 +1,12 @@
 # AfterGrid community marketplace — post-1.0 roadmap
 
-Status: approved product direction and expanded planning baseline (2026-11-28); implementation pending. No repository, catalog service or distribution infrastructure has been created by this plan. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
+Status: M1.1 repository/source-contract foundation merged and hosted source checks passed (2026-11-28). No signed public catalog, live package installation or distribution infrastructure is active. UI/theme groundwork is in [Phase 4](UI_OVERHAUL.md). Release labels below are provisional sequencing, not dates or promises. Keep core fully usable without marketplace access; no new daemon, identity provider, paid service or runtime framework by default.
 
 ## Goals and scope
 
 A curated app-store-like catalog of optional modules, content packs and themes, with plain-language description, category, publisher, screenshots, version, license, compatibility, size, dependencies, permissions, storage estimates, installed state and available updates. Admins approve downloads, installation, updates, removal and sensitive permissions; household visitors may select installed themes locally. No marketplace account to browse/download; contributors use GitHub pull requests. Never require marketplace to boot, use local tools or recover. Do not bundle unrequested optional modules.
 
-Proposed public repository: ramseys1990/AfterGrid-Marketplace (create only when starting the marketplace milestone). Keep official core/modules/four themes in AfterGrid; marketplace holds versioned contribution schemas, templates, manifests, catalog index, validation/publishing workflows and modest package release assets. Large licensed content points to reviewed upstream downloads, not mirrored to GitHub by default. Start with one trusted catalog. Do not introduce a marketplace backend, plugin runtime, arbitrary execution API, cloud accounts, telemetry, or arbitrary third-party repository support in the initial releases.
+Public repository: [ramseys1990/AfterGrid-Marketplace](https://github.com/ramseys1990/AfterGrid-Marketplace), initialized and foundation merged. Keep official core/modules/four themes in AfterGrid; marketplace holds versioned contribution schemas, templates, manifests, catalog index, validation/publishing workflows and modest package release assets. Large licensed content points to reviewed upstream downloads, not mirrored to GitHub by default. Start with one trusted catalog. Do not introduce a marketplace backend, plugin runtime, arbitrary execution API, cloud accounts, telemetry, or arbitrary third-party repository support in the initial releases.
 
 ## Product experience and navigation
 
@@ -32,7 +32,7 @@ Theme Studio should reuse the existing validated theme contract and live preview
 
 ## Repository and distribution layout
 
-Proposed separate repository structure (not yet created):
+Target separate repository structure (initial theme-only subset implemented; remaining folders and publishing tooling are planned):
 
 ```text
 AfterGrid-Marketplace/
@@ -64,7 +64,7 @@ Trust labels: Official (maintained by AfterGrid), Reviewed community (maintainer
 ## Staged milestones / master checklist
 
 ### M1 — Foundation and theme marketplace (proposed 1.1; after 1.0)
-- [ ] Create public marketplace repository, CONTRIBUTING, maintainer review policy, schema/examples, licensing and reporting/delisting process.
+- [x] Create public marketplace repository, CONTRIBUTING, maintainer review policy, schema/examples, licensing and reporting/delisting process. Foundation policy only; signed advisory enforcement and production publication remain open.
 - [ ] Define versioned catalog/package compatibility, signing/trust-root/revocation/rotation and deterministic CI validation/publishing.
 - [ ] Implement bounded manual refresh, optional 24h polling, conditional requests/backoff and verified local cache; no new service.
 - [ ] Build marketplace browsing/search/filter/detail, publisher/compatibility/trust labels and separate installed/update states using shared UI components.
@@ -108,6 +108,10 @@ Exit: users can create and share validated themes and declarative package metada
 - [ ] Consider additional explicitly trusted catalogs only after real demand and a trust/security design review. Not committed scope.
 - [ ] Exclude credentials, personal data and private application state from package exports by default. Respect upstream redistribution rights, list omissions, include exact dependency versions and authenticated metadata, and distinguish package portability from Kopia recovery.
 Exit: offline installations can import a verified package collection with all required local prerequisites; no WAN fallback, no unreviewed module execution and no personal data leakage.
+
+## M1.1 evidence — 2026-11-28
+
+[Marketplace PR #1](https://github.com/ramseys1990/AfterGrid-Marketplace/pull/1) merged at `099d8492f72e0d6031dee1bb84208a6bd8775530`. [Source checks run 46225349638](https://github.com/ramseys1990/AfterGrid-Marketplace/actions/runs/46225349638) passed on exact PR head `6f9761425b7ca7b441c0d0fef80fff145e3326d5`: dependency installation and eleven source validation tests, including hash/identity, unsupported type, traversal, duplicate keys, compatibility range, unexpected file, symlink, executable-field and insufficient-contrast refusal. The reference parser is byte-identical to core blob `6e33872740c3e0a3e0aabf98b186c1e72ee4113b` at AfterGrid commit `35c1c48508a93fe0a3c9f34d0e40239dd028ae8e`. The actual target core remains authoritative; no live installation, runtime acceptance or signed catalog is implied. Manifest schema is draft, theme-only and data-only; example digest is a deliberate placeholder; fixture is not a marketplace listing. Read-only test workflow has no publisher or signing credentials. Local clone could not run in the development environment; hosted runner evidence is the verified result. Master checklist: 1/28, M1: 1/6. Next: M1.2 deterministic authenticated catalog and trust lifecycle.
 
 ## First implementation slices (M1)
 
