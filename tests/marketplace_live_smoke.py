@@ -88,6 +88,15 @@ def main():
                 expect(card).to_be_visible(timeout=20000)
                 card.get_by_text("Package details",exact=True).click()
                 shot("mobile-expedition-listing")
+                with page.expect_response("**/api/admin/marketplace/themes/preview",timeout=90000) as previewed:
+                    card.get_by_role("button",name="Preview theme").click()
+                assert previewed.value.status==200, previewed.value.text()
+                expect(card.locator(".ag-market-preview svg")).to_have_count(2)
+                assert page.request.get(BASE+"/api/themes").json()["packages"]==[]
+                shot("mobile-expedition-preview")
+                page.set_viewport_size({"width":1440,"height":900})
+                shot("desktop-expedition-preview")
+                page.set_viewport_size({"width":390,"height":844})
                 card.get_by_role("button",name="Install theme").click()
                 dialog=page.get_by_role("dialog",name="Install theme")
                 with page.expect_response("**/api/admin/marketplace/themes/install",timeout=90000) as installed:
