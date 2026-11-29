@@ -13,7 +13,7 @@ Keep milestones functional, not paperwork-heavy.
 | 0.7 | Kolibri, media, notes, PACE, content packs | Planned |
 | 0.8 | Controlled manual and opt-in automatic updates, backup/restore | Planned |
 | 0.9 | Phase 4: UI overhaul, four built-in themes, local theme extensibility and usability/accessibility acceptance | Production UI and a follow-up bundle deployed on CT115. Phone and desktop offline LAN acceptance passed. See the checklist for remaining verification. [Master checklist](UI_OVERHAUL.md) |
-| 1.0 | Real disconnected operation and clean-machine recovery, documentation | Rehearsal documented. Representative disconnected CI and earlier Proxmox recovery passed. Fresh CT115 package restored successfully in a clean WAN-isolated Proxmox guest. Desktop LAN access and a new verified backup passed. Replacement phone and bare-metal checks remain unverified. [Recovery rehearsal](RECOVERY.md#10-clean-target-rehearsal) |
+| 1.0 | Real disconnected operation and clean-machine recovery, documentation | Rehearsal documented. Representative disconnected CI and earlier Proxmox recovery passed. Fresh CT115 package restored successfully in a clean WAN-isolated Proxmox guest. Desktop LAN access and a new verified backup passed. Replacement phone LAN access also passed. WAN isolation across reboot and bare-metal recovery remain unverified. [Recovery rehearsal](RECOVERY.md#10-clean-target-rehearsal) |
 | 1.1 (proposed) | Marketplace foundation and curated community themes | Post-1.0; M1 in [marketplace plan](MARKETPLACE.md) |
 | 1.2 (proposed) | Curated offline content packs | Post-1.0; M2 in [marketplace plan](MARKETPLACE.md) |
 | 1.3 (proposed) | Reviewed community Compose modules | Post-1.0; M3 in [marketplace plan](MARKETPLACE.md) |
