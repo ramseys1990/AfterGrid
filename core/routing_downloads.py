@@ -47,7 +47,10 @@ def verified_source(content,job):
 
 def url_for(region):
     if region not in REGIONS:raise ValueError("Choose a supported routing region")
-    return HOST+"/"+REGIONS[region][1]+"-latest.osm.pbf"
+    # Geofabrik moved public files into a directory for each region.
+    # Construct the exact current URL from fixed reviewed keys; never follow redirects.
+    directory=REGIONS[region][1]
+    return HOST+"/"+directory+"/"+directory.rsplit("/",1)[-1]+"-latest.osm.pbf"
 
 def parse_md5(raw,filename):
     match=re.fullmatch(r"([a-fA-F0-9]{32})[ \t]+\*?([^\r\n]+)\r?\n?",raw.decode("ascii"))
