@@ -159,3 +159,15 @@ def search(rows,q="",offset=0,limit=30):
         ranked.append((rank,label,row["id"],row))
     ranked.sort(key=lambda x:x[:3])
     return {"total":len(ranked),"offset":offset,"regions":[x[3] for x in ranked[offset:offset+limit]]}
+
+
+def fallback():
+    try:
+        from .routing_downloads import REGIONS,url_for
+    except ImportError:
+        from routing_downloads import REGIONS,url_for
+    return sorted([{"id":ident,"name":label,"parent":None,
+        "codes":[ident.upper()] if len(ident)==2 else ["LI"],
+        "path":public_path(url_for(ident)),
+        "hierarchy":["North America","United States"] if len(ident)==2 else ["Europe"]}
+        for ident,(label,_) in REGIONS.items()],key=lambda row:row["name"].casefold())
