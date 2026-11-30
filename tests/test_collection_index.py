@@ -111,3 +111,15 @@ def test_index_identity_and_transition(sample):
     with pytest.raises(ValueError):col.transition(old,envelope(changed,2,"2026-12-01T00:00:00Z"))
     corrupt=copy.deepcopy(old);corrupt["catalog"]["packages"][0]["manifest"]["name"]="Corrupt"
     with pytest.raises(ValueError):col.validate(corrupt)
+
+
+def test_native_filename_collision(sample):
+    collection,themes,content=sample
+    first=content["catalog"]["packages"][0]["manifest"]
+    other=copy.deepcopy(first)
+    other["id"]="community.test.other"
+    other["acquisition"]["key"]="/zim/other/knots.zim"
+    content=index_for([first,other],"content")
+    collection["items"]=[reference(e,True) for e in content["catalog"]["packages"]]
+    with pytest.raises(ValueError,match="destination"):
+        col.resolve(collection,themes,content,"1.0.0")
