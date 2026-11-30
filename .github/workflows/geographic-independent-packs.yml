@@ -1,0 +1,63 @@
+name: Geographic independent provider pack acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/geographic_independent_pack_smoke.py
+      - .github/workflows/geographic-independent-packs.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [maps, routing]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build production core
+        run: docker build -t aftergrid-geographic-pack:core core
+      - name: Add browser only to disposable map acceptance image
+        if: matrix.kind == 'maps'
+        run: |
+          docker build -t aftergrid-geographic-pack:test - <<'EOF'
+          FROM aftergrid-geographic-pack:core
+          USER root
+          ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+          RUN pip install --no-cache-dir playwright==1.51.0 && playwright install --with-deps chromium && chmod -R a+rX /opt/playwright
+          USER 10001:10001
+          EOF
+      - name: Use native core image for routing
+        if: matrix.kind == 'routing'
+        run: docker tag aftergrid-geographic-pack:core aftergrid-geographic-pack:test
+      - name: Acquire actual small independent provider regions
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          mkdir "$RUNNER_TEMP/geographic-packs"
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-packs:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py prepare "$KIND" /fixture
+      - name: Verify retained data and real browser without networking
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          docker run --rm --network none --shm-size 256m --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-packs:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py offline "$KIND" /fixture
+      - name: Publish evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geographic-provider-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/geographic-packs/report.json
+            ${{ runner.temp }}/geographic-packs/*.png
+          if-no-files-found: ignore
+      - name: Clean disposable fixture
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/geographic-packs"

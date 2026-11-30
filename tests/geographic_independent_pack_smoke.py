@@ -1,0 +1,150 @@
+"""Real, bounded, independent provider packs. No provider or download mocks.
+
+Map and routing checks are deliberately independent. A positive routing result
+requires exact matching PBF header timestamps; a refusal is not acceptance.
+The two small, nonadjacent countries exercise independent acquisitions, not
+a route across their intervening geography (see cross-region native proof).
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import time
+from urllib.parse import urlparse, parse_qs
+
+sys.path.insert(0,"/app")
+from marketplace_staged_content_smoke import core, CREDS, BASE
+from map_downloads import MapDownloads, archive_bounds
+from routing_downloads import RoutingDownloads, PACK_PILOT_LIMIT
+
+NAMES=("Liechtenstein","Monaco")
+CAP=32*1024**2
+BUILD="20261128"
+MAP="/api/admin/maps"
+ROUTING="/api/admin/routing-data"
+
+def wait(client,endpoint,wanted,seconds=600):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        result=client.request(endpoint)
+        if result["state"]=="failed":
+            raise RuntimeError(endpoint+" refused or failed: "+str(result.get("detail")))
+        if result["state"]==wanted:return result
+        time.sleep(.5)
+    raise RuntimeError(endpoint+" timed out waiting for "+wanted)
+
+def setup(root,client):
+    client.request("/api/setup",{**CREDS,"token":"disposable-geographic-packs","server_name":"Geographic proof"},201)
+    client.request("/api/admin/geography/refresh",{})
+    ids=[]
+    for name in NAMES:
+        from urllib.parse import quote
+        found=client.request("/api/admin/geography?q="+quote(name))
+        matches=[r for r in found["regions"] if r["name"].casefold()==name.casefold() and r["path"]]
+        assert len(matches)==1,(name,matches)
+        ids.append(matches[0]["id"])
+    assert len(set(ids))==2
+    return ids
+
+def prepare(root,kind):
+    (root/"state").mkdir()
+    (root/"state"/"setup-token").write_text("disposable-geographic-packs")
+    with core(root) as client:
+        ids=setup(root,client)
+        if kind=="maps":
+            client.request("/api/admin/geography/boundaries/refresh",{})
+            client.request(MAP+"/pack-estimate",{"regions":ids,"build":BUILD,"zoom":12},202)
+            estimate=wait(client,MAP,"pack-estimated")
+            assert estimate["pack_storage_estimate"]["fits"]
+            assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
+            assert not list((root/"maps").glob("*.pmtiles"))
+            client.request(MAP+"/pack-download",{"token":estimate["pack_token"]},202)
+            result=wait(client,MAP,"pack-complete")
+            assert set(result["completed"])==set(ids)
+            archives=result["archives"]
+            assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
+            assert sum(a["size_bytes"] for a in archives)<=CAP
+            a,b=[x["coverage"]["bbox"] for x in archives]
+            assert a[2]<b[0] or b[2]<a[0] or a[3]<b[1] or b[3]<a[1],(a,b)
+            report={"kind":kind,"regions":ids,"archives":archives}
+        else:
+            client.request("/api/admin/geography/routing-pack-estimate",{"regions":ids},202)
+            estimate=wait(client,ROUTING,"pack-estimated")
+            assert estimate["pack_storage_estimate"]["pilot_fits"],estimate["pack_storage_estimate"]
+            assert 0<estimate["pack_storage_estimate"]["transfer_bytes"]<=PACK_PILOT_LIMIT
+            assert not list((root/"routing").glob("*.pbf"))
+            client.request(ROUTING+"/pack-download",{"token":estimate["pack_token"]},202)
+            result=wait(client,ROUTING,"complete")
+            assert result["verified_dataset"]["region"]=="merged-pack"
+            assert len(result["merged_members"])==2
+            assert {r["id"] for r in result["merged_members"]}==set(ids)
+            assert not result["graph_ready"]
+            report={"kind":kind,"regions":ids,"snapshot":result["snapshot_timestamp"],
+                    "bytes":result["size_bytes"],"sha256":result["merged_sha256"],
+                    "members":result["merged_members"]}
+        (root/"report.json").write_text(json.dumps(report,indent=2))
+        print(json.dumps(report),flush=True)
+
+def offline(root,kind):
+    assert {name for _,name in socket.if_nameindex()}=={"lo"}
+    report=json.loads((root/"report.json").read_text())
+    assert report["kind"]==kind
+    if kind=="maps":
+        manager=MapDownloads(root/"state",root/"maps")
+        assert manager.status()["state"]=="pack-complete"
+        assert manager.status()["archives"]==report["archives"]
+        for archive in report["archives"]:
+            assert archive_bounds(root/"maps"/archive["name"])["bbox"]==archive["coverage"]["bbox"]
+        # No external network in the entire container, including Chromium.
+        from playwright.sync_api import sync_playwright, expect
+        with core(root,offline=True) as client:
+            client.request("/api/login",CREDS)
+            assert client.request("/api/maps/archives")["archives"]==report["archives"]
+            with sync_playwright() as p:
+                browser=p.chromium.launch(headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
+                page=browser.new_page(viewport={"width":1280,"height":800})
+                requests=set()
+                external=[]
+                errors=[]
+                def requested(req):
+                    parsed=urlparse(req.url)
+                    if parsed.scheme in ("http","https") and parsed.netloc!=urlparse(BASE).netloc:
+                        external.append(req.url)
+                    if parsed.path=="/maps/archive.pmtiles":
+                        requests.add(parse_qs(parsed.query).get("archive",["region.pmtiles"])[0])
+                page.on("request",requested)
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.goto(BASE+"/maps?archive=all")
+                expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+                expect(page.locator("body")).to_have_attribute("data-map-archive-count","2")
+                expect(page.locator("#map canvas")).to_be_visible()
+                page.screenshot(path=str(root/"world.png"))
+                for index,archive in enumerate(report["archives"]):
+                    w,s,e,n=archive["coverage"]["bbox"]
+                    page.goto(BASE+"/maps?archive=all#12/"+str((s+n)/2)+"/"+str((w+e)/2))
+                    expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+                    expect(page.locator("body")).to_have_attribute("data-map-archive-count","2")
+                    expect(page.locator("#map canvas")).to_be_visible()
+                    page.screenshot(path=str(root/f"region-{index}.png"))
+                assert {x["name"] for x in report["archives"]}<=requests
+                assert not external,external
+                assert not errors,errors
+                browser.close()
+        print("Two real nonoverlapping provider map archives displayed together offline.",flush=True)
+    else:
+        import subprocess
+        manager=RoutingDownloads(root/"state",root/"routing")
+        state=manager.status()
+        assert state["verified_dataset"]["region"]=="merged-pack" and not state["graph_ready"]
+        source=root/"routing"/"region.osm.pbf"
+        with source.open("rb") as stream:
+            assert hashlib.file_digest(stream,"sha256").hexdigest()==report["sha256"]
+        subprocess.run(["osmium","check-refs",str(source)],check=True,timeout=180)
+        print("Two independent official PBF sources merged and revalidated offline.",flush=True)
+
+if __name__=="__main__":
+    action,kind,folder=sys.argv[1:]
+    assert kind in ("maps","routing")
+    {"prepare":prepare,"offline":offline}[action](Path(folder))
