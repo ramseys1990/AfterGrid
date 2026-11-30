@@ -175,3 +175,83 @@ def test_short_state_code_matches_exact_subdivision_alias():
     assert result["regions"][0]["id"]=="us/sc"
     assert g.search(rows,"NC")["regions"][0]["id"]=="us/nc"
     assert g.search(rows,"US-SC")["regions"][0]["id"]=="us/sc"
+
+
+def test_marketplace_snapshot_pinned_hash_and_native_validation(monkeypatch):
+    from core import marketplace as m
+    import hashlib
+    from datetime import datetime,timezone
+    doc=geometry_fixture()
+    # Full snapshot threshold: distinct valid regions, all with real
+    # fixture geometry. No network or arbitrary destinations.
+    for i in range(110):
+        row=feature("fixture-"+str(i),"Fixture "+str(i),url=g.HOST+"/europe/fixture-"+str(i)+"-latest.osm.pbf")
+        row["geometry"]=copy.deepcopy(doc["features"][2]["geometry"])
+        doc["features"].append(row)
+    raw=json.dumps(doc).encode()
+    commit="a"*40
+    meta={"schema_version":1,"source":g.GEOMETRY_INDEX,"license":"ODbL-1.0",
+          "retrieved_at":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          "size_bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+    monkeypatch.setattr(m,"resolve_commit",lambda:commit)
+    requests=[]
+    def fetch(url,limit):
+        requests.append(url)
+        assert url.startswith(m.RAW_BASE+commit+"/geography/")
+        return json.dumps(meta).encode() if url.endswith("/snapshot.json") else raw
+    monkeypatch.setattr(m,"fetch",fetch)
+    assert g.marketplace_snapshot()[0]==commit
+    assert len(requests)==2
+    meta["sha256"]="0"*64
+    with pytest.raises(ValueError,match="integrity"):g.marketplace_snapshot()
+
+
+def test_provider_outage_uses_marketplace_and_retains_newer_cache(tmp_path,monkeypatch):
+    from datetime import datetime,timezone,timedelta
+    rows=g.normalize(fixture())
+    geometry=g.boundaries(geometry_fixture())
+    retrieved=datetime.now(timezone.utc)-timedelta(days=2)
+    monkeypatch.setattr(g,"marketplace_snapshot",lambda:("a"*40,retrieved,rows,geometry))
+    def unavailable(*args):raise OSError("network unavailable")
+    monkeypatch.setattr(g,"fetch",unavailable)
+    (tmp_path/"setup-token").write_text("token")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        cached=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert cached["catalog_origin"]=="marketplace" and cached["regions"][0]["id"]=="us/sc"
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).status_code==200
+        calls=[]
+        def direct(etag,modified):
+            calls.append((etag,modified))
+            return rows,'"direct"',None
+        monkeypatch.setattr(g,"fetch",direct)
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        assert calls==[(None,None)]
+        newer=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert newer["catalog_origin"]=="geofabrik"
+        monkeypatch.setattr(g,"fetch",unavailable)
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==502
+        assert client.get(PATH,params={"q":"South Carolina"}).json()==newer
+
+
+def test_viewport_search_filters_before_pagination(tmp_path,monkeypatch):
+    (tmp_path/"setup-token").write_text("token")
+    doc=geometry_fixture()
+    doc["features"][3]["geometry"]={"type":"Polygon","coordinates":[[[-84,35],[-75,35],[-75,37],[-84,37],[-84,35]]]}
+    doc["features"][5]["geometry"]={"type":"Polygon","coordinates":[[[-79,45],[-66,45],[-66,51],[-79,51],[-79,45]]]}
+    rows=g.normalize(doc)
+    monkeypatch.setattr(g,"fetch",lambda *args:(rows,None,None))
+    monkeypatch.setattr(g,"request_index",lambda *args:(doc,None,None))
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        assert client.post(PATH+"/boundaries/refresh",headers=ORIGIN).status_code==200
+        p=client.get(PATH,params={"viewport":"southeast","limit":1}).json()
+        assert p["total"]==2 and p["regions"][0]["id"]=="us/nc"
+        assert p["unknown_bounds"]==len(rows)-3
+        p=client.get(PATH,params={"viewport":"southeast","limit":1,"offset":1}).json()
+        assert p["regions"][0]["id"]=="us/sc"
+        assert client.get(PATH,params={"viewport":"europe"}).json()["total"]==0
+        assert client.get(PATH,params={"viewport":"bad"}).status_code==400
+        assert client.get(PATH,params={"q":"Quebec"}).json()["total"]==1

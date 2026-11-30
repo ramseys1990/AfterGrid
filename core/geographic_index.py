@@ -2,6 +2,7 @@
 Discovery only: no package-supplied URL is ever fetched by this module.
 """
 import json
+import hashlib
 import math
 import re
 import time
@@ -18,6 +19,7 @@ GEOMETRY_MAX_BYTES=32*1024*1024
 GEOMETRY_POINTS=2000000
 OUTLINE_POINTS=250000
 MAX_ROWS=2048
+MARKETPLACE_PREFIX='aftergrid-marketplace:'
 ID=re.compile(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*")
 SEG=r"[a-z0-9][a-z0-9_-]{0,100}"
 
@@ -159,9 +161,66 @@ def cached(con):
     if row is None:return None
     return {"rows":json.loads(row[0]),"etag":row[1],"modified":row[2],"checked_at":row[3]}
 
+def provider_headers(old):
+    if old is None or str(old["etag"]).startswith(MARKETPLACE_PREFIX):
+        return None,None
+    return old["etag"],old["modified"]
+
+def cache_origin(saved):
+    return "marketplace" if saved and str(saved["etag"]).startswith(MARKETPLACE_PREFIX) else "geofabrik" if saved else "built-in"
+
+def marketplace_snapshot():
+    try:
+        from . import marketplace as m
+    except ImportError:
+        import marketplace as m
+    commit=m.resolve_commit()
+    m.match(commit,m.COMMIT)
+    base=m.RAW_BASE+commit+"/geography/"
+    meta=parse(m.fetch(base+"snapshot.json",4096),4096)
+    if not isinstance(meta,dict) or set(meta)!={"schema_version","source","license","retrieved_at","size_bytes","sha256"}:
+        raise ValueError("Invalid geographic snapshot manifest")
+    if type(meta["schema_version"]) is not int or meta["schema_version"]!=1 or meta["source"]!=GEOMETRY_INDEX or meta["license"]!="ODbL-1.0":
+        raise ValueError("Unsupported geographic snapshot")
+    size=meta["size_bytes"]
+    if type(size) is not int or not 1<=size<=GEOMETRY_MAX_BYTES:
+        raise ValueError("Invalid geographic snapshot size")
+    m.match(meta["sha256"],m.SHA)
+    retrieved=m.stamp(meta["retrieved_at"])
+    if retrieved>datetime.now(timezone.utc):
+        raise ValueError("Geographic snapshot date is in the future")
+    raw=m.fetch(base+"index.json",size)
+    if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=meta["sha256"]:
+        raise ValueError("Geographic snapshot integrity check failed")
+    data=parse(raw,GEOMETRY_MAX_BYTES)
+    rows=normalize(data)
+    geometry=boundaries(data)
+    if len(rows)<=100 or len(geometry)<=100:
+        raise ValueError("Incomplete geographic snapshot")
+    return commit,retrieved,rows,geometry
+
+def refresh_marketplace(db):
+    commit,retrieved,rows,geometry=marketplace_snapshot()
+    marker=MARKETPLACE_PREFIX+commit
+    checked=retrieved.isoformat(timespec="seconds")
+    # Never overwrite a newer local catalog or geometry on provider outage.
+    # Both tables are published together within one existing transaction.
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        for old in (cached(con),cached_boundaries(con)):
+            if old and datetime.fromisoformat(old["checked_at"])>retrieved:
+                raise ValueError("Newer saved geographic data retained")
+        con.execute("INSERT INTO geographic_index VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET rows_json=excluded.rows_json,etag=excluded.etag,modified=excluded.modified,checked_at=excluded.checked_at",
+                    (json.dumps(rows,ensure_ascii=True,separators=(",",":")),marker,None,checked))
+        con.execute("INSERT INTO geographic_boundaries VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET geometry_json=excluded.geometry_json,etag=excluded.etag,modified=excluded.modified,checked_at=excluded.checked_at",
+                    (json.dumps(geometry,ensure_ascii=True,separators=(",",":")),marker,None,checked))
+    return len(rows),len(geometry)
+
 def refresh(db):
     with db() as con:old=cached(con)
-    result=fetch(old["etag"] if old else None,old["modified"] if old else None)
+    try:result=fetch(*provider_headers(old))
+    except OSError:
+        return refresh_marketplace(db)[0]
     checked=datetime.now(timezone.utc).isoformat(timespec="seconds")
     if result is None and old is None:raise ValueError("No saved geographic index")
     rows,etag,modified=result if result is not None else (old["rows"],old["etag"],old["modified"])
@@ -172,6 +231,24 @@ def refresh(db):
 
 def fold(value):
     return "".join(c for c in unicodedata.normalize("NFKD",value.casefold()) if not unicodedata.combining(c))
+
+VIEWPORTS={"world":(-180,-85,180,85),"us":(-130,20,-60,55),
+           "southeast":(-91,24,-73,39),"europe":(-15,30,45,72)}
+
+def viewport_rows(rows,geometry,viewport):
+    """Filter cached bounds before pagination, not by approximate polygon membership."""
+    w,s,e,n=VIEWPORTS[viewport]
+    visible=[]
+    unknown=0
+    for row in rows:
+        item=geometry.get(row["id"])
+        if item is None:
+            unknown+=1
+            continue
+        a,b,c,d=item["bbox"]
+        if a<e and c>w and b<n and d>s:
+            visible.append(row)
+    return visible,unknown
 
 def search(rows,q="",offset=0,limit=30):
     query=fold(q).strip()
@@ -256,7 +333,9 @@ def cached_boundaries(con):
 
 def refresh_boundaries(db):
     with db() as con:old=cached_boundaries(con)
-    fetched=request_index(GEOMETRY_INDEX,GEOMETRY_MAX_BYTES,old["etag"] if old else None,old["modified"] if old else None)
+    try:fetched=request_index(GEOMETRY_INDEX,GEOMETRY_MAX_BYTES,*provider_headers(old))
+    except OSError:
+        return refresh_marketplace(db)[1]
     if fetched is None:
         if old is None:raise ValueError("No saved geographic boundaries")
         geometry,etag,modified=old["geometry"],old["etag"],old["modified"]
