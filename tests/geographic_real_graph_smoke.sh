@@ -4,7 +4,13 @@ set -euo pipefail
 root=$(realpath "$1")
 test -f "$root/report.json"
 test -f "$root/routing/region.osm.pbf"
-test ! -e "$root/routing/tiles"
+mode=${2:-build}
+run_user=${3:-$(id -u):$(id -g)}
+case "$mode" in
+  build) test ! -e "$root/routing/tiles";;
+  verify-restored) test -f "$root/routing/tiles/.aftergrid-ready";;
+  *) exit 2;;
+esac
 python3 - "$root" <<'PY'
 import hashlib,json,sys
 from pathlib import Path
@@ -17,11 +23,12 @@ PY
 image=ghcr.io/valhalla/valhalla:3.9.3
 container=aftergrid-real-provider-graph
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+if test "$mode" = build; then
 # Preserve the small existing source cap and measure a 512 MiB graph build
 # envelope. This is a pilot measurement, not a forecast for large datasets.
 docker run --rm --network none --pull never --read-only --tmpfs /tmp \
   --memory=512m --memory-swap=512m --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" \
+  --user "$run_user" \
   -v "$root/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
   --entrypoint /bin/sh "$image" -ec '
     start=$(date +%s)
@@ -36,9 +43,12 @@ docker run --rm --network none --pull never --read-only --tmpfs /tmp \
     fi
     echo "build_memory_limit_bytes=536870912"
   ' | tee "$root/graph-measurements.txt"
+else
+  printf "Verifying recovered graph without rebuilding\n" > "$root/graph-measurements.txt"
+fi
 docker run -d --name "$container" --network none --pull never --read-only --tmpfs /tmp \
   --memory=512m --memory-swap=512m --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" \
+  --user "$run_user" \
   -v "$root/routing:/routing:ro" -v "$PWD/modules/routing:/aftergrid:ro" \
   --entrypoint /bin/sh "$image" /aftergrid/serve.sh
 docker exec -i "$container" python3 - <<'PY' | tee -a "$root/graph-measurements.txt"
