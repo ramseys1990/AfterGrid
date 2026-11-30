@@ -179,7 +179,7 @@
       if(!admin||!active||busy||review.disabled)return;
       const token=generation,selected=optional.filter(x=>x.checked).map(x=>x.value);
       const query=new URLSearchParams({id:m.id,version:m.version,sha256:entry.manifest_sha256,optional:selected.join(",")});
-      review.disabled=true;
+      review.disabled=true;optional.forEach(input=>input.disabled=true);
       panel.textContent="Reviewing saved resources…";
       try{
         const plan=await request("/api/admin/marketplace/collections/review?"+query);
@@ -190,7 +190,7 @@
           node("p",plan.transfer_bytes===null?"Some download sizes need a native estimate.":"Total listed downloads: "+bytes(plan.transfer_bytes)),
           node("small","Saved review only. Installed status, additional application storage and current online availability must be checked before installation."));
       }catch(e){if(token===generation&&admin&&active&&panel.isConnected)panel.textContent="Review unavailable: "+e.message;}
-      finally{if(token===generation&&admin&&active&&review.isConnected)review.disabled=false;}
+      finally{if(token===generation&&admin&&active&&review.isConnected){review.disabled=false;optional.forEach(input=>input.disabled=false);}}
     });
     for(const input of optional)input.addEventListener("change",()=>{panel.replaceChildren();});
     actions.append(review);card.append(form,actions,panel);
@@ -268,15 +268,19 @@
     const token=++generation;busy=true;refresh.disabled=true;
     if(online)message("Refreshing catalog…");
     try{
-      const suffix=online?"/refresh":"",method=online?"POST":"GET";
-      const [themeResult,contentResult,themes,rows,files,modules,collectionResult]=await Promise.all([
+      // One coherent refresh when collections are published. Fall back to
+      // existing independent theme/content refresh if collection is unavailable.
+      const collectionResult=await request("/api/admin/marketplace/collections"+(online?"/refresh":""),online?"POST":"GET").then(value=>({value})).catch(()=>({failed:true}));
+      if(token!==generation||!admin||!active)return;
+      const fallback=online&&collectionResult.failed;
+      const suffix=fallback?"/refresh":"",method=fallback?"POST":"GET";
+      const [themeResult,contentResult,themes,rows,files,modules]=await Promise.all([
         request("/api/admin/marketplace"+suffix,method).then(value=>({value})).catch(()=>({failed:true})),
         request("/api/admin/marketplace/content"+suffix,method).then(value=>({value})).catch(()=>({failed:true})),
         request("/api/themes").catch(()=>null),
         request("/api/admin/content/downloads").catch(()=>null),
         request("/api/admin/content/local").catch(()=>null),
-        request("/api/modules").catch(()=>null),
-        request("/api/admin/marketplace/collections"+suffix,method).then(value=>({value})).catch(()=>({failed:true}))
+        request("/api/modules").catch(()=>null)
       ]);
       if(token!==generation||!admin||!active)return;
       if(themeResult.value)state=themeResult.value;
@@ -289,7 +293,7 @@
       if(token!==generation||!admin||!active)return;
       installed=themes?.packages??null;nativeDownloads=rows;nativeFiles=files;
       applications=(Array.isArray(modules)?modules:[]).filter(m=>m.installable===true&&/^community-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)&&m.community_review&&["version","license","source"].every(k=>typeof m.community_review[k]==="string")).map(m=>({manifest:{id:m.id,type:"application",name:m.name,description:m.description,publisher:"Reviewed community",status:m.status,...m.community_review}}));
-      if(themeResult.failed||contentResult.failed){
+      if(themeResult.failed||contentResult.failed||(online&&collectionResult.failed)){
         message((online?"Refresh failed for one or more catalogs.":"One or more saved catalogs unavailable.")+" Saved listings retained if available.");
       }else if(state?.cached||contentState?.cached||collectionState?.cached){
         message(online?"Refresh succeeded.":"Saved catalog; current online availability unknown.");
