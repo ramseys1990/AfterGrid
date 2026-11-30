@@ -84,6 +84,37 @@ def resolve_selection(rows, selected):
             "requires_review": len(ids) > 1}
 
 
+def admit_pack(rows, selected, geometry=None):
+    """Never silently expand scope or transfer duplicate provider paths.
+
+    Nested regions are potential redundancy, not proof of containment.
+    Require an explicit narrower OR broader selection. For map extracts,
+    identical or contained bounding rectangles at the same build/zoom
+    would request redundant tile areas, so reject them before estimating.
+    Partial overlap still needs an honest estimate including all bytes.
+    """
+    review=resolve_selection(rows,selected)
+    regions=review["regions"]
+    if review["nested"]:
+        raise ValueError("Choose a broader region or its smaller regions, not both")
+    if len({r["path"] for r in regions})!=len(regions):
+        raise ValueError("Selected regions use the same provider extract; choose one")
+    if geometry is not None:
+        for i,row in enumerate(regions):
+            a=geometry.get(row["id"],{}).get("bbox")
+            if a is None:
+                raise ValueError("A selected region has no saved boundary")
+            for other in regions[i+1:]:
+                b=geometry.get(other["id"],{}).get("bbox")
+                if b is None:
+                    raise ValueError("A selected region has no saved boundary")
+                def contains(x,y):
+                    return x[0]<=y[0] and x[1]<=y[1] and x[2]>=y[2] and x[3]>=y[3]
+                if contains(a,b) or contains(b,a):
+                    raise ValueError("One selected map extent contains another; choose the desired scope")
+    return regions
+
+
 def pack_options(rows, ident, resolved=None):
     """Reverse lookup by exact catalog ID, entirely from the saved catalog.
 

@@ -82,6 +82,10 @@
     document.getElementById("region-routing").textContent=(r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?"Selected graph prepared; geographic match and application availability not established.":"Selected graph not prepared.");
   });
   const searchForm=document.getElementById("geography-search");
+  document.getElementById("marketplace-geography").addEventListener("click",()=>{
+    selectResource("maps");
+    searchForm.elements.q.focus();
+  });
   const result=document.getElementById("geography-results"),note=document.getElementById("geography-status");
   const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
   let q="",offset=0,generation=0,selectionGeneration=0,loading=false;
