@@ -123,3 +123,120 @@ def test_real_compose_resolution_without_running_containers(tmp_path):
         try:policy.validate_resolved(review,result.stdout,bind)
         except ValueError:
             pytest.fail("Native Compose normalized fixture differs from policy:\\n"+result.stdout.decode("utf-8"))
+
+
+@pytest.fixture
+def reviewed_worker(tmp_path,monkeypatch):
+    from worker import worker
+    review,manifest,compose=fixture()
+    directory=tmp_path/"modules"/review["id"]
+    directory.mkdir(parents=True)
+    (directory/"module.yaml").write_bytes(raw(manifest))
+    (directory/"compose.yaml").write_bytes(raw(compose))
+    # An existing official app remains available even if community admission fails.
+    official=tmp_path/"modules"/"official";official.mkdir()
+    (official/"module.yaml").write_text('{"id":"official"}')
+    (official/"compose.yaml").write_text("{}")
+    monkeypatch.setattr(worker,"MODULES",directory.parent)
+    monkeypatch.setattr(worker,"STATE",tmp_path/"state")
+    monkeypatch.setattr(worker,"COMMUNITY_REVIEWS",{})
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
+    monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
+    monkeypatch.setattr(worker.platform,"machine",lambda:"x86_64")
+    worker.init()
+    return worker,review,manifest,compose,directory
+
+
+def test_worker_admission_is_core_owned_and_rechecks_queued_job(reviewed_worker,monkeypatch):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"]
+    assert set(worker.catalog())=={"official"}
+    with pytest.raises(ValueError):worker.enqueue(ident,"install")
+    with pytest.raises(ValueError):worker.enqueue_batch("a"*48,[ident])
+    worker.COMMUNITY_REVIEWS[ident]=review
+    assert worker.catalog()[ident]==manifest
+    for action in ("update","snapshot","verify-snapshot","exec","prepare-graph"):
+        with pytest.raises(ValueError):worker.enqueue(ident,action,backup_confirmed=True)
+    with pytest.raises(ValueError):worker.command(ident,"up")
+    assert worker.command("official","down")[:4]==["docker","compose","--project-name","aftergrid-official"]
+    job=worker.enqueue(ident,"install")
+    # Mutating the mounted source after enqueue cannot authorize a new image.
+    (directory/"compose.yaml").write_bytes(raw(compose)+b" ")
+    assert set(worker.catalog())=={"official"}
+    monkeypatch.setattr(worker,"run",lambda *a:pytest.fail("Unapproved queued job executed"))
+    worker.execute(worker.jobs()[0])
+    assert worker.jobs()[0]["id"]==job and worker.jobs()[0]["state"]=="failed"
+
+
+def test_worker_resolves_exact_source_and_uses_same_effective_bytes(reviewed_worker,monkeypatch):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"];worker.COMMUNITY_REVIEWS[ident]=review
+    env=worker.compose_env(ident)
+    expected=resolved(review,compose)
+    observed=[]
+    def resolve(argv,**kw):
+        observed.append((argv,kw))
+        assert kw["input"]==(directory/"compose.yaml").read_bytes()
+        assert argv[-4:]==["-","config","--format","json"]
+        assert "--env-file" in argv and kw["env"]==env
+        return subprocess.CompletedProcess(argv,0,raw(expected))
+    monkeypatch.setattr(worker.subprocess,"run",resolve)
+    up=("up","-d","--wait","--wait-timeout","90","--pull","never")
+    argv,effective=worker.community_effective_command(ident,env,up)
+    assert argv[-1]=="--no-build" and json.loads(effective)==expected
+    assert len(observed)==1
+    with pytest.raises(ValueError):worker.community_effective_command(ident,env,("run","sh"))
+    expected["services"][ident]["privileged"]=True
+    with pytest.raises(ValueError):worker.community_effective_command(ident,env,up)
+
+
+def test_worker_native_stdin_effective_config_roundtrip(reviewed_worker):
+    worker,review,manifest,compose,directory=reviewed_worker
+    if not shutil.which("docker"):pytest.skip("Compose CLI unavailable")
+    if subprocess.run(["docker","compose","version"],capture_output=True).returncode:
+        pytest.skip("Compose CLI unavailable")
+    ident=review["id"];worker.COMMUNITY_REVIEWS[ident]=review
+    env=worker.compose_env(ident)
+    # Host CI runs without root; locate its installed Compose plugin using
+    # the actual host HOME, not the production worker container HOME.
+    env["HOME"]=os.environ["HOME"]
+    argv,effective=worker.community_effective_command(ident,env,("config","-q"))
+    assert subprocess.run(argv,input=effective,env=env,capture_output=True,timeout=20).returncode==0
+    result=subprocess.run([*argv[:-2],"config","--format","json"],input=effective,
+                          env=env,capture_output=True,check=True,timeout=20)
+    policy.validate_resolved(review,result.stdout,"127.0.0.1")
+
+
+def test_community_recovery_and_batch_gate(reviewed_worker,monkeypatch):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"];worker.COMMUNITY_REVIEWS[ident]=review
+    assert worker.enqueue_batch("b"*48,[ident])
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",True)
+    assert ident not in worker.catalog()
+    with pytest.raises(ValueError):worker.enqueue(ident,"start")
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
+    monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",True)
+    assert ident not in worker.catalog()
+    with pytest.raises(ValueError):worker.enqueue(ident,"install")
+
+
+def test_worker_refuses_symlinked_reviewed_sources(reviewed_worker,tmp_path):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"]
+    worker.COMMUNITY_REVIEWS[ident]=review
+    assert ident in worker.catalog()
+    original=directory/"compose.yaml"
+    copied=tmp_path/"copied.json"
+    copied.write_bytes(original.read_bytes())
+    original.unlink()
+    original.symlink_to(copied)
+    assert ident not in worker.catalog()
+    with pytest.raises(OSError):worker.community_admission(ident,"install")
+    original.unlink()
+    original.write_bytes(copied.read_bytes())
+    assert ident in worker.catalog()
+    moved=tmp_path/"moved"
+    directory.rename(moved)
+    directory.symlink_to(moved,target_is_directory=True)
+    assert ident not in worker.catalog()
+    with pytest.raises(ValueError):worker.community_admission(ident,"install")
