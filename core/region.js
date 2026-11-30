@@ -250,10 +250,12 @@
     routingChoice=null;renderRoutingChoice();
     loading=true;prev.disabled=true;next.disabled=true;
     try{
-      const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");
+      const viewport=searchForm.elements.viewport.checked?view.value:"";
+      const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20&viewport="+encodeURIComponent(viewport));
       if(token!==generation)return;
       result.replaceChildren();
-      note.textContent=(value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
+      note.textContent=(value.catalog_origin==="marketplace"?"Saved Marketplace regions":value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
+      if(viewport&&value.unknown_bounds)note.textContent+=" · "+value.unknown_bounds+" regions lack saved boundaries; turn off map-view filtering to find them.";
       refresh.disabled=!value.refresh_allowed;
       for(const group of value.matching_presets||[]){
         const line=document.createElement("div");line.className="ag-geography-result";
@@ -276,6 +278,8 @@
     finally{if(token===generation)loading=false;}
   }
   searchForm.addEventListener("submit",event=>{event.preventDefault();q=searchForm.elements.q.value;offset=0;load();});
+  searchForm.elements.viewport.addEventListener("change",()=>{offset=0;load();});
+  view.addEventListener("change",()=>{if(searchForm.elements.viewport.checked){offset=0;load();}});
   prev.addEventListener("click",()=>{if(!loading){offset=Math.max(0,offset-20);load();}});
   next.addEventListener("click",()=>{if(!loading){offset+=20;load();}});
   refresh.addEventListener("click",async()=>{
