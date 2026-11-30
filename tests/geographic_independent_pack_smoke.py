@@ -84,13 +84,21 @@ def prepare(root,kind):
             assert a[2]<b[0] or b[2]<a[0] or a[3]<b[1] or b[3]<a[1],(a,b)
             report={"kind":kind,"regions":ids,"archives":archives}
         else:
-            client.request("/api/admin/geography/routing-pack-estimate",{"regions":ids},202)
-            estimate=wait(client,ROUTING,"pack-estimated")
-            assert estimate["pack_storage_estimate"]["pilot_fits"],estimate["pack_storage_estimate"]
-            assert 0<estimate["pack_storage_estimate"]["transfer_bytes"]<=PACK_PILOT_LIMIT
-            assert not list((root/"routing").glob("*.pbf"))
-            client.request(ROUTING+"/pack-download",{"token":estimate["pack_token"]},202)
-            result=wait(client,ROUTING,"complete")
+            for attempt in range(3):
+                client.request("/api/admin/geography/routing-pack-estimate",{"regions":ids},202)
+                estimate=wait(client,ROUTING,"pack-estimated")
+                assert estimate["pack_storage_estimate"]["pilot_fits"],estimate["pack_storage_estimate"]
+                assert 0<estimate["pack_storage_estimate"]["transfer_bytes"]<=PACK_PILOT_LIMIT
+                assert not list((root/"routing").glob("*.pbf"))
+                client.request(ROUTING+"/pack-download",{"token":estimate["pack_token"]},202)
+                try:
+                    result=wait(client,ROUTING,"complete")
+                    break
+                except RuntimeError as exc:
+                    if attempt==2 or "Upstream dataset changed; estimate again" not in str(exc):raise
+                    assert not list((root/"routing").glob("*.pbf"))
+                    print("Publisher changed after estimate; fresh native estimate, no bypass",flush=True)
+                    time.sleep(5*(attempt+1))
             assert result["verified_dataset"]["region"]=="merged-pack"
             assert len(result["merged_members"])==2
             assert {r["id"] for r in result["merged_members"]}==set(ids)
@@ -117,7 +125,10 @@ def offline(root,kind):
             client.request("/api/login",CREDS)
             assert client.request("/api/maps/archives")["archives"]==report["archives"]
             with sync_playwright() as p:
-                browser=p.chromium.launch(executable_path="/usr/bin/chromium",headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
+                # Runner numeric UID need not have a home directory in core image.
+                home=root/"browser-home";home.mkdir(exist_ok=True)
+                env={**os.environ,"HOME":str(home),"XDG_CONFIG_HOME":str(home/"config"),"XDG_CACHE_HOME":str(home/"cache")}
+                browser=p.chromium.launch(executable_path="/usr/bin/chromium",headless=True,env=env,args=["--no-sandbox","--disable-dev-shm-usage","--disable-crash-reporter","--enable-unsafe-swiftshader"])
                 page=browser.new_page(viewport={"width":1280,"height":800})
                 requests=set()
                 external=[]
