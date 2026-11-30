@@ -1,0 +1,76 @@
+name: Geographic independent provider pack acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/geographic_independent_pack_smoke.py
+      - .github/workflows/geographic-independent-packs.yml
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [maps, routing, maps-known-scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build production core
+        run: docker build -t aftergrid-geographic-pack:core core
+      - name: Add browser only to disposable map acceptance image
+        if: matrix.kind != 'routing'
+        run: |
+          docker build -t aftergrid-geographic-pack:test - <<'EOF'
+          FROM aftergrid-geographic-pack:core
+          USER root
+          RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-dejavu-core && rm -rf /var/lib/apt/lists/* \
+            && pip install --no-cache-dir playwright==1.51.0
+          USER 10001:10001
+          EOF
+      - name: Use native core image for routing
+        if: matrix.kind == 'routing'
+        run: docker tag aftergrid-geographic-pack:core aftergrid-geographic-pack:test
+      - name: Native sparse reference validation with no network
+        if: matrix.kind == 'routing'
+        run: |
+          mkdir "$RUNNER_TEMP/geographic-sparse"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-sparse:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py validate-sparse /fixture
+      - name: Diagnose direct provider connectivity (no credentials)
+        if: matrix.kind != 'maps-known-scope'
+        run: |
+          getent ahosts download.geofabrik.de || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -4 -I https://download.geofabrik.de/index-v1-nogeom.json || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -6 -I https://download.geofabrik.de/index-v1-nogeom.json || true
+      - name: Acquire actual small independent provider regions
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          mkdir "$RUNNER_TEMP/geographic-packs"
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-packs:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py prepare "$KIND" /fixture
+      - name: Verify retained data and real browser without networking
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          docker run --rm --network none --shm-size 256m --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-packs:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py offline "$KIND" /fixture
+      - name: Publish evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geographic-provider-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/geographic-packs/report.json
+            ${{ runner.temp }}/geographic-packs/*.png
+          if-no-files-found: ignore
+      - name: Clean disposable fixture
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/geographic-packs"

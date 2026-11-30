@@ -1,0 +1,242 @@
+"""Real, bounded, independent provider packs. No provider or download mocks.
+
+Map and routing checks are deliberately independent. A positive routing result
+requires exact matching PBF header timestamps; a refusal is not acceptance.
+The two small, nonadjacent countries exercise independent acquisitions, not
+a route across their intervening geography (see cross-region native proof).
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import time
+from urllib.parse import urlparse, parse_qs
+
+sys.path.insert(0,"/app")
+from marketplace_staged_content_smoke import core, CREDS, BASE
+from map_downloads import MapDownloads, archive_bounds
+from routing_downloads import RoutingDownloads, PACK_PILOT_LIMIT
+
+NAMES=("Liechtenstein","Monaco")
+CAP=32*1024**2
+BUILD="20261128"
+MAP="/api/admin/maps"
+ROUTING="/api/admin/routing-data"
+
+def wait(client,endpoint,wanted,seconds=600):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        result=client.request(endpoint)
+        if result["state"]=="failed":
+            raise RuntimeError(endpoint+" refused or failed: "+str(result.get("detail")))
+        if result["state"]==wanted:return result
+        time.sleep(.5)
+    raise RuntimeError(endpoint+" timed out waiting for "+wanted)
+
+def refresh_catalog(client,path):
+    # Retry only the documented transient provider response. Each attempt
+    # uses the real production API; no alternate host or fixture substitution.
+    for attempt in range(3):
+        try:
+            return client.request(path,{})
+        except AssertionError as exc:
+            details=exc.args[0] if exc.args else None
+            if not isinstance(details,tuple) or len(details)<3 or details[1]!=502 or attempt==2:
+                raise
+            print("Provider refresh unavailable; bounded retry",attempt+1,path,flush=True)
+            time.sleep(5*(attempt+1))
+
+
+def setup(root,client):
+    client.request("/api/setup",{**CREDS,"token":"disposable-geographic-packs","server_name":"Geographic proof"},201)
+    refresh_catalog(client,"/api/admin/geography/refresh")
+    ids=[]
+    for name in NAMES:
+        from urllib.parse import quote
+        found=client.request("/api/admin/geography?q="+quote(name))
+        matches=[r for r in found["regions"] if r["name"].casefold()==name.casefold() and r["path"]]
+        assert len(matches)==1,(name,matches)
+        ids.append(matches[0]["id"])
+    assert len(set(ids))==2
+    return ids
+
+def prepare(root,kind):
+    (root/"state").mkdir()
+    (root/"state"/"setup-token").write_text("disposable-geographic-packs")
+    with core(root) as client:
+        ids=setup(root,client)
+        if kind=="maps":
+            refresh_catalog(client,"/api/admin/geography/boundaries/refresh")
+            client.request(MAP+"/pack-estimate",{"regions":ids,"build":BUILD,"zoom":12},202)
+            estimate=wait(client,MAP,"pack-estimated")
+            assert estimate["pack_storage_estimate"]["fits"]
+            assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
+            assert not list((root/"maps").glob("*.pmtiles"))
+            client.request(MAP+"/pack-download",{"token":estimate["pack_token"]},202)
+            result=wait(client,MAP,"pack-complete")
+            assert set(result["completed"])==set(ids)
+            archives=result["archives"]
+            assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
+            assert sum(a["size_bytes"] for a in archives)<=CAP
+            a,b=[x["coverage"]["bbox"] for x in archives]
+            assert a[2]<b[0] or b[2]<a[0] or a[3]<b[1] or b[3]<a[1],(a,b)
+            report={"kind":kind,"regions":ids,"archives":archives}
+        else:
+            for attempt in range(3):
+                client.request("/api/admin/geography/routing-pack-estimate",{"regions":ids},202)
+                estimate=wait(client,ROUTING,"pack-estimated")
+                assert estimate["pack_storage_estimate"]["pilot_fits"],estimate["pack_storage_estimate"]
+                assert 0<estimate["pack_storage_estimate"]["transfer_bytes"]<=PACK_PILOT_LIMIT
+                assert not list((root/"routing").glob("*.pbf"))
+                client.request(ROUTING+"/pack-download",{"token":estimate["pack_token"]},202)
+                try:
+                    result=wait(client,ROUTING,"complete")
+                    break
+                except RuntimeError as exc:
+                    if attempt==2 or "Upstream dataset changed; estimate again" not in str(exc):raise
+                    assert not list((root/"routing").glob("*.pbf"))
+                    print("Publisher changed after estimate; fresh native estimate, no bypass",flush=True)
+                    time.sleep(5*(attempt+1))
+            assert result["verified_dataset"]["region"]=="merged-pack"
+            assert len(result["merged_members"])==2
+            assert {r["id"] for r in result["merged_members"]}==set(ids)
+            assert not result["graph_ready"]
+            report={"kind":kind,"regions":ids,"snapshot":result["snapshot_timestamp"],
+                    "bytes":result["size_bytes"],"sha256":result["merged_sha256"],
+                    "members":result["merged_members"]}
+        (root/"report.json").write_text(json.dumps(report,indent=2))
+        print(json.dumps(report),flush=True)
+
+def prepare_known_scope(root):
+    """Separate render proof using the two exact public map bounds measured
+    in successful live acquisition run 46331492933. Fresh catalog acceptance
+    stays in the independent maps job; this is not a substitute for it.
+    """
+    (root/"state").mkdir()
+    (root/"state"/"setup-token").write_text("disposable-geographic-packs")
+    with core(root) as client:
+        client.request("/api/setup",{**CREDS,"token":"disposable-geographic-packs","server_name":"Known scope render test"},201)
+    regions=[
+        {"id":"liechtenstein","name":"Liechtenstein","bbox":[9.471078,47.04774,9.636217,47.27128]},
+        {"id":"monaco","name":"Monaco","bbox":[7.408583,43.48382,7.595671,43.75293]},
+    ]
+    manager=MapDownloads(root/"state",root/"maps")
+    def native_wait(wanted):
+        deadline=time.monotonic()+600
+        while time.monotonic()<deadline:
+            job=manager.read()
+            if job["state"]=="failed":raise RuntimeError(job.get("detail"))
+            if job["state"]==wanted:return manager.status()
+            time.sleep(.5)
+        raise RuntimeError("Native map pack timed out")
+    manager.start()
+    try:
+        manager.estimate_pack(BUILD,12,regions)
+        estimate=native_wait("pack-estimated")
+        assert estimate["pack_storage_estimate"]["fits"]
+        assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
+        assert not list((root/"maps").glob("*.pmtiles"))
+        manager.download_pack(estimate["pack_token"])
+        result=native_wait("pack-complete")
+        archives=result["archives"]
+        assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
+        assert sum(a["size_bytes"] for a in archives)<=CAP
+        report={"kind":"maps","regions":[r["id"] for r in regions],"archives":archives,
+                "scope_source":"Recorded real provider bounds, live run 46331492933; not fresh index acceptance"}
+        (root/"report.json").write_text(json.dumps(report,indent=2))
+        print(json.dumps(report),flush=True)
+    finally:manager.close()
+
+
+def offline(root,kind):
+    assert {name for _,name in socket.if_nameindex()}=={"lo"}
+    report=json.loads((root/"report.json").read_text())
+    assert report["kind"]==kind
+    if kind=="maps":
+        manager=MapDownloads(root/"state",root/"maps")
+        assert manager.status()["state"]=="pack-complete"
+        assert manager.status()["archives"]==report["archives"]
+        for archive in report["archives"]:
+            assert archive_bounds(root/"maps"/archive["name"])["bbox"]==archive["coverage"]["bbox"]
+        # No external network in the entire container, including Chromium.
+        from playwright.sync_api import sync_playwright, expect
+        with core(root,offline=True) as client:
+            client.request("/api/login",CREDS)
+            assert client.request("/api/maps/archives")["archives"]==report["archives"]
+            with sync_playwright() as p:
+                # Runner numeric UID need not have a home directory in core image.
+                home=root/"browser-home";home.mkdir(exist_ok=True)
+                env={**os.environ,"HOME":str(home),"XDG_CONFIG_HOME":str(home/"config"),"XDG_CACHE_HOME":str(home/"cache")}
+                browser=p.chromium.launch(executable_path="/usr/bin/chromium",headless=True,env=env,args=["--no-sandbox","--disable-dev-shm-usage","--disable-crash-reporter","--enable-unsafe-swiftshader"])
+                page=browser.new_page(viewport={"width":1280,"height":800})
+                requests=set()
+                external=[]
+                errors=[]
+                def requested(req):
+                    parsed=urlparse(req.url)
+                    if parsed.scheme in ("http","https") and parsed.netloc!=urlparse(BASE).netloc:
+                        external.append(req.url)
+                    if parsed.path=="/maps/archive.pmtiles":
+                        requests.add(parse_qs(parsed.query).get("archive",["region.pmtiles"])[0])
+                page.on("request",requested)
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.goto(BASE+"/maps?archive=all")
+                expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+                expect(page.locator("body")).to_have_attribute("data-map-archive-count","2")
+                expect(page.locator("#map canvas")).to_be_visible()
+                page.screenshot(path=str(root/"world.png"))
+                for index,archive in enumerate(report["archives"]):
+                    w,s,e,n=archive["coverage"]["bbox"]
+                    page.goto(BASE+"/maps?archive=all#12/"+str((s+n)/2)+"/"+str((w+e)/2))
+                    expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+                    expect(page.locator("body")).to_have_attribute("data-map-archive-count","2")
+                    expect(page.locator("#map canvas")).to_be_visible()
+                    page.screenshot(path=str(root/f"region-{index}.png"))
+                assert {x["name"] for x in report["archives"]}<=requests
+                assert not external,external
+                assert not errors,errors
+                browser.close()
+        print("Two real nonoverlapping provider map archives displayed together offline.",flush=True)
+    else:
+        import subprocess
+        manager=RoutingDownloads(root/"state",root/"routing")
+        state=manager.status()
+        assert state["verified_dataset"]["region"]=="merged-pack" and not state["graph_ready"]
+        source=root/"routing"/"region.osm.pbf"
+        with source.open("rb") as stream:
+            assert hashlib.file_digest(stream,"sha256").hexdigest()==report["sha256"]
+        manager.validate_way_refs(source)
+        print("Two independent official PBF sources merged and revalidated offline.",flush=True)
+
+def validate_sparse_native(root):
+    """High OSM IDs and a missing-node negative case under production bounds."""
+    root.mkdir(exist_ok=True)
+    (root/"state").mkdir()
+    (root/"routing").mkdir()
+    manager=RoutingDownloads(root/"state",root/"routing")
+    import subprocess
+    for missing in (False,True):
+        path=root/("missing.osm" if missing else "valid.osm")
+        path.write_text('<?xml version="1.0"?><osm version="0.6" generator="AfterGrid CI"><node id="9000000001" version="1" lat="47.1" lon="9.5"/><node id="9000000002" version="1" lat="47.2" lon="9.6"/><way id="9000000003" version="1"><nd ref="9000000001"/><nd ref="'+("9000000004" if missing else "9000000002")+'"/><tag k="highway" v="residential"/></way></osm>')
+        pbf=path.with_suffix(".osm.pbf")
+        subprocess.run(["osmium","cat",str(path),"-o",str(pbf)],check=True,timeout=30)
+        try:manager.validate_way_refs(pbf)
+        except ValueError:
+            if not missing:raise
+        else:
+            assert not missing,"Missing way-node reference was accepted"
+    print("Sparse native high-ID validation accepted complete ways and rejected missing nodes under 512 MiB address-space cap.",flush=True)
+
+
+if __name__=="__main__":
+    if sys.argv[1]=="validate-sparse":
+        validate_sparse_native(Path(sys.argv[2]))
+        sys.exit(0)
+    action,kind,folder=sys.argv[1:]
+    assert kind in ("maps","routing","maps-known-scope")
+    if kind=="maps-known-scope":
+        if action=="prepare":prepare_known_scope(Path(folder))
+        else:offline(Path(folder),"maps")
+    else:{"prepare":prepare,"offline":offline}[action](Path(folder),kind)

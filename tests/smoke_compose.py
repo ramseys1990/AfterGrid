@@ -347,7 +347,10 @@ import hashlib
 source=Path("content/routing/region.osm.pbf")
 with source.open("rb") as stream:sha=hashlib.file_digest(stream,"sha256").hexdigest()
 with source.open("rb") as stream:md5=hashlib.file_digest(stream,lambda:hashlib.md5(usedforsecurity=False)).hexdigest()
-assert Path("content/routing/tiles/.aftergrid-source").read_text().split()==[str(source.stat().st_size),sha,md5]
+# Core and routing share UID 10001; the host CI user must not gain access
+# to the private 0700 graph directory merely to read this test marker.
+marker=subprocess.check_output(["docker","compose","exec","-T","core","cat","/content/routing/tiles/.aftergrid-source"],text=True)
+assert marker.split()==[str(source.stat().st_size),sha,md5]
 assert api("/api/admin/routing-data")["selected_graph_source"] is None
 for mode in ("auto","pedestrian","bicycle"):
     result=api("/api/maps/route",{"start":[9.5209,47.1394],"end":[9.5238,47.1417],"mode":mode})
