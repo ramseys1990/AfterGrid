@@ -70,6 +70,20 @@ def fresh_indexes(db):
     _,collections=retrieve(prior[0],commit)
     themes=prior[1]["index"] if prior[1] and prior[1]["commit"]==commit else m.validate(m.parse(m.fetch(m.RAW_BASE+commit+"/catalog/index.json",m.MAX_BYTES)))
     _,content=mc.retrieve(prior[2],commit)
+    # M1 theme source digests hash original formatted manifest bytes, unlike
+    # canonical content manifests. Verify referenced themes against immutable
+    # source commits before accepting a new coherent cached collection view.
+    # Only fixed IDs/versions validated by the existing index can form paths.
+    theme_refs={(x["id"],x["version"],x["manifest_sha256"])
+        for e in collections["catalog"]["packages"] for x in e["manifest"]["items"] if x["type"]=="theme"}
+    unchanged=all(p and p["commit"]==commit for p in prior)
+    for entry in ([] if unchanged else themes["catalog"]["packages"]):
+        manifest=entry["manifest"]
+        identity=(*m.key(manifest),entry["manifest_sha256"])
+        if identity not in theme_refs:continue
+        source=m.fetch(m.RAW_BASE+entry["source_commit"]+"/themes/"+manifest["id"]+"/"+manifest["version"]+"/manifest.json",16384)
+        if m.digest(source)!=entry["manifest_sha256"] or m.parse(source,16384)!=manifest:
+            m.fail("Theme source manifest differs from reviewed listing")
     # All cache transitions are checked in one existing SQLite transaction.
     with db() as con:
         con.execute("BEGIN IMMEDIATE")
