@@ -223,7 +223,7 @@ def main():
                     page.locator("#marketplace-list").get_by_role("button",name="View application").click()
                     expect(page.locator("#ag-app-detail-name")).to_contain_text("Reviewed fixture app")
                     expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
-                    expect(page.locator("#app-community-fixture").get_by_role("button",name="Install",exact=True)).to_be_visible()
+                    expect(page.locator("#app-community-fixture").get_by_role("button",name="install",exact=True)).to_be_visible()
                     page.unroute("**/api/modules")
                     page.locator('[data-ag-section="marketplace"]').click()
                     page.locator("#marketplace-category").select_option("")
