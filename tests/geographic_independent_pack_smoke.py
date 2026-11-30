@@ -103,7 +103,7 @@ def offline(root,kind):
             client.request("/api/login",CREDS)
             assert client.request("/api/maps/archives")["archives"]==report["archives"]
             with sync_playwright() as p:
-                browser=p.chromium.launch(headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
+                browser=p.chromium.launch(executable_path="/usr/bin/chromium",headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
                 page=browser.new_page(viewport={"width":1280,"height":800})
                 requests=set()
                 external=[]
@@ -147,4 +147,4 @@ def offline(root,kind):
 if __name__=="__main__":
     action,kind,folder=sys.argv[1:]
     assert kind in ("maps","routing")
-    {"prepare":prepare,"offline":offline}[action](Path(folder))
+    {"prepare":prepare,"offline":offline}[action](Path(folder),kind)
