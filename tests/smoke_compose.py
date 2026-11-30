@@ -332,7 +332,10 @@ action("uninstall","maps")
 assert module("maps")["status"]=="not installed"
 assert Path("content/maps/region.pmtiles").is_file()
 print("Maps empty startup, local tile serving and lifecycle passed; map archive retained.")
-verify_content_backup("maps")
+maps_snapshot=verify_content_backup("maps")
+maps_sid=re.search(r"Native content snapshot: ([a-f0-9]{32,64});",maps_snapshot["log"]).group(1)
+subprocess.run(["sudo","python3","tests/recovery_native_fixture.py",maps_sid,"maps"],
+               input=credentials["repository_password"].encode(),check=True)
 
 # Native graph build and route calculation using the small pinned OSM fixture.
 action("install","routing")
@@ -388,7 +391,10 @@ assert module("routing")["status"]=="not installed"
 assert api("/api/admin/routing-data")["graph_ready"]
 assert any(x["name"]=="region.osm.pbf" for x in api("/api/admin/routing-data")["files"])
 print("Native routing graph, three costing modes and lifecycle passed.")
-verify_content_backup("routing")
+routing_snapshot=verify_content_backup("routing")
+routing_sid=re.search(r"Native content snapshot: ([a-f0-9]{32,64});",routing_snapshot["log"]).group(1)
+subprocess.run(["sudo","python3","tests/recovery_native_fixture.py",routing_sid,"routing"],
+               input=credentials["repository_password"].encode(),check=True)
 
 assert api("/api/maps/places?q=Vaduz")["results"]
 print("Place index remains accessible with routing uninstalled.")
