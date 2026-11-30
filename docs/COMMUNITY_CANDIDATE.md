@@ -1,0 +1,39 @@
+# First community application candidate: CyberChef
+
+Status: candidate only, not approved for installation or listed in Marketplace.
+
+CyberChef provides local browser-based file and text utilities (for example
+checksums, encoding/decoding and format conversion). Reuse its upstream
+container rather than writing similar AfterGrid tools. No separate user
+database or application-specific backup service is intended.
+
+Reviewed source references:
+- https://github.com/gchq/CyberChef/tree/v11.6.0
+- https://github.com/gchq/CyberChef/blob/v11.6.0/Dockerfile
+- https://github.com/gchq/CyberChef/pkgs/container/cyberchef
+
+The upstream v11.6.0 Dockerfile builds a static website and serves it using a
+pinned unprivileged Nginx base. Published Apache-2.0 package, with amd64 and
+arm64 images in the index:
+`ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14`.
+
+The first disposable smoke pulls that exact upstream reference, checks the
+image has no declared volumes, starts it with a read-only filesystem,
+numeric non-root user (101:101 candidate), dropped capabilities,
+no-new-privileges, no network, and only a temporary /tmp. Verify native
+HTTP readiness and the served application. No custom image build,
+host mount, Docker socket, external service, or real appliance access.
+
+This is a screening check only. Before admitting a module to the core,
+review published release provenance, dependencies/security advisories,
+actual image configuration and supported architecture, browser asset
+loading and common offline operations. Verify no required server-side
+user state, no unexpected external requests during ordinary offline
+use, and document that optional URL/network operations require
+connectivity. Browser-local preferences/recipes are not a server
+backup. Do not expose private information or label the software
+network-isolated on the shared AfterGrid apps network.
+
+Use existing Compose lifecycle and explicit LAN sharing only after the
+worker admission policy and actual native module integration are verified.
+Do not weaken the policy to accommodate an unsuitable candidate.

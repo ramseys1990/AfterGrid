@@ -1,0 +1,39 @@
+name: First community application screening
+on:
+  pull_request:
+    paths:
+      - .github/workflows/community-candidate.yml
+      - docs/COMMUNITY_CANDIDATE.md
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      IMAGE: ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14
+    steps:
+      - name: Screen upstream image using native Docker in disposable CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=aftergrid-ci-community-candidate
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{json .Config.Volumes}}' | python3 -c 'import json,sys; assert json.load(sys.stdin) in (None,{})'
+          docker image inspect "$IMAGE" --format 'Architecture={{.Architecture}} User={{.Config.User}} Size={{.Size}}'
+          docker run -d --name "$name" --pull never --network none --read-only \
+            --user 101:101 --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true "$IMAGE"
+          ready=0
+          for attempt in {1..30}; do
+            if docker exec "$name" sh -ec 'wget -qO /tmp/aftergrid-index.html http://127.0.0.1:8080/ && grep -qi CyberChef /tmp/aftergrid-index.html'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if test "$ready" != 1; then docker logs "$name"; exit 1; fi
+          docker exec "$name" sh -ec 'test "$(id -u)" = 101; test "$(id -g)" = 101; test ! -w /usr/share/nginx/html; ls /usr/share/nginx/html'
+          docker inspect "$name" --format '{{json .HostConfig}}' | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["NetworkMode"]=="none" and c["ReadonlyRootfs"] and not c["Privileged"] and c["CapDrop"]==["ALL"] and not c["Binds"] and set(c["Tmpfs"])=={"/tmp"}'
+          echo "Pinned upstream candidate served its application with no network and restricted container permissions."
