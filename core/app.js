@@ -368,7 +368,7 @@ async function renderModules(){
           const setup=document.createElement("a");setup.href="/native-setup/"+mod.id;setup.textContent="Set up native account";service.append(setup);
         }
         if(mod.loopback_only && !mod.shared && !["homebox","grocy","media","kolibri","notes"].includes(mod.id) && !["127.0.0.1","localhost"].includes(location.hostname)){
-          const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;service.append(note);
+          const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":mod.community_review?"Select Share on LAN to open this application from your device.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;service.append(note);
         }
         if(mod.id==="meshmonitor" && mod.status==="running"){
           const reveal=document.createElement("button");reveal.textContent="Show initial MeshMonitor credentials";
@@ -389,7 +389,7 @@ async function renderModules(){
             catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
-        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
+        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"||mod.community_review?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
         backupTitle.textContent="Backup source plan";
         const backupButton=document.createElement("button"),backupInfo=document.createElement("div");
