@@ -4,7 +4,6 @@ Reuse the pinned native Kopia image and production read-only recovery helper.
 Capture only the acquired native map or routing content, not live credentials,
 job databases or a production appliance. Recheck the recovered bytes offline.
 """
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -70,7 +69,7 @@ def main(root, kind, owner):
         restored=recovered/"routing"
         shutil.copyfile(root/"report.json",recovered/"report.json")
         subprocess.run(["bash",str(ROOT/"tests/geographic_real_graph_smoke.sh"),
-            str(recovered),"verify-restored"],cwd=ROOT,check=True,timeout=240)
+            str(recovered),"verify-restored",owner],cwd=ROOT,check=True,timeout=240)
     else:
         # Run native archive verification in an entirely disconnected
         # container; exact restore also preserves independently verified extents.
