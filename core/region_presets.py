@@ -19,6 +19,17 @@ PRESETS = {
 MAX_SELECTION = 32
 
 
+def search_presets(presets, query):
+    """Only exact group aliases/name matches; do not guess a place scope."""
+    q=" ".join(query.casefold().replace("-"," ").split())
+    if not q:return []
+    return [p for p in presets if q in (
+        p["id"].replace("-"," "),p["name"].casefold(),
+        p["name"].casefold()+" pack",
+        "pacific northwest" if p["id"]=="pnw" else p["id"].replace("-"," ")+" pack",
+    )]
+
+
 def resolve_preset(rows, key):
     """Resolve exact US subdivision codes; never guess a provider ID.
 

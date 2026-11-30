@@ -83,3 +83,7 @@ The integrated lifecycle smoke now extends the existing exact, network-isolated 
 ### Shared pack admission follow-on
 
 Marketplace now links to the same geographic picker used by Maps. Pack estimate admission rejects parent/child selections, duplicate native provider paths and contained or identical map bounding rectangles; the user chooses the intended scope rather than having it silently changed. Exact IDs are deduplicated for map estimates. Partial rectangle overlap remains explicit and its estimated bytes are counted in full; this is not polygon-union deduplication. Actual official combined-extract polygon membership is not inferred from names or hierarchy.
+
+### Search alias follow-on
+
+Exact US subdivision aliases such as SC and NC rank alongside exact provider codes, with hierarchy shown for ambiguity. Exact curated group queries such as PNW and Pacific Northwest Pack return an editable pack option from the local catalog without a refresh or transfer. Group name matching does not equate a curated pack with an official combined provider extract.

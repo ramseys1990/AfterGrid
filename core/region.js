@@ -255,6 +255,13 @@
       result.replaceChildren();
       note.textContent=(value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
       refresh.disabled=!value.refresh_allowed;
+      for(const group of value.matching_presets||[]){
+        const line=document.createElement("div");line.className="ag-geography-result";
+        const button=node("button","Select "+group.name+" Pack");button.type="button";
+        button.addEventListener("click",()=>applyPreset(group));
+        line.append(button,node("small",group.members.length+" available regions"+(group.complete?"":" · Some members unavailable")));
+        result.append(line);
+      }
       for(const row of value.regions){
         const line=document.createElement("div");line.className="ag-geography-result";
         const button=node("button",row.name);button.type="button";button.addEventListener("click",()=>choose(row));
@@ -263,7 +270,7 @@
         if(names.length)line.append(node("small","Included in: "+names.map(n=>n+" Pack").join(", ")));
         result.append(line);
       }
-      if(!value.regions.length)result.append(node("p","No matching regions."));
+      if(!value.regions.length&&!(value.matching_presets||[]).length)result.append(node("p","No matching regions."));
       prev.disabled=offset===0;next.disabled=offset+20>=value.total;
     }catch(e){if(token===generation)note.textContent="Region search unavailable.";}
     finally{if(token===generation)loading=false;}

@@ -130,3 +130,13 @@ def test_pack_admission_prevents_redundant_source_and_map_extent():
     assert [r["id"] for r in admit_pack([parent,other],["parent","other","parent"],geometry)]==["parent","other"]
     with pytest.raises(ValueError,match="no saved boundary"):
         admit_pack([parent,other],["parent","other"],{})
+
+
+def test_preset_search_is_exact_and_local():
+    from core.region_presets import search_presets
+    presets=[resolve_preset([],k) for k in PRESETS]
+    for query in ("PNW","Pacific Northwest","Pacific Northwest Pack"):
+        assert [p["id"] for p in search_presets(presets,query)]==["pnw"]
+    assert [p["id"] for p in search_presets(presets,"mid-atlantic")]==["mid-atlantic"]
+    assert not search_presets(presets,"South Carolina")
+    assert not search_presets(presets,"")

@@ -167,3 +167,11 @@ def test_geographic_cache_survives_private_core_export_and_offline_restore(tmp_p
         assert client.post(PATH+"/refresh", headers=ORIGIN).status_code == 409
     with sqlite3.connect(original / "core.sqlite3") as db:
         assert db.execute("SELECT count(*) FROM geographic_index").fetchone()[0] == 1
+
+
+def test_short_state_code_matches_exact_subdivision_alias():
+    rows=g.normalize(fixture())
+    result=g.search(rows,"  SC  ")
+    assert result["regions"][0]["id"]=="us/sc"
+    assert g.search(rows,"NC")["regions"][0]["id"]=="us/nc"
+    assert g.search(rows,"US-SC")["regions"][0]["id"]=="us/sc"
