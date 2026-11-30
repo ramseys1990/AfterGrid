@@ -161,7 +161,9 @@ def catalog():
 def public_module(ident, manifest):
     shared, closed = share_settings(ident) if manifest.get("lan_shareable") else (False,False)
     available = bool(manifest.get("lan_shareable") and lan_available())
-    return {**manifest, "status": state(ident), "share_available": available, "shared": shared,
+    review=COMMUNITY_REVIEWS.get(ident) if ident.startswith("community-") else None
+    metadata={"community_review":{"version":review["version"],"license":review["license"],"source":review["source"]}} if review else {}
+    return {**manifest, **metadata, "status": state(ident), "share_available": available, "shared": shared,
             "lan_url": lan_url(ident,manifest) if available else "", "registration_closed": closed, "lan_dns": bool(LAN_DOMAIN)}
 
 def offline_mapping(ident):

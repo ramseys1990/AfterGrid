@@ -205,6 +205,29 @@ def main():
                     assert install_requests==[{"id":"community.fixture.theme","version":"1.0.0","sha256":"b"*64}]
                     expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     page.unroute("**/api/admin/marketplace/themes/install")
+                    # Discovery is read-only local core metadata, not a second installer.
+                    reviewed={"id":"community-fixture","name":"Reviewed fixture app","category":"Tools",
+                        "description":"Local utility","port":8101,"installable":True,"status":"not installed",
+                        "loopback_only":True,"share_available":True,
+                        "community_review":{"version":"1.0.0","license":"MIT","source":"https://github.com/example/fixture"}}
+                    unreviewed={**reviewed,"id":"community-unreviewed","name":"Unreviewed fixture"}
+                    unreviewed.pop("community_review")
+                    page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed]))
+                    page.locator('[data-ag-section="apps"]').click()
+                    page.locator('[data-ag-section="marketplace"]').click()
+                    page.locator("#marketplace-search").fill("")
+                    page.locator("#marketplace-category").select_option("application")
+                    expect(page.locator("#marketplace-list")).to_contain_text("Reviewed fixture app")
+                    expect(page.locator("#marketplace-list")).not_to_contain_text("Unreviewed fixture")
+                    expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
+                    page.locator("#marketplace-list").get_by_role("button",name="View application").click()
+                    expect(page.locator("#ag-app-detail-name")).to_contain_text("Reviewed fixture app")
+                    expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
+                    expect(page.locator("#app-community-fixture").get_by_role("button",name="install",exact=True)).to_be_visible()
+                    page.unroute("**/api/modules")
+                    page.locator('[data-ag-section="marketplace"]').click()
+                    page.locator("#marketplace-category").select_option("")
+
 
                     page.set_viewport_size({"width":390,"height":844})
                     page.unroute("**/api/admin/marketplace")
