@@ -26,9 +26,15 @@ test "$bytes" -gt 0 && test "$free_kb" -gt "$((3 * bytes / 1024 + 524288))" || {
 tmp=$(mktemp -d /routing/.build-XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 /bin/sh /aftergrid/config.sh "$tmp"
+# Bind the graph to the exact local input bytes, without changing the slot
+# lifecycle. Hashes are computed only during explicit graph preparation.
+source_sha=$(sha256sum "$source" | cut -d ' ' -f 1)
+source_md5=$(md5sum "$source" | cut -d ' ' -f 1)
 # Bound native build duration below the Compose worker timeout.
 timeout --kill-after=10s 1500s valhalla_build_tiles -c /tmp/valhalla.json "$source"
 find "$tmp" -name '*.gph' -print -quit | grep -q . || { echo "No graph tiles created"; exit 1; }
+test "$source_sha" = "$(sha256sum "$source" | cut -d ' ' -f 1)" || { echo "Source changed during graph preparation"; exit 1; }
+printf '%s %s %s\n' "$bytes" "$source_sha" "$source_md5" > "$tmp/.aftergrid-source"
 touch "$tmp/.aftergrid-ready"
 # Never replace a nonempty graph directory; only the worker builds graphs.
 mv -T "$tmp" "/routing/$target"

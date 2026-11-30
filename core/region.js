@@ -79,7 +79,8 @@
   });
   window.addEventListener("aftergrid-routing-coverage",event=>{
     const r=event.detail;
-    document.getElementById("region-routing").textContent=(r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?"Selected graph prepared; geographic match and application availability not established.":"Selected graph not prepared.");
+    const source=r.selected_graph_source;
+    document.getElementById("region-routing").textContent=(source?"Selected graph built from verified source: "+source.name+". ":r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?source?"Graph prepared; route availability still requires a running service.":"Selected graph prepared; source match not established.":"Selected graph not prepared.");
   });
   const searchForm=document.getElementById("geography-search");
   document.getElementById("marketplace-geography").addEventListener("click",()=>{

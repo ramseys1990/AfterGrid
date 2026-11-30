@@ -206,6 +206,39 @@ def retained_receipts(content, job):
     return valid
 
 
+def graph_source_proof(content,graph,receipts):
+    """Link a prepared graph to a still-verified local source.
+
+    Old graphs have no proof. A digest marker binds the build to source
+    bytes, not tile completeness, active service health or route coverage.
+    Never hash a multi-GB file during portal polling.
+    """
+    slot={"tiles":"region.osm.pbf","tiles-next":"incoming.osm.pbf"}.get(graph)
+    if slot is None:return None
+    folder=content/graph
+    marker=folder/".aftergrid-source"
+    ready=folder/".aftergrid-ready"
+    try:
+        if folder.is_symlink() or ready.is_symlink() or not ready.is_file() or marker.is_symlink():
+            return None
+        if not stat.S_ISREG(marker.lstat().st_mode):return None
+        with marker.open("rb") as stream:
+            raw=stream.read(160)
+        match=re.fullmatch(rb"([1-9][0-9]{0,11}) ([a-f0-9]{64}) ([a-f0-9]{32})\n",raw)
+        receipt=receipts.get(slot)
+        if not match or not receipt:return None
+        if int(match[1])!=source_identity(content/slot)[2] or int(match[1])!=receipt["size_bytes"]:
+            return None
+        if receipt.get("merged_members") is not None:
+            if receipt.get("merged_sha256")!=match[2].decode("ascii"):return None
+        elif receipt.get("digest")!=match[3].decode("ascii"):
+            return None
+        return {"slot":graph,"source_slot":slot,"region":receipt["region"],"name":receipt_label(receipt),
+                "size_bytes":int(match[1])}
+    except (OSError,ValueError,KeyError,TypeError):
+        return None
+
+
 def url_for(region):
     if isinstance(region,CatalogRegion):
         spec=catalog_region({"id":region.id,"name":region.name,"path":region.path})
@@ -343,12 +376,17 @@ class RoutingDownloads:
                         archives.append({"name":folder.name,"complete":any((folder/g/".aftergrid-ready").is_file() and (folder/p).is_file() for g,p in (("tiles","region.osm.pbf"),("tiles-next","incoming.osm.pbf")))})
             original=ready("tiles")
             candidate=ready("tiles-next")
+            receipts=retained_receipts(self.content,job)
+            graph_sources=[proof for graph in ("tiles","tiles-next")
+                           if (proof:=graph_source_proof(self.content,graph,receipts)) is not None]
             verified_sources = [
                 {"region": receipt["region"], "name": receipt_label(receipt),
                  "slot": slot, "size_bytes": receipt["size_bytes"]}
-                for slot, receipt in retained_receipts(self.content, job).items()
+                for slot, receipt in receipts.items()
             ]
-            return {**{k:v for k,v in job.items() if k not in ("verified_source","source_receipts")}, "verified_sources": verified_sources, "verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
+            return {**{k:v for k,v in job.items() if k not in ("verified_source","source_receipts")}, "verified_sources": verified_sources, "verified_graph_sources":graph_sources,
+                    "selected_graph_source":next((p for p in graph_sources if p["slot"]==selected),None),
+                    "verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
                     "storage_estimate":storage_estimate(job["size_bytes"],free) if job.get("state")=="estimated" else None,
                     "pack_storage_estimate":pack_storage_estimate(job["pack_items"],free) if job.get("state")=="pack-estimated" else None,
                     "selected_slot":selected,"original_ready":original,"candidate_ready":candidate,

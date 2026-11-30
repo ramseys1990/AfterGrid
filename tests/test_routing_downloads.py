@@ -325,3 +325,26 @@ def test_small_routing_pack_stages_only_after_checksum_timestamp_and_merge(tmp_p
     assert status["verified_sources"][0]["slot"]=="incoming.osm.pbf"
     assert (content/"incoming.osm.pbf").read_bytes()==b"merged"
     assert old.read_bytes()==b"existing" and status["graph_ready"]
+
+
+def test_graph_source_marker_binds_only_current_verified_receipt(tmp_path):
+    p=tmp_path/"routing";p.mkdir()
+    manager=m.RoutingDownloads(tmp_path,p)
+    source=p/"region.osm.pbf";source.write_bytes(b"pbf")
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    manager.write({"state":"complete","region":"sc","slot":"region.osm.pbf",
+        "size_bytes":3,"digest":digest,"source_url":m.url_for("sc"),
+        "verified_source":m.source_identity(source)})
+    graph=p/"tiles";graph.mkdir()
+    (graph/".aftergrid-ready").touch()
+    assert manager.status()["selected_graph_source"] is None
+    marker=graph/".aftergrid-source"
+    marker.write_text("3 "+hashlib.sha256(b"pbf").hexdigest()+" "+digest+"\n")
+    assert manager.status()["selected_graph_source"]["region"]=="sc"
+    assert manager.status()["verified_graph_sources"][0]["slot"]=="tiles"
+    marker.write_text("3 "+"a"*64+" "+"b"*32+"\n")
+    assert manager.status()["selected_graph_source"] is None
+    marker.write_text("3 "+hashlib.sha256(b"pbf").hexdigest()+" "+digest+"\n")
+    source.write_bytes(b"changed")
+    assert manager.status()["selected_graph_source"] is None
+    assert manager.status()["graph_ready"] is True
