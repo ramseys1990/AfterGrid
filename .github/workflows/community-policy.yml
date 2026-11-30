@@ -1,0 +1,24 @@
+name: Community module policy
+on:
+  pull_request:
+    paths:
+      - worker/community_policy.py
+      - tests/test_community_policy.py
+      - .github/workflows/community-policy.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest==8.3.5
+      - run: docker compose version
+      - run: python -m pytest -q tests/test_community_policy.py
