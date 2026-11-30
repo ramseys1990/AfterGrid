@@ -96,3 +96,26 @@ def test_import_refuses_nonempty_and_checks_exact_ids(tmp_path,monkeypatch):
     assert all(x["pull_policy"]=="never" for x in override["services"].values())
     assert all(x["image"] in tags for x in override["services"].values())
     with pytest.raises(FileExistsError):assets.write_overrides(value,output)
+
+
+def test_stateless_recovery_mapping_requires_fixed_reviewed_digest_and_arch(monkeypatch):
+    from worker import worker
+    import recovery_data as data
+    assert assets.STATELESS_IMAGES=={} and worker.COMMUNITY_REVIEWS=={}
+    ident="community-fixture"
+    ref="example.invalid/tool@sha256:"+"d"*64
+    row={"project":"aftergrid-"+ident,"service":ident,"image_id":"sha256:"+"c"*64,"original_reference":ref}
+    value={"platform":"linux/amd64","images":[
+        {"project":"aftergrid-core","service":"core","image_id":"sha256:"+"a"*64},
+        {"project":"aftergrid-core","service":"worker","image_id":"sha256:"+"b"*64},row]}
+    with pytest.raises(ValueError):assets.recovery_image_rows(value)
+    monkeypatch.setattr(assets,"STATELESS_IMAGES",{ident:ref})
+    monkeypatch.setattr(assets,"MODULES",assets.MODULES|{ident})
+    monkeypatch.setitem(data.SOURCES,ident,())
+    assert data.required_records({},ident)==[]
+    assert assets.recovery_image_rows(value)[-1]["image_id"]==row["image_id"]
+    value["platform"]="linux/arm64"
+    with pytest.raises(ValueError):assets.recovery_image_rows(value)
+    value["platform"]="linux/amd64"
+    row["original_reference"]="example.invalid/tool:latest"
+    with pytest.raises(ValueError):assets.recovery_image_rows(value)

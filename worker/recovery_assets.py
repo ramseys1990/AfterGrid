@@ -18,6 +18,10 @@ from pathlib import Path
 
 IMAGE_ID=re.compile(r"sha256:[a-f0-9]{64}")
 MODULES={"grocy","homebox","kiwix","kolibri","kopia","maps","media","meshmonitor","notes","routing","tak"}
+# Explicitly reviewed stateless app; never enumerate arbitrary Docker projects.
+STATELESS_IMAGES={} # No production community image approved; populated only by reviewed release.
+MODULES.update(STATELESS_IMAGES)
+
 TOP_FILES={"compose.yaml","install.sh","README.md","CHANGELOG.md","LICENSE","AGENTS.md","recovery_prepare.py","recovery_assets.py","recovery_install.py","recovery_data.py","recover.py","core_update.py"}
 SOURCE_DIRS={"core","worker","modules","docs"}
 SOURCE_SUFFIXES={".py",".js",".css",".html",".txt",".md",".yaml",".json",".sh",".xml"}
@@ -67,6 +71,16 @@ def image_inventory():
             seen.add(service)
             info=json.loads(docker("image","inspect","--format","{{json .Id}}",ident))
             if info!=ident:raise ValueError("Local image missing")
+            if service in STATELESS_IMAGES:
+                # Capture the exact upstream digest actually installed, not a
+                # locally retagged or stale image of the same project name.
+                expected=STATELESS_IMAGES[service]
+                if ref!=expected or json.loads(docker("image","inspect","--format","{{json .Id}}",expected))!=ident:
+                    raise ValueError("Reviewed stateless module image differs from release")
+                mounts=json.loads(docker("container","inspect","--format","{{json .Mounts}}",cid))
+                if any(m.get("Type")!="tmpfs" for m in mounts):
+                    raise ValueError("Unexpected persistent stateless module mount")
+
             result.append({"project":project,"service":service,"image_id":ident,"original_reference":ref,"state":status})
         if project=="aftergrid-core" and seen!=services:
             raise ValueError("Both core containers must exist")
@@ -206,6 +220,8 @@ def recovery_image_rows(value):
         key=(project,service)
         if project not in projects or service not in projects[project] or key in seen or not IMAGE_ID.fullmatch(ident):
             raise ValueError("Invalid recovery service image mapping")
+        if service in STATELESS_IMAGES and (value.get("platform")!="linux/amd64" or row.get("original_reference")!=STATELESS_IMAGES[service]):
+            raise ValueError("Unsupported stateless recovery image or architecture")
         seen.add(key)
         result.append({"project":project,"service":service,"image_id":ident,
                        "recovery_tag":"aftergrid-recovery/"+project+"-"+service+":"+ident.removeprefix("sha256:")})
