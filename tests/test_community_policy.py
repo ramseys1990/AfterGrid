@@ -94,6 +94,21 @@ def test_identity_and_exposure_cannot_be_self_authorized():
     with pytest.raises(ValueError):policy.parse(b"x"*(policy.MAX_BYTES+1))
 
 
+def test_only_observed_compose_noop_defaults_allowed():
+    review,manifest,compose=fixture()
+    config=resolved(review,compose)
+    service=config["services"][review["id"]]
+    service.update(command=None,entrypoint=None)
+    config["networks"]["apps"]["ipam"]={}
+    assert policy.validate_resolved(review,raw(config),"127.0.0.1")==config
+    for field in ("command","entrypoint"):
+        changed=copy.deepcopy(config)
+        changed["services"][review["id"]][field]=[]
+        with pytest.raises(ValueError):policy.validate_resolved(review,raw(changed),"127.0.0.1")
+    config["networks"]["apps"]["ipam"]={"driver":"default"}
+    with pytest.raises(ValueError):policy.validate_resolved(review,raw(config),"127.0.0.1")
+
+
 def test_real_compose_resolution_without_running_containers(tmp_path):
     if not shutil.which("docker"):pytest.skip("Compose CLI unavailable")
     version=subprocess.run(["docker","compose","version"],capture_output=True)
