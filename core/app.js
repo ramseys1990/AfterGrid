@@ -1648,7 +1648,10 @@ async function refreshMaps(){
   if(result.pack_storage_estimate){
     const e=result.pack_storage_estimate;
     for(const item of result.pack_items){const p=document.createElement("p");p.textContent=item.name+" — "+bytes(item.estimate_bytes);root.append(p);}
-    const p=document.createElement("p");p.textContent="Estimated retained archives: "+bytes(e.archive_bytes)+". Required free space: "+bytes(e.required_free_bytes)+". "+(e.fits?"Estimated space available.":"Reduce scope or free storage.")+(e.overlapping_bounds.length?" Some bounds overlap; estimate includes all archive bytes.":"");root.append(p);
+    const p=document.createElement("p");p.textContent="Estimated retained archives: "+bytes(e.archive_bytes)+". Temporary and retained storage: "+bytes(e.peak_additional_bytes)+". Required free space including reserve: "+bytes(e.required_free_bytes)+". "+(!e.within_limit?"Choose smaller regions or lower zoom.":e.fits?"Estimated space available.":"Reduce scope or free storage.")+(e.overlapping_bounds.length?" Some bounds overlap; estimate includes all archive bytes.":"");root.append(p);
+  }
+  if(result.storage_estimate||result.pack_storage_estimate){
+    const p=document.createElement("p");p.textContent="Check backup storage separately; Kopia repository growth is not estimated.";root.append(p);
   }
   if(Array.isArray(result.completed)&&Array.isArray(result.pack_items)){
     const progress=document.createElement("p");progress.textContent=result.completed.length+" of "+result.pack_items.length+" regions verified"+(result.current_region?" · "+result.current_region:"");root.append(progress);
@@ -1730,7 +1733,7 @@ async function refreshRoutingData(){
   if(r.pack_storage_estimate){
     const e=r.pack_storage_estimate;
     for(const item of r.pack_items)line(item.name+" — "+bytes(item.size_bytes));
-    line("Total source transfer: "+bytes(e.transfer_bytes)+" · Conservative merge free-space requirement: "+bytes(e.required_free_bytes)+".");
+    line("Total source transfer: "+bytes(e.transfer_bytes)+" · Temporary and merged source storage allowance: "+bytes(e.peak_additional_bytes)+" · Required free space including reserve: "+bytes(e.required_free_bytes)+".");
     line(e.same_dated_snapshot_candidate?"Matching dated filenames; snapshot consistency still needs verification.":"Matching dated snapshots not established.");
     line(!e.within_limit?"Reduce selected routing regions to stay within the 2 GiB total source cap.":!e.fits?"Insufficient space for bounded merge.":"Estimated merge storage floor met.");
     line(e.pilot_fits?"Small merge pilot available. Exact source replication timestamps must match after download.":e.transfer_bytes>e.pilot_input_limit_bytes?"Choose smaller regions or one provider extract. Multi-source routing is limited to 32 MiB total source data.":!e.within_limit?"Choose fewer or smaller routing regions.":"Free more storage or choose smaller regions before confirming the merge.");
