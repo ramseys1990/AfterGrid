@@ -115,14 +115,18 @@ def reviewed_community_source(ident):
     directory=next((p for p in MODULES.glob("community-*") if p.name==ident),None)
     if directory is None or not stat.S_ISDIR(directory.lstat().st_mode):
         raise ValueError("Invalid reviewed module directory")
-    def read(path):
-        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-        with os.fdopen(fd,"rb") as stream:
-            info=os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=community_policy.MAX_BYTES:
-                raise ValueError("Invalid reviewed module file")
-            return stream.read(community_policy.MAX_BYTES+1)
-    manifest,compose=read(directory/"module.yaml"),read(directory/"compose.yaml")
+    directory_fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        def read(name):
+            fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory_fd)
+            with os.fdopen(fd,"rb") as stream:
+                info=os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=community_policy.MAX_BYTES:
+                    raise ValueError("Invalid reviewed module file")
+                return stream.read(community_policy.MAX_BYTES+1)
+        manifest,compose=read("module.yaml"),read("compose.yaml")
+    finally:
+        os.close(directory_fd)
     return review,community_policy.validate_source(review,manifest,compose,architecture),compose
 
 
