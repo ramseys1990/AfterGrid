@@ -23,8 +23,16 @@ import urllib.error
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from pathlib import Path
+import platform
+try:
+    from . import community_policy
+except ImportError:
+    import community_policy
 
 MODULES = Path("/modules")
+# Worker-image authority, never populated from Marketplace or mutable job state.
+COMMUNITY_REVIEWS = {}
+COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
 ROUTING_ACTIONS = {"prepare-graph", "activate-graph", "rollback-graph", "archive-original", "archive-replacement"}
@@ -97,14 +105,47 @@ def core_update_request(operation, body=None):
         if not update.SHA.fullmatch(cid):raise ValueError("Executor start not confirmed")
         return {"accepted":True}
 
+def reviewed_community_source(ident):
+    review=COMMUNITY_REVIEWS.get(ident)
+    if not review or review.get("id")!=ident:
+        raise ValueError("Community module is not approved by this core release")
+    architecture={"x86_64":"amd64","aarch64":"arm64"}.get(platform.machine(),platform.machine())
+    directory=MODULES/ident
+    if not stat.S_ISDIR(directory.lstat().st_mode):
+        raise ValueError("Invalid reviewed module directory")
+    def read(name):
+        path=directory/name
+        if not stat.S_ISREG(path.lstat().st_mode) or not 0<path.stat().st_size<=community_policy.MAX_BYTES:
+            raise ValueError("Invalid reviewed module file")
+        with path.open("rb") as stream:return stream.read(community_policy.MAX_BYTES+1)
+    manifest,compose=read("module.yaml"),read("compose.yaml")
+    return review,community_policy.validate_source(review,manifest,compose,architecture),compose
+
+
+def community_admission(ident,action):
+    if ident.startswith("community-"):
+        if action not in COMMUNITY_ACTIONS or RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+            raise ValueError("Community action unavailable in this release")
+        reviewed_community_source(ident)
+
+
 def catalog():
     result = {}
     for path in sorted(MODULES.glob("*/module.yaml")):
+        if path.parent.name.startswith("community-"):
+            # A broken or unknown community package must not disrupt official apps.
+            try:
+                _,item,_=reviewed_community_source(path.parent.name)
+            except (OSError,ValueError,TypeError,KeyError):
+                continue
+            if not RECOVERY_OFFLINE and not RECOVERY_CORE_ONLY:
+                result[item["id"]]=item
+            continue
         # JSON is valid YAML; keep the initial manifest parser dependency-free.
         item = json.loads(path.read_text())
         ident = item["id"]
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", ident)
-                or path.parent.name != ident or not (path.parent / "compose.yaml").is_file()):
+                or ident.startswith("community-") or path.parent.name != ident or not (path.parent / "compose.yaml").is_file()):
             raise ValueError("Invalid reviewed module manifest")
         result[ident] = item
     return result
@@ -201,6 +242,11 @@ def command(ident, *args):
     if ident not in catalog():
         raise ValueError("Unknown module")
     directory = MODULES / ident
+    if ident.startswith("community-"):
+        if tuple(args) not in {("config","--format","json"),("ps","--all","--format","json")}:
+            raise ValueError("Community mutation requires validated effective configuration")
+        return ["docker","compose","--env-file","/dev/null","--project-name","aftergrid-"+ident,
+                "--project-directory",str(directory),"--file",str(directory/"compose.yaml"),*args]
     cmd=["docker", "compose", "--project-name", "aftergrid-" + ident,
             "--project-directory", str(directory), "--file", str(directory / "compose.yaml")]
     if RECOVERY_OFFLINE:
@@ -360,6 +406,7 @@ def kiwix_lifecycle_admission(ident,action):
 
 
 def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=False):
+    community_admission(ident,action)
     if RECOVERY_CORE_ONLY:raise ValueError("Core-only recovery disables module actions")
     if RECOVERY_OFFLINE:offline_admission(ident,action)
     kiwix_lifecycle_admission(ident,action)
@@ -421,7 +468,9 @@ def enqueue_batch(token, selection):
         if any(i not in manifests for i in selection):raise ValueError("Invalid module selection")
         if any(manifests[i].get("dependencies") for i in selection):
             raise ValueError("Selected module requires dependency support")
-        for ident in selection:kiwix_lifecycle_admission(ident,"install")
+        for ident in selection:
+            community_admission(ident,"install")
+            kiwix_lifecycle_admission(ident,"install")
         ids = []
         for ident in selection:
             cursor = conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES (?,'install','queued','Queued',?)",
@@ -466,11 +515,36 @@ def log(job, line):
         conn.execute("UPDATE jobs SET log=substr(log || ?, -?) WHERE id=?",
                      (line[:4096], MAX_LOG, job))
 
+def community_effective_command(ident,env,args):
+    review,_,source=reviewed_community_source(ident)
+    # Only the existing fixed lifecycle steps can invoke a mutation.
+    allowed={argv for action in COMMUNITY_ACTIONS for _,argv in stages(action) if argv is not None}
+    if tuple(args) not in allowed:
+        raise ValueError("Unsupported community Compose action")
+    prefix=["docker","compose","--env-file","/dev/null","--project-name","aftergrid-"+ident,
+            "--project-directory",str(MODULES/ident),"--file","-"]
+    raw=subprocess.run([*prefix,"config","--format","json"],input=source,env=env,
+                       capture_output=True,check=True,timeout=20).stdout
+    effective=community_policy.validate_resolved(review,raw,env["AFTERGRID_MODULE_BIND"])
+    if args[0]=="up":args=(*args,"--no-build")
+    return [*prefix,*args],community_policy.canonical(effective).encode("utf-8")
+
+
 def run(job, ident, *args):
     # Fixed argv, no shell, no arbitrary parameters from the browser.
-    proc = subprocess.Popen(command(ident, *args), env=compose_env(ident, create=not RECOVERY_OFFLINE),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, errors="replace", bufsize=1)
+    env=compose_env(ident,create=not RECOVERY_OFFLINE)
+    if ident.startswith("community-"):
+        argv,source=community_effective_command(ident,env,args)
+        # Pass the same validated effective bytes to native Compose, not a
+        # second read of a host file. No generated persistent configuration.
+        with tempfile.TemporaryFile() as stream:
+            stream.write(source)
+            stream.seek(0)
+            proc=subprocess.Popen(argv,env=env,stdin=stream,stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT,text=True,errors="replace",bufsize=1)
+    else:
+        proc=subprocess.Popen(command(ident,*args),env=env,stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT,text=True,errors="replace",bufsize=1)
     private_values = module_secrets(ident)
     timer = threading.Timer(1800, proc.kill)
     timer.start()
@@ -2418,6 +2492,7 @@ def execute(row):
             return
         if ident not in catalog() or action not in ACTIONS or (action in ROUTING_ACTIONS and ident!="routing"):
             raise ValueError("Unsupported job")
+        community_admission(ident,action)
         if RECOVERY_OFFLINE:offline_admission(ident,action)
         kiwix_lifecycle_admission(ident,action)
         pin_args={}
