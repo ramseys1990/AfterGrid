@@ -35,9 +35,23 @@ def wait(client,endpoint,wanted,seconds=600):
         time.sleep(.5)
     raise RuntimeError(endpoint+" timed out waiting for "+wanted)
 
+def refresh_catalog(client,path):
+    # Retry only the documented transient provider response. Each attempt
+    # uses the real production API; no alternate host or fixture substitution.
+    for attempt in range(3):
+        try:
+            return client.request(path,{})
+        except AssertionError as exc:
+            details=exc.args[0] if exc.args else None
+            if not isinstance(details,tuple) or len(details)<3 or details[1]!=502 or attempt==2:
+                raise
+            print("Provider refresh unavailable; bounded retry",attempt+1,path,flush=True)
+            time.sleep(5*(attempt+1))
+
+
 def setup(root,client):
     client.request("/api/setup",{**CREDS,"token":"disposable-geographic-packs","server_name":"Geographic proof"},201)
-    client.request("/api/admin/geography/refresh",{})
+    refresh_catalog(client,"/api/admin/geography/refresh")
     ids=[]
     for name in NAMES:
         from urllib.parse import quote
@@ -54,7 +68,7 @@ def prepare(root,kind):
     with core(root) as client:
         ids=setup(root,client)
         if kind=="maps":
-            client.request("/api/admin/geography/boundaries/refresh",{})
+            refresh_catalog(client,"/api/admin/geography/boundaries/refresh")
             client.request(MAP+"/pack-estimate",{"regions":ids,"build":BUILD,"zoom":12},202)
             estimate=wait(client,MAP,"pack-estimated")
             assert estimate["pack_storage_estimate"]["fits"]

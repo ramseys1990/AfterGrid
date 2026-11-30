@@ -34,6 +34,11 @@ jobs:
       - name: Use native core image for routing
         if: matrix.kind == 'routing'
         run: docker tag aftergrid-geographic-pack:core aftergrid-geographic-pack:test
+      - name: Diagnose direct provider connectivity (no credentials)
+        run: |
+          getent ahosts download.geofabrik.de || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -4 -I https://download.geofabrik.de/index-v1-nogeom.json || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -6 -I https://download.geofabrik.de/index-v1-nogeom.json || true
       - name: Acquire actual small independent provider regions
         env:
           KIND: ${{ matrix.kind }}
