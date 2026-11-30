@@ -406,10 +406,12 @@ class RoutingDownloads:
     def native(self,args,seconds=120,capture=False):
         # Native tooling stays bounded, offline and within the existing
         # core process; no shell, no unrestricted filenames, no new service.
-        with tempfile.TemporaryFile() as output:
+        stage={"fileinfo":"snapshot metadata","merge":"merge","add-locations-to-ways":"node reference validation"}.get(args[1],"validation")
+        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as diagnostics:
             proc=subprocess.Popen(["prlimit","--as="+str(PACK_MERGE_ADDRESS_LIMIT),
                 "--fsize="+str(PACK_PILOT_LIMIT),"--",*args],
-                stdout=output,stderr=subprocess.DEVNULL)
+                env={**os.environ,"OSMIUM_POOL_THREADS":"2"},
+                stdout=output if capture else subprocess.DEVNULL,stderr=diagnostics)
             deadline=time.monotonic()+seconds
             try:
                 while proc.poll() is None:
@@ -418,7 +420,10 @@ class RoutingDownloads:
                     if shutil.disk_usage(self.content).free<RESERVE//2:
                         raise ValueError("Routing merge storage reserve reached")
                 if proc.returncode:
-                    raise ValueError("Native routing validation or merge failed")
+                    diagnostics.seek(0)
+                    detail=diagnostics.read(2048).lower()
+                    reason="memory limit or allocation" if any(s in detail for s in (b"memory",b"bad_alloc",b"allocat")) else "missing node reference" if b"not found" in detail or b"missing" in detail else "native command failed"
+                    raise ValueError("Native routing "+stage+" failed ("+reason+")")
                 if capture:
                     output.seek(0)
                     value=output.read(129)
@@ -426,6 +431,10 @@ class RoutingDownloads:
                     return value.decode("ascii").strip()
             finally:
                 if proc.poll() is None:proc.kill();proc.wait()
+
+    def validate_way_refs(self,path):
+        self.native(["osmium","add-locations-to-ways","--index-type=sparse_mem_array",
+                     "--output-format=pbf","--output=-",str(path)])
 
     def acquire_pack(self,job):
         items=job["pack_items"]
@@ -455,7 +464,11 @@ class RoutingDownloads:
             with self.lock:self.write({**job,"state":"verifying","detail":"Merging verified sources from identical replication timestamp"})
             output=Path(tmp)/"merged.osm.pbf"
             self.native(["osmium","merge",*inputs,"-o",str(output)])
-            self.native(["osmium","check-refs",str(output)])
+            # Native strict node-location lookup detects missing way-node
+            # references with a sparse index instead of a highest-ID bitset.
+            # Discard the validation-only output; retain original merged IDs
+            # and bytes, and do not ignore missing nodes.
+            self.validate_way_refs(output)
             size=source_identity(output)[2]
             if not 0<size<=PACK_PILOT_LIMIT or self.stop.is_set() or self.slot()!=job["slot"]:
                 raise ValueError("Merged output exceeds pilot cap or storage changed")
