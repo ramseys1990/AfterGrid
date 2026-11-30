@@ -252,3 +252,25 @@ def test_portal_refuses_shared_or_busy_module(tmp_path, monkeypatch):
         assert client.post("/api/admin/modules/homebox/native-setup", json=payload(),
                            headers={"Origin": "http://testserver"}).status_code == 409
 
+
+
+@pytest.mark.parametrize("path,body,stage",[
+    ("/install.php",None,"installer read"),
+    ("/install.php",{"d[password]":"private-test-password"},"installer submit"),
+    ("/doku.php?do=admin&page=acl",None,"ACL verification"),
+    ("/doku.php?do=admin&page=config",None,"configuration verification"),
+])
+def test_notes_transport_failure_is_stage_specific_and_never_replays(monkeypatch,path,body,stage):
+    import urllib.error
+    client=native.NativeClient("notes")
+    calls=[]
+    def unavailable(request,timeout):
+        calls.append(request.get_method())
+        raise urllib.error.URLError(TimeoutError("private transport detail"))
+    monkeypatch.setattr(client.opener,"open",unavailable)
+    with pytest.raises(native.SetupError) as caught:
+        client.request(path,body,form=True,text=True)
+    detail=str(caught.value)
+    assert stage in detail and "timeout" in detail
+    assert "private" not in detail and "http" not in detail
+    assert calls==["POST" if body is not None else "GET"]
