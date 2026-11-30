@@ -972,20 +972,27 @@ def create_app(data_dir=None):
         return inventory_result(lambda: inventory.report(location))
 
     @api.get("/api/admin/geography")
-    def geography_search(request: Request,q: str="",offset: int=0,limit: int=30):
+    def geography_search(request: Request,q: str="",offset: int=0,limit: int=30,viewport: str=""):
         require_admin(request)
-        if len(q)>120 or not 0<=offset<=2048 or not 1<=limit<=100:
+        if len(q)>120 or not 0<=offset<=2048 or not 1<=limit<=100 or viewport not in ("",*geographic_index.VIEWPORTS):
             raise HTTPException(400,"Invalid region search")
-        with db() as con:saved=geographic_index.cached(con)
+        with db() as con:
+            saved=geographic_index.cached(con)
+            bounds=geographic_index.cached_boundaries(con) if viewport else None
         rows=saved["rows"] if saved else geographic_index.fallback()
-        found=geographic_index.search(rows,q,offset,limit)
+        unknown=0
+        filtered=rows
+        if viewport:
+            filtered,unknown=geographic_index.viewport_rows(rows,bounds["geometry"] if bounds else {},viewport)
+        found=geographic_index.search(filtered,q,offset,limit)
         presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
         for row in found["regions"]:
             options=region_presets.pack_options(rows,row["id"],presets)
             row["pack_names"]=[p["name"] for p in options["presets"]]
             row["broader_region_names"]=[p["name"] for p in options["broader_regions"]]
         return {**found,
-                "matching_presets":region_presets.search_presets(presets,q) if offset==0 else [],
+                "matching_presets":region_presets.search_presets(presets,q) if offset==0 and not viewport else [],
+                "viewport":viewport,"unknown_bounds":unknown,
                 "source":"cached" if saved else "built-in",
                 "checked_at":saved["checked_at"] if saved else None,
                 "catalog_origin":geographic_index.cache_origin(saved),

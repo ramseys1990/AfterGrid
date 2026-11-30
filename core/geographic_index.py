@@ -232,6 +232,24 @@ def refresh(db):
 def fold(value):
     return "".join(c for c in unicodedata.normalize("NFKD",value.casefold()) if not unicodedata.combining(c))
 
+VIEWPORTS={"world":(-180,-85,180,85),"us":(-130,20,-60,55),
+           "southeast":(-91,24,-73,39),"europe":(-15,30,45,72)}
+
+def viewport_rows(rows,geometry,viewport):
+    """Filter cached bounds before pagination, not by approximate polygon membership."""
+    w,s,e,n=VIEWPORTS[viewport]
+    visible=[]
+    unknown=0
+    for row in rows:
+        item=geometry.get(row["id"])
+        if item is None:
+            unknown+=1
+            continue
+        a,b,c,d=item["bbox"]
+        if a<e and c>w and b<n and d>s:
+            visible.append(row)
+    return visible,unknown
+
 def search(rows,q="",offset=0,limit=30):
     query=fold(q).strip()
     terms=query.split()

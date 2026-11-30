@@ -233,3 +233,25 @@ def test_provider_outage_uses_marketplace_and_retains_newer_cache(tmp_path,monke
         monkeypatch.setattr(g,"fetch",unavailable)
         assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==502
         assert client.get(PATH,params={"q":"South Carolina"}).json()==newer
+
+
+def test_viewport_search_filters_before_pagination(tmp_path,monkeypatch):
+    (tmp_path/"setup-token").write_text("token")
+    doc=geometry_fixture()
+    doc["features"][3]["geometry"]={"type":"Polygon","coordinates":[[[-84,35],[-75,35],[-75,37],[-84,37],[-84,35]]]}
+    doc["features"][5]["geometry"]={"type":"Polygon","coordinates":[[[-79,45],[-66,45],[-66,51],[-79,51],[-79,45]]]}
+    rows=g.normalize(doc)
+    monkeypatch.setattr(g,"fetch",lambda *args:(rows,None,None))
+    monkeypatch.setattr(g,"request_index",lambda *args:(doc,None,None))
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        assert client.post(PATH+"/boundaries/refresh",headers=ORIGIN).status_code==200
+        p=client.get(PATH,params={"viewport":"southeast","limit":1}).json()
+        assert p["total"]==2 and p["regions"][0]["id"]=="us/nc"
+        assert p["unknown_bounds"]==len(rows)-3
+        p=client.get(PATH,params={"viewport":"southeast","limit":1,"offset":1}).json()
+        assert p["regions"][0]["id"]=="us/sc"
+        assert client.get(PATH,params={"viewport":"europe"}).json()["total"]==0
+        assert client.get(PATH,params={"viewport":"bad"}).status_code==400
+        assert client.get(PATH,params={"q":"Quebec"}).json()["total"]==1
