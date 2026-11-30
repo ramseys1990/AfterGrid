@@ -1725,7 +1725,7 @@ async function refreshRoutingData(){
     const e=r.storage_estimate;
     line("Required free space for download: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller dataset.":!e.fits?"Free more storage or choose a smaller dataset.":"Enough space for PBF download."));
     if(e.graph_min_free_now_bytes!==undefined)line("Minimum free space for download and graph preparation: "+bytes(e.graph_min_free_now_bytes)+". "+(e.graph_min_fits?"Minimum met; actual build may need more.":"Graph preparation may need more storage."));
-    line("Actual graph size, RAM and backup capacity are not estimated.");
+    line("Actual graph size and RAM vary. Check available backup storage separately; Kopia repository growth is not estimated.");
   }
   if(r.pack_storage_estimate){
     const e=r.pack_storage_estimate;
@@ -1733,11 +1733,11 @@ async function refreshRoutingData(){
     line("Total source transfer: "+bytes(e.transfer_bytes)+" · Conservative merge free-space requirement: "+bytes(e.required_free_bytes)+".");
     line(e.same_dated_snapshot_candidate?"Matching dated filenames; snapshot consistency still needs verification.":"Matching dated snapshots not established.");
     line(!e.within_limit?"Reduce selected routing regions to stay within the 2 GiB total source cap.":!e.fits?"Insufficient space for bounded merge.":"Estimated merge storage floor met.");
-    line(e.pilot_fits?"Small merge pilot available. Exact source replication timestamps must match after download.":"Small merge pilot limited to 32 MiB total source data.");
+    line(e.pilot_fits?"Small merge pilot available. Exact source replication timestamps must match after download.":e.transfer_bytes>e.pilot_input_limit_bytes?"Choose smaller regions or one provider extract. Multi-source routing is limited to 32 MiB total source data.":!e.within_limit?"Choose fewer or smaller routing regions.":"Free more storage or choose smaller regions before confirming the merge.");
     if(e.graph_min_free_now_bytes!==undefined&&e.within_limit&&e.transfer_bytes<=e.pilot_input_limit_bytes){
       line("Conservative minimum free space for merge and graph preparation: "+bytes(e.graph_min_free_now_bytes)+". "+(e.graph_min_fits?"Minimum met; actual graph build may need more.":"Graph preparation may need more storage."));
     }
-    line("Actual graph size, RAM and backup capacity are not estimated.");
+    line("Actual graph size and RAM vary. Check available backup storage separately; Kopia repository growth is not estimated.");
   }
   const packButton=$("routing-pack-download");
   packButton.hidden=r.state!=="pack-estimated";
