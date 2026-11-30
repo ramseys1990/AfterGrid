@@ -8,7 +8,7 @@
   const extents={world:[-180,-85,180,85],us:[-130,20,-60,55],southeast:[-91,24,-73,39],europe:[-15,30,45,72]};
   const presets={sc:[-83.4,31.9,-78.4,35.3],nc:[-84.4,33.7,-75.3,36.7],ga:[-85.7,30.3,-80.7,35.1],tn:[-90.4,34.9,-81.6,36.7],va:[-83.7,36.5,-75.1,39.5],fl:[-87.7,24.3,-79.8,31.1],liechtenstein:[9.45,47.04,9.63,47.28],southeast:[-89,29,-75,37]};
   const fields=["west","south","east","north"];
-  let land=[],box=null,anchor=null,coverage=null,requested=null;
+  let land=[],box=null,anchor=null,coverage=null,requested=null,retained=[];
   function projection(lon,lat){const [w,s,e,n]=extents[view.value];return [(lon-w)/(e-w)*canvas.width,(n-lat)/(n-s)*canvas.height];}
   function coordinate(event){
     const r=canvas.getBoundingClientRect(),[w,s,e,n]=extents[view.value];
@@ -31,8 +31,10 @@
         ctx.restore();
       }
     }
-    if(coverage?.state==="verified"&&Array.isArray(coverage.bbox)){
-      const [w,s,e,n]=coverage.bbox,[x,y]=projection(w,n),[x2,y2]=projection(e,s);
+    // Draw every independently verified archive extent. Never fill a
+    // combined bounding box (which would falsely mark intervening gaps).
+    for(const item of retained){
+      const [w,s,e,n]=item.bbox,[x,y]=projection(w,n),[x2,y2]=projection(e,s);
       ctx.fillStyle="#427e4b99";ctx.fillRect(x,y,x2-x,y2-y);
       ctx.strokeStyle="#2e6738";ctx.lineWidth=2;ctx.strokeRect(x,y,x2-x,y2-y);
     }
@@ -58,12 +60,19 @@
   for(const field of fields)form.elements[field].addEventListener("input",()=>{selectionGeneration++;requested=null;preset.value="";fromInputs();});
   window.addEventListener("aftergrid-map-coverage",event=>{
     coverage=event.detail.coverage;
+    const archives=event.detail.archives;
+    retained=(Array.isArray(archives)?archives.map(a=>a.coverage):[coverage]).filter(c=>c?.state==="verified"&&Array.isArray(c.bbox)&&c.bbox.length===4&&c.bbox.every(Number.isFinite));
+    canvas.dataset.verifiedExtents=String(retained.length);
     const note=document.getElementById("region-coverage");
     const verified=coverage?.state==="verified";
     const extent=coverage?.bbox?.map(v=>v.toFixed(3)).join(", ");
     note.textContent=verified?"Verified local map extent: "+extent+" · zoom "+coverage.min_zoom+"–"+coverage.max_zoom+"."
       :coverage?.state==="declared"?"Local archive declares bounds "+extent+"; verify before marking coverage."
       :coverage?.state==="unverified"?"Local archive could not be verified.":"No local PMTiles archive.";
+    if(Array.isArray(archives)&&archives.some(a=>a.name!=="region.pmtiles")){
+      const declared=archives.filter(a=>a.coverage?.state!=="verified").length;
+      note.textContent=retained.length+" verified local map extent"+(retained.length===1?"":"s")+". "+(declared?declared+" archive"+(declared===1?" needs":"s need")+" verification. ":"")+"Extents do not guarantee every tile is present.";
+    }
     const verify=document.getElementById("region-verify");
     verify.hidden=coverage?.state!=="declared";verify.disabled=event.detail.restricted||["estimating","downloading","verifying"].includes(event.detail.state);
     draw();
@@ -80,7 +89,15 @@
   const group=document.getElementById("geography-group"),selectedRoot=document.getElementById("geography-selected"),selectionNote=document.getElementById("geography-selection-status");
   const selected=new Map();
   let groupRows=[],reviewGeneration=0,presetGeneration=0,packGeneration=0;
-  const review=document.getElementById("geography-review");
+  const review=document.getElementById("geography-review"),kind=document.getElementById("geography-download-type"),estimateButton=document.getElementById("geography-estimate-maps"),openRouting=document.getElementById("geography-open-routing");
+  let estimatingSelection=false;
+  function estimateControls(){
+    const routing=kind.value!=="maps",maps=kind.value!=="routing";
+    estimateButton.disabled=estimatingSelection||!selected.size||(maps&&selected.size>12)||(routing&&selected.size>4);
+    estimateButton.textContent=kind.value==="both"?"Estimate maps and routing":routing?"Estimate selected routing":"Estimate selected maps";
+  }
+  kind.addEventListener("change",()=>{reviewGeneration++;openRouting.hidden=true;estimateControls();});
+  openRouting.addEventListener("click",()=>{selectResource("routing");refreshRoutingData().catch(e=>error(e.message));});
   function renderSelected(message){
     reviewGeneration++;
     selectedRoot.replaceChildren();
@@ -91,6 +108,7 @@
       line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")),button);selectedRoot.append(line);
     }
     review.disabled=!selected.size;
+    openRouting.hidden=true;estimateControls();
     selectionNote.textContent=message||selected.size+" regions selected.";
   }
   function addRegion(row){
@@ -124,8 +142,36 @@
     try{
       const data=await api("/api/admin/geography/selection",{regions:[...selected.keys()]});
       if(token!==reviewGeneration)return;
-      selectionNote.textContent=data.overlap_unverified?"Review "+data.regions.length+" regions. Coverage may overlap"+(data.nested.length?" (including parent/child regions)":"")+". Combined downloads are not available yet.":"One region selected. Use its individual map or routing workflow.";
+      selectionNote.textContent=data.overlap_unverified?"Review "+data.regions.length+" regions. Coverage may overlap"+(data.nested.length?" (including parent/child regions)":"")+". Review estimates before confirming.":"One region selected. Use its individual map or routing workflow.";
     }catch(e){if(token===reviewGeneration)selectionNote.textContent="Selection no longer available; refresh regions and review again.";}
+  });
+  estimateButton.addEventListener("click",async()=>{
+    if(estimateButton.disabled)return;
+    const maps=kind.value!=="routing",routing=kind.value!=="maps";
+    const build=form.elements.build,zoom=form.elements.zoom;
+    if(maps&&(!build.reportValidity()||!zoom.reportValidity()))return;
+    const ids=[...selected.keys()],token=++reviewGeneration;
+    estimatingSelection=true;estimateControls();openRouting.hidden=true;
+    const outcomes=[];
+    try{
+      if(maps){
+        try{
+          await api("/api/admin/maps/pack-estimate",{regions:ids,build:build.value,zoom:Number(zoom.value)});
+          outcomes.push("Estimating selected maps");
+          await refreshMaps();
+        }catch(e){outcomes.push("Map estimate: "+e.message);}
+      }
+      if(routing&&token===reviewGeneration){
+        try{
+          await api(ids.length===1?"/api/admin/geography/routing-estimate":"/api/admin/geography/routing-pack-estimate",ids.length===1?{id:ids[0]}:{regions:ids});
+          outcomes.push("Estimating selected routing");
+          if(token===reviewGeneration)openRouting.hidden=false;
+          await refreshRoutingData();
+          if(!maps&&token===reviewGeneration)selectResource("routing");
+        }catch(e){outcomes.push("Routing estimate: "+e.message);}
+      }
+      if(token===reviewGeneration)selectionNote.textContent=outcomes.join(" · ")+". Review each estimate before confirming. Download one type at a time.";
+    }finally{estimatingSelection=false;estimateControls();}
   });
   renderSelected();
   const packPanel=document.getElementById("geography-packs"),packList=document.getElementById("geography-packs-list"),packStatus=document.getElementById("geography-packs-status");
@@ -157,8 +203,31 @@
       packStatus.textContent=packList.children.length?"Choose a scope to review. No download starts automatically.":"No matching downloadable region or preset in the saved catalog.";
     }catch(e){if(token===packGeneration)packStatus.textContent="Pack lookup unavailable. Individual region selection remains available.";}
   }
+  const routingEstimate=document.getElementById("geography-routing-estimate");
+  let routingChoice=null,routingBusy=false,routingRestricted=false;
+  function renderRoutingChoice(){
+    routingEstimate.hidden=!routingChoice;
+    routingEstimate.disabled=routingBusy||routingRestricted;
+    routingEstimate.textContent=routingChoice?"Estimate routing for "+routingChoice.name:"Estimate routing download";
+  }
+  window.addEventListener("aftergrid-routing-coverage",event=>{
+    routingRestricted=!!event.detail.restricted||["estimating","downloading","verifying"].includes(event.detail.state);
+    renderRoutingChoice();
+  });
+  routingEstimate.addEventListener("click",async()=>{
+    if(!routingChoice||routingBusy||routingRestricted)return;
+    const row=routingChoice;
+    routingBusy=true;renderRoutingChoice();
+    try{
+      await api("/api/admin/geography/routing-estimate",{id:row.id});
+      selectResource("routing");
+      await refreshRoutingData();
+    }catch(e){note.textContent=e.message||"Routing estimate unavailable.";}
+    finally{routingBusy=false;renderRoutingChoice();}
+  });
   async function choose(row){
     showPacks(row);
+    routingChoice=row.path?row:null;renderRoutingChoice();
     const token=++selectionGeneration;
     requested=null;box=null;preset.value="";fields.forEach(field=>form.elements[field].value="");draw();
     try{
@@ -174,6 +243,7 @@
   async function load(){
     const token=++generation;
     clearPacks();
+    routingChoice=null;renderRoutingChoice();
     loading=true;prev.disabled=true;next.disabled=true;
     try{
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");

@@ -58,3 +58,38 @@ def test_recovery_preparation_new_private_tree(tmp_path,monkeypatch):
     (worker_export/"job-id").unlink()
     (worker_export/"job-id").symlink_to(core_export/"job-id")
     with pytest.raises(OSError):prepare(core_export,worker_export,tmp_path/"other",11,job,digest)
+
+
+def test_pack_metadata_export_is_compatible_and_never_resumes_download(tmp_path):
+    import base64
+    import sqlite3
+    from core.backup_export import export_content_metadata
+    from core import map_downloads as maps
+    data=tmp_path/"state";data.mkdir()
+    with sqlite3.connect(data/"downloads.sqlite3") as db:
+        db.execute("CREATE TABLE downloads(state TEXT)")
+    content=tmp_path/"maps";content.mkdir()
+    record=data/"map-job.json"
+    items=[{"id":"a","archive":"region-a.pmtiles","estimate_bytes":1024}]
+    for state,wanted in (("pack-estimated","failed"),("pack-complete","complete"),("failed","failed")):
+        target=tmp_path/state;target.mkdir()
+        value={"state":state,"operation":"download-pack","pack_token":"a"*32,
+               "pack_items":items,"completed":["a"],"archive_receipts":{},
+               "published_receipts":{"region-a.pmtiles":[1,2,3,4]}}
+        record.write_text(json.dumps(value))
+        export_content_metadata(data,target)
+        envelope=json.loads((target/"content-metadata.json").read_text())
+        restored=envelope["regional_records"]["map-job.json"]
+        assert restored["state"]==wanted and restored["completed"]==["a"]
+        assert "pack_token" not in restored and "published_receipts" not in restored
+        assert json.loads(record.read_text())==value
+        replacement=tmp_path/(state+"-replacement");replacement.mkdir()
+        (replacement/"map-job.json").write_text(json.dumps(restored))
+        manager=maps.MapDownloads(replacement,content)
+        manager.start()
+        assert manager.status()["coverage"]["state"]=="missing"
+        with pytest.raises(ValueError):manager.download_pack("a"*32)
+    record.write_text(json.dumps({"state":"downloading","operation":"download-pack"}))
+    target=tmp_path/"active";target.mkdir()
+    with pytest.raises(RuntimeError,match="active regional"):
+        export_content_metadata(data,target)

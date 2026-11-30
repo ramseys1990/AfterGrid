@@ -234,6 +234,20 @@ def main():
                     page.evaluate("async()=>{await refreshMaps();}")
                     expect(page.locator("#region-coverage")).to_contain_text("Verified local map extent")
                     expect(page.locator("#region-verify")).to_be_hidden()
+                    map_state["archives"]=[
+                        {"name":"region.pmtiles","coverage":dict(map_state["coverage"])},
+                        {"name":"region-second.pmtiles","coverage":{"state":"verified","bbox":[-83,32,-79,35],"min_zoom":0,"max_zoom":12}},
+                        {"name":"region-unverified.pmtiles","coverage":{"state":"declared","bbox":[-90,30,-87,35],"min_zoom":0,"max_zoom":12}}]
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#region-canvas")).to_have_attribute("data-verified-extents","2")
+                    expect(page.locator("#region-coverage")).to_contain_text("2 verified local map extents")
+                    expect(page.locator("#region-coverage")).to_contain_text("1 archive needs verification")
+                    shot("mobile-multiple-local-coverage")
+                    map_state["archives"].pop(1)
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#region-canvas")).to_have_attribute("data-verified-extents","1")
+                    del map_state["archives"]
+                    page.evaluate("async()=>{await refreshMaps();}")
                     page.locator("#region-view").select_option("world")
                     assert page.locator("#region-canvas").evaluate("e=>e.getBoundingClientRect().width<=innerWidth")
                     geographic={"id":"us/sc","name":"South Carolina","hierarchy":["North America","United States"],"path":"/north-america/us/south-carolina/south-carolina-latest.osm.pbf","pack_names":["Southeast"]}
@@ -276,6 +290,28 @@ def main():
                     expect(page.locator("#geography-selection-status")).to_contain_text("GA")
                     page.locator("#geography-review").click()
                     expect(page.locator("#geography-selection-status")).to_contain_text("One region selected")
+                    estimates=[]
+                    def estimate_pack(route):
+                        estimates.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"queued":True})
+                    page.route("**/api/admin/maps/pack-estimate",estimate_pack)
+                    page.locator("#map-estimate [name=build]").fill("20260101")
+                    page.locator("#geography-estimate-maps").click()
+                    expect(page.locator("#geography-selection-status")).to_contain_text("Estimating selected maps")
+                    assert estimates==[{"regions":["us/sc"],"build":"20260101","zoom":12}]
+                    routing_estimates=[]
+                    def estimate_routing(route):
+                        routing_estimates.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"queued":True})
+                    page.route("**/api/admin/geography/routing-estimate",estimate_routing)
+                    page.locator("#geography-download-type").select_option("both")
+                    page.locator("#geography-estimate-maps").click()
+                    expect(page.locator("#geography-selection-status")).to_contain_text("Estimating selected routing")
+                    expect(page.locator("#geography-open-routing")).to_be_visible()
+                    assert routing_estimates==[{"id":"us/sc"}]
+                    assert len(estimates)==2
+                    page.unroute("**/api/admin/geography/routing-estimate")
+                    page.unroute("**/api/admin/maps/pack-estimate")
                     shot("mobile-geographic-presets")
                     page.get_by_role("button",name="Remove South Carolina",exact=True).click()
                     expect(page.locator("#geography-review")).to_be_disabled()
