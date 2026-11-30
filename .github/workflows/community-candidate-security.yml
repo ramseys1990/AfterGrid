@@ -23,9 +23,10 @@ jobs:
           docker pull "$CANDIDATE"
           docker pull "$SCANNER"
           docker image save "$CANDIDATE" -o image.tar
-          docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+          chmod 0644 image.tar
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --cap-drop ALL --security-opt no-new-privileges:true \
             --mount "type=bind,src=$PWD,dst=/review" "$SCANNER" image \
-            --input /review/image.tar --scanners vuln --format json --output /review/image-findings.json
+            --input /review/image.tar --cache-dir /tmp/trivy-cache --scanners vuln --format json --output /review/image-findings.json
           rm image.tar
           for file in package.json package-lock.json; do
             curl --fail --silent --show-error --location --max-time 60 \
