@@ -1,7 +1,6 @@
 # M4 — Curated collections
 
-Status: design prepared while M3 infrastructure final integration is in review.
-M4 implementation begins after #142 merges. Candidate-specific release approval
+Status: M4 development started after #142 merged with all checks passing. Candidate-specific release approval
 remains separately tracked in #141 and is not a dependency for data collections.
 
 ## User experience
