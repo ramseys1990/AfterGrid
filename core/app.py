@@ -1087,11 +1087,11 @@ def create_app(data_dir=None):
             rows={r["id"]:r for r in geography_rows()}
             if any(i not in rows or not rows[i]["path"] for i in ids):
                 raise ValueError("Choose available catalog regions")
-            review=region_presets.resolve_selection(list(rows.values()),ids)
-            if review["nested"] or review["duplicates_removed"]:
-                raise ValueError("Remove duplicate or nested routing regions")
+            regions=region_presets.admit_pack(list(rows.values()),ids)
+            if len(regions)!=len(ids):
+                raise ValueError("Remove duplicate routing regions")
             with content_admission(data):
-                routing_data.estimate_pack([rows[i] for i in ids])
+                routing_data.estimate_pack(regions)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
         return {"queued":True}
@@ -1162,13 +1162,9 @@ def create_app(data_dir=None):
                 saved=geographic_index.cached_boundaries(con)
             if not catalog or not saved:
                 raise ValueError("Refresh the region catalog and boundaries first")
-            rows={row["id"]:row for row in catalog["rows"]}
-            regions=[]
-            for ident in ids:
-                if ident not in rows or ident not in saved["geometry"]:
-                    raise ValueError("A selected region has no saved boundary")
-                regions.append({"id":ident,"name":rows[ident]["name"],
-                                "bbox":saved["geometry"][ident]["bbox"]})
+            chosen=region_presets.admit_pack(catalog["rows"],ids,saved["geometry"])
+            regions=[{"id":row["id"],"name":row["name"],
+                      "bbox":saved["geometry"][row["id"]]["bbox"]} for row in chosen]
             with content_admission(data):
                 maps.estimate_pack(payload.build,payload.zoom,regions)
         except (ValueError,OSError) as exc:
