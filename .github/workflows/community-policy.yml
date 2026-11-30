@@ -6,6 +6,7 @@ on:
       - worker/worker.py
       - worker/Dockerfile
       - tests/community_native_worker_smoke.py
+      - modules/community-cyberchef/**
       - tests/test_community_policy.py
       - .github/workflows/community-policy.yml
   workflow_dispatch:
@@ -44,5 +45,6 @@ jobs:
             -e "AFTERGRID_LAN_BIND=$gateway" \
             -e AFTERGRID_DISPOSABLE_COMMUNITY_TEST=1 \
             -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/modules:/modules:ro" \
             -v "$PWD/tests:/tests:ro" \
             aftergrid-ci-community-worker python3 /tests/community_native_worker_smoke.py
