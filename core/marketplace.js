@@ -2,7 +2,7 @@
 (()=>{
   const $=id=>document.getElementById(id);
   const section=$("ag-marketplace"), refresh=$("marketplace-refresh"), result=$("marketplace-list");
-  let admin=false, active=false, restricted=true, generation=0, state=null, contentState=null, nativeDownloads=null, nativeFiles=null, installed=null, busy=false, coreVersion=null, confirming=false, previews=new Map();
+  let admin=false, active=false, restricted=true, generation=0, state=null, contentState=null, nativeDownloads=null, nativeFiles=null, installed=null, applications=[], busy=false, coreVersion=null, confirming=false, previews=new Map();
   const message=text=>$("marketplace-status").textContent=text;
   async function request(path, method="GET", payload){
     const r=await fetch(path,{method,cache:"no-store",...(payload===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})});
@@ -25,6 +25,10 @@
   }
   function label(entry){
     const m=entry.manifest;
+    if(m.type==="application"){
+      const status=m.status;
+      return status==="not installed"?["available","Not installed"]:["running","stopped","starting or unhealthy","degraded"].includes(status)?["installed",status]:["unknown","Application status unavailable"];
+    }
     if(m.type==="content"){
       const a=m.acquisition;
       if(a.mode==="preset")return ["available","Size estimate required"];
@@ -48,8 +52,28 @@
     const current=coreVersion?.replace(/-dev$/,"");
     return compare(current,m.compatibility.core_min)>=0&&compare(current,m.compatibility.core_min)!==null&&compare(current,m.compatibility.core_max_exclusive)===-1;
   }
-  const category=m=>m.type==="theme"?"theme":m.category;
-  const categoryName=m=>({theme:"Theme",knowledge:"Knowledge",education:"Education",maps:"Maps",routing:"Routing"}[category(m)]||"Content");
+  const category=m=>m.type==="theme"?"theme":m.type==="application"?"application":m.category;
+  const categoryName=m=>({theme:"Theme",application:"Application",knowledge:"Knowledge",education:"Education",maps:"Maps",routing:"Routing"}[category(m)]||"Content");
+  function applicationCard(entry,card){
+    const m=entry.manifest;
+    card.append(node("small","Application · Reviewed for this core"),node("h3",m.name),node("p",m.description),node("small",label(entry)[1]));
+    const actions=document.createElement("div");actions.className="ag-market-actions";
+    const view=node("button","View application");view.type="button";view.className="ag-market-secondary";view.dataset.marketLocal="true";
+    view.addEventListener("click",async()=>{
+      if(!admin||!active)return;
+      const token=generation;
+      view.disabled=true;
+      try{await renderModules();if(token===generation&&admin&&active){
+        if(!document.getElementById("app-"+m.id))throw Error("Application is no longer available");
+        openApplication(m.id);
+      }}catch(e){if(token===generation&&admin&&active){message("Application unavailable: "+e.message);view.disabled=false;}}
+    });
+    actions.append(view);card.append(actions);
+    const detail=document.createElement("details");
+    detail.append(node("summary","Application details"),node("p","Version: "+m.version+" · License: "+m.license),
+      node("p","Source: "+m.source),node("p","Installation and LAN access are managed in Applications. New installation needs internet; no automatic installation."));
+    card.append(detail);
+  }
   function contentCard(e,card){
     const m=e.manifest,a=m.acquisition,exact=a.mode==="exact";
     card.append(node("small",categoryName(m)+" · "+(exact?"Exact archive":"Regional preset")),node("h3",m.name),node("p",m.description),
@@ -134,19 +158,20 @@
     result.replaceChildren();
     const cached=state?.cached,contentCached=contentState?.cached;
     refresh.disabled=!admin||restricted||busy||(state?.refresh_allowed===false&&contentState?.refresh_allowed===false);
-    if(!cached&&!contentCached){
+    if(!cached&&!contentCached&&!applications.length){
       $("marketplace-count").textContent="";
       result.append(node("p",state?.status==="invalid"?"Cached catalog is invalid. See administrator recovery guidance.":"No saved catalog. Refresh when internet is available."));
       return;
     }
     const q=$("marketplace-search").value.trim().toLowerCase(), cat=$("marketplace-category").value, filter=$("marketplace-filter").value;
-    const entries=[...(cached?.index.catalog.packages??[]),...(contentCached?.index.catalog.packages??[])], visible=entries.filter(e=>{
+    const entries=[...(cached?.index.catalog.packages??[]),...(contentCached?.index.catalog.packages??[]),...applications], visible=entries.filter(e=>{
       const m=e.manifest;
       return (!q||[m.name,m.publisher,m.description,m.id].some(x=>x.toLowerCase().includes(q)))&&(!cat||category(m)===cat)&&(!filter||label(e)[0]===filter);
     });
     $("marketplace-count").textContent=visible.length+" of "+entries.length+" listings";
     for(const e of visible){
       const m=e.manifest,card=document.createElement("article");
+      if(m.type==="application"){applicationCard(e,card);result.append(card);continue;}
       if(m.type==="content"){contentCard(e,card);result.append(card);continue;}
       card.append(node("small","Theme · Curated catalog"),node("h3",m.name),node("p",m.description),
                   node("small",label(e)[1]));
@@ -202,12 +227,13 @@
     if(online)message("Refreshing catalog…");
     try{
       const suffix=online?"/refresh":"",method=online?"POST":"GET";
-      const [themeResult,contentResult,themes,rows,files]=await Promise.all([
+      const [themeResult,contentResult,themes,rows,files,modules]=await Promise.all([
         request("/api/admin/marketplace"+suffix,method).then(value=>({value})).catch(()=>({failed:true})),
         request("/api/admin/marketplace/content"+suffix,method).then(value=>({value})).catch(()=>({failed:true})),
         request("/api/themes").catch(()=>null),
         request("/api/admin/content/downloads").catch(()=>null),
-        request("/api/admin/content/local").catch(()=>null)
+        request("/api/admin/content/local").catch(()=>null),
+        request("/api/modules").catch(()=>null)
       ]);
       if(token!==generation||!admin||!active)return;
       if(themeResult.value)state=themeResult.value;
@@ -217,11 +243,12 @@
       if(online&&contentResult.failed&&!contentState)contentState=await request("/api/admin/marketplace/content").catch(()=>null);
       if(token!==generation||!admin||!active)return;
       installed=themes?.packages??null;nativeDownloads=rows;nativeFiles=files;
+      applications=(Array.isArray(modules)?modules:[]).filter(m=>m.installable===true&&/^community-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)&&m.community_review&&["version","license","source"].every(k=>typeof m.community_review[k]==="string")).map(m=>({manifest:{id:m.id,type:"application",name:m.name,description:m.description,publisher:"Reviewed community",status:m.status,...m.community_review}}));
       if(themeResult.failed||contentResult.failed){
         message((online?"Refresh failed for one or more catalogs.":"One or more saved catalogs unavailable.")+" Saved listings retained if available.");
       }else if(state?.cached||contentState?.cached){
         message(online?"Refresh succeeded.":"Saved catalog; current online availability unknown.");
-      }else message("No catalog saved yet.");
+      }else message(applications.length?"Reviewed applications available locally.":"No catalog saved yet.");
     }finally{
       if(token===generation&&admin&&active){busy=false;render();}
     }
@@ -236,7 +263,7 @@
     admin=e.detail.admin;active=e.detail.active;restricted=e.detail.restricted;coreVersion=e.detail.version??null;
     section.hidden=!admin;
     if(!admin||!active){
-      generation++;busy=false;state=null;contentState=null;nativeDownloads=null;nativeFiles=null;installed=null;previews.clear();result.replaceChildren();
+      generation++;busy=false;state=null;contentState=null;nativeDownloads=null;nativeFiles=null;installed=null;applications=[];previews.clear();result.replaceChildren();
       $("marketplace-count").textContent="";message("Catalog not loaded.");refresh.disabled=true;
       return;
     }
