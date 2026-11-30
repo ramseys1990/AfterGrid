@@ -150,7 +150,7 @@ def reviewed_community_source(ident):
 
 def community_admission(ident,action):
     if ident.startswith("community-"):
-        if action not in COMMUNITY_ACTIONS or RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+        if action not in COMMUNITY_ACTIONS or RECOVERY_CORE_ONLY or (RECOVERY_OFFLINE and action not in OFFLINE_ACTIONS):
             raise ValueError("Community action unavailable in this release")
         reviewed_community_source(ident)
 
@@ -164,8 +164,9 @@ def catalog():
                 _,item,_=reviewed_community_source(path.parent.name)
             except (OSError,ValueError,TypeError,KeyError):
                 continue
-            if not RECOVERY_OFFLINE and not RECOVERY_CORE_ONLY:
-                result[item["id"]]=item
+            # Guarded recovery needs read-only readiness discovery; enqueue
+            # and execution independently refuse mutations until activation.
+            result[item["id"]]=item
             continue
         # JSON is valid YAML; keep the initial manifest parser dependency-free.
         item = json.loads(path.read_text())
@@ -543,7 +544,25 @@ def log(job, line):
         conn.execute("UPDATE jobs SET log=substr(log || ?, -?) WHERE id=?",
                      (line[:4096], MAX_LOG, job))
 
-def community_effective_command(ident,env,args):
+def community_recovered_config(review,effective,row):
+    """Substitute only the fixed captured local image after source/config checks."""
+    ident=review["id"]
+    image_id=row.get("image_id","")
+    if not isinstance(image_id,str) or not re.fullmatch(r"sha256:[a-f0-9]{64}",image_id):
+        raise ValueError("Invalid recovered community image")
+    tag="aftergrid-recovery/aftergrid-"+ident+"-"+ident+":"+image_id.removeprefix("sha256:")
+    if row.get("recovery_tag")!=tag:
+        raise ValueError("Invalid recovered community tag")
+    exact_local_image(tag,image_id)
+    # No mutable override is passed to Compose. The validated effective
+    # configuration changes only to the captured immutable local image ID.
+    service=effective["services"][ident]
+    service["image"]=image_id
+    service["pull_policy"]="never"
+    return effective
+
+
+def community_effective_command(ident,env,args,*,recovery_row=None):
     review,_,source=reviewed_community_source(ident)
     # Only the existing fixed lifecycle steps can invoke a mutation.
     allowed={argv for action in COMMUNITY_ACTIONS for _,argv in stages(action) if argv is not None}
@@ -554,6 +573,12 @@ def community_effective_command(ident,env,args):
     raw=subprocess.run([*prefix,"config","--format","json"],input=source,env=env,
                        capture_output=True,check=True,timeout=20).stdout
     effective=community_policy.validate_resolved(review,raw,env["AFTERGRID_MODULE_BIND"])
+    if RECOVERY_OFFLINE:
+        if recovery_row is not None:raise ValueError("Explicit recovery row is host-only")
+        recovery_row,_=offline_mapping(ident)
+    if recovery_row is not None:
+        if args[0]=="pull":raise ValueError("Offline recovery forbids image downloads")
+        effective=community_recovered_config(review,effective,recovery_row)
     if args[0]=="up":args=(*args,"--no-build")
     return [*prefix,*args],community_policy.canonical(effective).encode("utf-8")
 
