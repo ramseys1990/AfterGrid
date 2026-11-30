@@ -240,3 +240,20 @@ def test_worker_refuses_symlinked_reviewed_sources(reviewed_worker,tmp_path):
     directory.symlink_to(moved,target_is_directory=True)
     assert ident not in worker.catalog()
     with pytest.raises(ValueError):worker.community_admission(ident,"install")
+
+
+def test_shipped_cyberchef_definition_and_architecture_gate(monkeypatch):
+    from pathlib import Path
+    from worker import worker
+    monkeypatch.setattr(worker,"MODULES",Path(__file__).resolve().parents[1]/"modules")
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
+    monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
+    monkeypatch.setattr(worker.platform,"machine",lambda:"x86_64")
+    ident="community-cyberchef"
+    review,manifest,_=worker.reviewed_community_source(ident)
+    assert review["architectures"]==["amd64"]
+    assert manifest["id"]==ident and manifest["dependencies"]==[]
+    assert worker.catalog()[ident]==manifest
+    monkeypatch.setattr(worker.platform,"machine",lambda:"aarch64")
+    assert ident not in worker.catalog()
+    with pytest.raises(ValueError):worker.community_admission(ident,"install")
