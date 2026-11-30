@@ -65,7 +65,7 @@ jobs:
           fi
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 AFTERGRID_ACCEPTANCE_COMMIT="$GITHUB_SHA" python3 tests/recovery_guided_smoke.py "$fixture" "${export_args[@]}"
       - name: Disconnected replacement archive acceptance
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.environment == 'github-hosted'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm3/cyberchef-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository) && runner.environment == 'github-hosted'
         timeout-minutes: 25
         shell: bash
         run: |
