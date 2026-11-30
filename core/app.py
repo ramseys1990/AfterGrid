@@ -23,6 +23,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+# Explicit release-owned stateless recovery selection; empty until candidate approval.
+REVIEWED_STATELESS_RECOVERY=frozenset()
+
 try:
     from .worker_client import call, WorkerUnavailable
     from .content import search_catalog, local_inventory, CatalogUnavailable
@@ -1578,7 +1581,7 @@ def create_app(data_dir=None):
         require_admin(request)
         same_origin(request)
         modules=sorted(payload.modules)
-        allowed={"grocy","homebox","notes","meshmonitor","kolibri","media","kiwix","maps","routing"}
+        allowed={"grocy","homebox","notes","meshmonitor","kolibri","media","kiwix","maps","routing"} | REVIEWED_STATELESS_RECOVERY
         if not payload.confirmed or len(modules)!=len(set(modules)) or not set(modules)<=allowed:
             raise HTTPException(409,"Confirm maintenance and supported recovery selection")
         if maintenance() is not None:raise HTTPException(409,"Existing maintenance; inspect before releasing")
@@ -1601,7 +1604,7 @@ def create_app(data_dir=None):
             raise HTTPException(409,"Fresh final recovery inventory required")
         expected={"core","worker"}
         for module in active["modules"]:
-            if module not in {"kiwix","maps","routing"}:expected.add("application/"+module)
+            if module not in {"kiwix","maps","routing"} | REVIEWED_STATELESS_RECOVERY:expected.add("application/"+module)
             if module in {"kiwix","maps","routing","media"}:expected.add("content/"+module)
         records={r["key"]:r for r in value["records"]}
         baseline=active["baseline_job"]
