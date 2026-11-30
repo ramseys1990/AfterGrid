@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [maps, routing]
+        kind: [maps, routing, maps-known-scope]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -22,7 +22,7 @@ jobs:
       - name: Build production core
         run: docker build -t aftergrid-geographic-pack:core core
       - name: Add browser only to disposable map acceptance image
-        if: matrix.kind == 'maps'
+        if: matrix.kind != 'routing'
         run: |
           docker build -t aftergrid-geographic-pack:test - <<'EOF'
           FROM aftergrid-geographic-pack:core
@@ -35,6 +35,7 @@ jobs:
         if: matrix.kind == 'routing'
         run: docker tag aftergrid-geographic-pack:core aftergrid-geographic-pack:test
       - name: Diagnose direct provider connectivity (no credentials)
+        if: matrix.kind != 'maps-known-scope'
         run: |
           getent ahosts download.geofabrik.de || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -4 -I https://download.geofabrik.de/index-v1-nogeom.json || true

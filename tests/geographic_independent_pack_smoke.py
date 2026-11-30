@@ -109,6 +109,47 @@ def prepare(root,kind):
         (root/"report.json").write_text(json.dumps(report,indent=2))
         print(json.dumps(report),flush=True)
 
+def prepare_known_scope(root):
+    """Separate render proof using the two exact public map bounds measured
+    in successful live acquisition run 46331492933. Fresh catalog acceptance
+    stays in the independent maps job; this is not a substitute for it.
+    """
+    (root/"state").mkdir()
+    (root/"state"/"setup-token").write_text("disposable-geographic-packs")
+    with core(root) as client:
+        client.request("/api/setup",{**CREDS,"token":"disposable-geographic-packs","server_name":"Known scope render test"},201)
+    regions=[
+        {"id":"liechtenstein","name":"Liechtenstein","bbox":[9.471078,47.04774,9.636217,47.27128]},
+        {"id":"monaco","name":"Monaco","bbox":[7.408583,43.48382,7.595671,43.75293]},
+    ]
+    manager=MapDownloads(root/"state",root/"maps")
+    def native_wait(wanted):
+        deadline=time.monotonic()+600
+        while time.monotonic()<deadline:
+            job=manager.read()
+            if job["state"]=="failed":raise RuntimeError(job.get("detail"))
+            if job["state"]==wanted:return manager.status()
+            time.sleep(.5)
+        raise RuntimeError("Native map pack timed out")
+    manager.start()
+    try:
+        manager.estimate_pack(BUILD,12,regions)
+        estimate=native_wait("pack-estimated")
+        assert estimate["pack_storage_estimate"]["fits"]
+        assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
+        assert not list((root/"maps").glob("*.pmtiles"))
+        manager.download_pack(estimate["pack_token"])
+        result=native_wait("pack-complete")
+        archives=result["archives"]
+        assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
+        assert sum(a["size_bytes"] for a in archives)<=CAP
+        report={"kind":"maps","regions":[r["id"] for r in regions],"archives":archives,
+                "scope_source":"Recorded real provider bounds, live run 46331492933; not fresh index acceptance"}
+        (root/"report.json").write_text(json.dumps(report,indent=2))
+        print(json.dumps(report),flush=True)
+    finally:manager.close()
+
+
 def offline(root,kind):
     assert {name for _,name in socket.if_nameindex()}=={"lo"}
     report=json.loads((root/"report.json").read_text())
@@ -171,5 +212,8 @@ def offline(root,kind):
 
 if __name__=="__main__":
     action,kind,folder=sys.argv[1:]
-    assert kind in ("maps","routing")
-    {"prepare":prepare,"offline":offline}[action](Path(folder),kind)
+    assert kind in ("maps","routing","maps-known-scope")
+    if kind=="maps-known-scope":
+        if action=="prepare":prepare_known_scope(Path(folder))
+        else:offline(Path(folder),"maps")
+    else:{"prepare":prepare,"offline":offline}[action](Path(folder),kind)
