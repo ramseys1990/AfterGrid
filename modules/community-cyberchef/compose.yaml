@@ -1,0 +1,36 @@
+{
+  "services": {
+    "community-cyberchef": {
+      "image": "ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14",
+      "user": "101:101",
+      "init": true,
+      "restart": "unless-stopped",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "ports": [
+        "${AFTERGRID_MODULE_BIND:-127.0.0.1}:8101:8080"
+      ],
+      "networks": {
+        "apps": {
+          "aliases": [
+            "aftergrid-community-cyberchef"
+          ]
+        }
+      },
+      "tmpfs": [
+        "/tmp"
+      ]
+    }
+  },
+  "networks": {
+    "apps": {
+      "external": true,
+      "name": "aftergrid-apps"
+    }
+  }
+}
