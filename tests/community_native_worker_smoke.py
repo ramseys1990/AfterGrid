@@ -1,5 +1,4 @@
-"""Disposable candidate lifecycle through the actual worker; no release approval."""
-import hashlib
+"""Disposable lifecycle using the exact draft core-shipped reviewed module."""
 import json
 import os
 from pathlib import Path
@@ -12,30 +11,18 @@ import worker
 import community_policy as policy
 
 assert os.environ.get("AFTERGRID_DISPOSABLE_COMMUNITY_TEST")=="1"
-assert worker.COMMUNITY_REVIEWS=={}
-ident="community-ci-cyberchef"
-image="ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14"
-review={"id":ident,"version":"11.6.0","architectures":["amd64"],"image":image,
-        "port":8101,"container_port":8080,"user":"101:101","tmpfs":True,
-        "manifest_sha256":"0"*64,"compose_sha256":"0"*64,"license":"Apache-2.0",
-        "source":"https://github.com/gchq/CyberChef/tree/v11.6.0"}
-manifest={"id":ident,"name":"CyberChef CI candidate","category":"Tools",
-          "description":"Disposable candidate for native worker verification",
-          "upstream":review["source"],"port":8101,"dependencies":[],
-          "readiness_url":"http://aftergrid-"+ident+":8080/",
-          "loopback_only":True,"lan_shareable":True,"setup_note":"Explicitly share only on a trusted LAN."}
-def encode(v):return json.dumps(v,sort_keys=True).encode()
-m,c=encode(manifest),encode(policy.expected_source(review))
-review.update(manifest_sha256=hashlib.sha256(m).hexdigest(),
-              compose_sha256=hashlib.sha256(c).hexdigest())
+ident="community-cyberchef"
+assert set(worker.COMMUNITY_REVIEWS)=={ident}
+review=worker.COMMUNITY_REVIEWS[ident]
+image=review["image"]
 directory=worker.MODULES/ident
-directory.mkdir(parents=True)
-(directory/"module.yaml").write_bytes(m)
-(directory/"compose.yaml").write_bytes(c)
+m=(directory/"module.yaml").read_bytes()
+c=(directory/"compose.yaml").read_bytes()
+manifest=policy.validate_source(review,m,c,"amd64")
 worker.init()
-assert ident not in worker.catalog()
-# Test-only approval in memory, never written into the shipped worker.
-worker.COMMUNITY_REVIEWS[ident]=review
+assert worker.catalog()[ident]==manifest
+assert worker.public_module(ident,manifest)["community_review"]["version"]=="11.6.0"
+assert worker.state(ident)=="not installed"
 
 def action(name,state):
     job=worker.enqueue(ident,name)
