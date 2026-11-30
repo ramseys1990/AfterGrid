@@ -20,6 +20,8 @@ import recovery_prepare as prep
 from worker import worker
 
 SOURCES={
+    # No server-side snapshot is required for the reviewed stateless pilot.
+    "community-cyberchef":(),
     "grocy":(("application/grocy","/source/data/grocy","data/grocy"),),
     "homebox":(("application/homebox","/source/data/homebox","data/homebox"),),
     "meshmonitor":(("application/meshmonitor","/source/data/meshmonitor","data/meshmonitor"),),
@@ -164,6 +166,10 @@ def restore_module(root,assets_dir,repository,inventory,module):
         raise ValueError("Imported Kopia image required")
     records=inventory_records(inventory,plan,metadata)
     required=required_records(records,module)
+    if module in assets.STATELESS_IMAGES:
+        row=next(r for r in rows if r["project"]=="aftergrid-"+module)
+        if json.loads(assets.docker("image","inspect","--format","{{json .Id}}",row["recovery_tag"]))!=row["image_id"]:
+            raise ValueError("Exact imported stateless image required")
     secret=json.loads(prep.read_private(root/"recovery-worker-state/secrets/kopia.json",16384))
     password=secret["KOPIA_PASSWORD"]
     if not isinstance(password,str) or not re.fullmatch(r"[a-f0-9]{64}",password):raise ValueError("Invalid recovered repository password")
@@ -293,15 +299,26 @@ def start_module(root,assets_dir,inventory,module):
             if set(secret)!=set(names) or not all(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v) for v in secret.values()):
                 raise ValueError("Recovered module credentials required")
         module_env=worker.compose_env(module)
+        if module in assets.STATELESS_IMAGES:
+            # Compose is resolved and fully validated by the same worker
+            # policy; only the captured local immutable image ID may replace
+            # the approved upstream reference. No arbitrary recovery override.
+            community_cmd,community_input=worker.community_effective_command(
+                module,module_env,("up","-d","--wait","--wait-timeout","90","--pull","never"),recovery_row=row)
     finally:worker.MODULES,worker.STATE,worker.ROOT,worker.BIND,worker.LAN_BIND,worker.LAN_DOMAIN=old
     cmd=module_command(root,module)
-    config=json.loads(run(cmd,"config","--format","json",environment=module_env))
-    if set(config["services"])!={row["service"]}:raise ValueError("Unexpected module service")
-    validate_module_config(root,module,config["services"][row["service"]],row)
-    if config.get("networks",{}).get("apps",{}).get("name")!="aftergrid-apps":
-        raise ValueError("Unexpected shared network")
-    run(cmd,"up","-d","--no-build","--pull","never","--wait","--wait-timeout","90",timeout=120,environment=module_env)
-    cid=run(cmd,"ps","-q",row["service"],environment=module_env)
+    if module in assets.STATELESS_IMAGES:
+        subprocess.run(community_cmd,input=community_input,env=module_env,check=True,capture_output=True,timeout=120)
+        cid=assets.docker("ps","--quiet","--filter","label=com.docker.compose.project=aftergrid-"+module,
+                          "--filter","label=com.docker.compose.service="+module)
+    else:
+        config=json.loads(run(cmd,"config","--format","json",environment=module_env))
+        if set(config["services"])!={row["service"]}:raise ValueError("Unexpected module service")
+        validate_module_config(root,module,config["services"][row["service"]],row)
+        if config.get("networks",{}).get("apps",{}).get("name")!="aftergrid-apps":
+            raise ValueError("Unexpected shared network")
+        run(cmd,"up","-d","--no-build","--pull","never","--wait","--wait-timeout","90",timeout=120,environment=module_env)
+        cid=run(cmd,"ps","-q",row["service"],environment=module_env)
     if not re.fullmatch(r"[a-f0-9]{12,64}",cid) or json.loads(assets.docker("container","inspect","--format","{{json .Image}}",cid))!=row["image_id"]:
         raise ValueError("Recovered module container image mismatch")
     run(["docker","exec",core_ids["worker"],"python3","-c",
