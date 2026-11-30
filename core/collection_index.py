@@ -125,6 +125,7 @@ def resolve(collection,themes,content,core_version,optional=()):
     total=0
     known=True
     acquisitions={}
+    filenames={}
     for member in collection["items"]:
         kind=member["type"]
         entry=lookup[kind].get(m.key(member))
@@ -140,6 +141,9 @@ def resolve(collection,themes,content,core_version,optional=()):
             modules.add(a["module"])
             size=a.get("size_bytes") if a["mode"]=="exact" else None
             if a["mode"]=="exact":
+                filename=a["key"].rsplit("/",1)[-1]
+                if filename in filenames and filenames[filename]!=a["key"]:m.fail("Conflicting content destination")
+                filenames[filename]=a["key"]
                 prior=acquisitions.get(a["key"])
                 identity=(a["sha256"],size)
                 if prior is not None and prior!=identity:m.fail("Conflicting content archive identity")
