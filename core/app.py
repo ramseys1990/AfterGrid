@@ -1054,6 +1054,62 @@ def create_app(data_dir=None):
             raise HTTPException(502,"Boundaries unavailable; saved regions retained") from None
         return {"regions":count}
 
+    class CatalogRoutingEstimate(BaseModel):
+        id: str = Field(min_length=1,max_length=160)
+
+    @api.post("/api/admin/geography/routing-estimate",status_code=202)
+    def geographic_routing_estimate(payload: CatalogRoutingEstimate,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            geographic_index.identifier(payload.id)
+            with db() as con:
+                saved=geographic_index.cached(con)
+            rows=saved["rows"] if saved else geographic_index.fallback()
+            row=next((r for r in rows if r["id"]==payload.id and r["path"]),None)
+            if row is None:
+                raise ValueError("Choose an available catalog region")
+            with content_admission(data):
+                routing_data.estimate_catalog(row)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,str(exc)) from None
+        return {"queued":True}
+
+    class CatalogRoutingPackEstimate(BaseModel):
+        regions: list[str] = Field(min_length=2,max_length=4)
+
+    @api.post("/api/admin/geography/routing-pack-estimate",status_code=202)
+    def geographic_routing_pack_estimate(payload: CatalogRoutingPackEstimate,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            ids=[geographic_index.identifier(i) for i in payload.regions]
+            rows={r["id"]:r for r in geography_rows()}
+            if any(i not in rows or not rows[i]["path"] for i in ids):
+                raise ValueError("Choose available catalog regions")
+            review=region_presets.resolve_selection(list(rows.values()),ids)
+            if review["nested"] or review["duplicates_removed"]:
+                raise ValueError("Remove duplicate or nested routing regions")
+            with content_admission(data):
+                routing_data.estimate_pack([rows[i] for i in ids])
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,str(exc)) from None
+        return {"queued":True}
+
+    class RoutingPackConfirmation(BaseModel):
+        token: str = Field(min_length=32,max_length=32)
+
+    @api.post("/api/admin/routing-data/pack-download",status_code=202)
+    def routing_pack_download(payload: RoutingPackConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                routing_data.download_pack(payload.token)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from None
+        return {"queued":True}
+
     class RoutingEstimate(BaseModel):
         region: str = Field(max_length=40)
 

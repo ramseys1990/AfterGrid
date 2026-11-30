@@ -179,3 +179,149 @@ def test_snapshot_change_requires_new_estimate(tmp_path,monkeypatch):
     assert manager.read()["state"]=="failed"
     assert "changed" in manager.read()["detail"]
     assert not (content/"region.osm.pbf").exists()
+
+
+def test_two_slot_receipts_survive_next_job_and_restart(tmp_path,monkeypatch):
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,digest))
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
+    first={"region":"sc","source_url":m.url_for("sc"),"size_bytes":3,"digest":digest,"slot":"region.osm.pbf"}
+    manager.execute(first,"downloading")
+    second={"region":"nc","source_url":m.url_for("nc"),"size_bytes":3,"digest":digest,"slot":"incoming.osm.pbf"}
+    manager.write({**second,"state":"estimated"})
+    assert [r["region"] for r in manager.status()["verified_sources"]]==["sc"]
+    manager.execute(second,"downloading")
+    reopened=m.RoutingDownloads(tmp_path,content)
+    assert {r["region"] for r in reopened.status()["verified_sources"]}=={"sc","nc"}
+    reopened.write({"state":"failed","detail":"Interrupted"})
+    assert len(reopened.status()["verified_sources"])==2
+    (content/"incoming.osm.pbf").unlink()
+    (content/"incoming.osm.pbf").symlink_to(content/"region.osm.pbf")
+    assert [r["region"] for r in reopened.status()["verified_sources"]]==["sc"]
+    (content/"region.osm.pbf").write_bytes(b"changed")
+    assert reopened.status()["verified_sources"]==[]
+
+
+def test_catalog_routing_admission_keeps_existing_contract_and_checks(tmp_path,monkeypatch):
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    row={"id":"europe/example","name":"Example region","path":"/europe/example/example-latest.osm.pbf"}
+    spec=m.catalog_region(row)
+    assert m.url_for(spec)==m.HOST+row["path"]
+    assert m.dated_url(spec,"example-261101.osm.pbf")==m.HOST+"/europe/example/example-261101.osm.pbf"
+    for path in ("https://evil.invalid/x","/europe/../example-latest.osm.pbf",
+                 "/europe/example/example-latest.osm.pbf?x=1",
+                 "/europe/example-latest.osm.pbf","/europe/example/example-latest.osh.pbf"):
+        with pytest.raises(ValueError):
+            m.catalog_region({**row,"path":path})
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(m,"metadata",lambda region:(m.url_for(region),3,digest))
+    monkeypatch.setattr(manager,"check_space",lambda size:None)
+    monkeypatch.setattr(manager,"launch",lambda job,phase:manager.execute(job,phase))
+    monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
+    manager.estimate_catalog(row)
+    assert manager.read()["state"]=="estimated"
+    assert manager.read()["catalog"]==row
+    assert not (content/"region.osm.pbf").exists()
+    manager.download()
+    assert manager.status()["verified_dataset"]["region"]==row["id"]
+    assert manager.status()["verified_sources"][0]["name"]==row["name"]
+    manager.estimate_catalog({"id":"us/sc","name":"South Carolina","path":m.url_for("sc").removeprefix(m.HOST)})
+    assert manager.read()["region"]=="sc" and "catalog" not in manager.read()
+
+
+def test_catalog_routing_api_resolves_only_saved_ids(tmp_path,monkeypatch):
+    from core import geographic_index as g
+    from core.app import create_app
+    from fastapi.testclient import TestClient
+    origin={"Origin":"http://testserver"}
+    row={"id":"europe/example","name":"Example region","path":"/europe/example/example-latest.osm.pbf"}
+    monkeypatch.setattr(g,"fallback",lambda:[row])
+    admitted=[]
+    monkeypatch.setattr(m.RoutingDownloads,"estimate_catalog",lambda self,row:admitted.append(row))
+    (tmp_path/"setup-token").write_text("token")
+    endpoint="/api/admin/geography/routing-estimate"
+    with TestClient(create_app(tmp_path)) as c:
+        assert c.post(endpoint,json={"id":row["id"]},headers=origin).status_code==401
+        assert c.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert c.post(endpoint,json={"id":row["id"]}).status_code==403
+        assert c.post(endpoint,json={"id":"https://evil.invalid"},headers=origin).status_code==400
+        assert c.post(endpoint,json={"id":"unknown"},headers=origin).status_code==400
+        assert c.post(endpoint,json={"id":row["id"],"url":"https://evil.invalid"},headers=origin).status_code==202
+        assert admitted==[row]
+
+
+def test_routing_pack_storage_review_is_bounded_and_not_downloadable(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=5*m.LIMIT))
+    regions=[{"id":"a","name":"A","path":"/europe/a/a-latest.osm.pbf"},
+             {"id":"b","name":"B","path":"/europe/b/b-latest.osm.pbf"}]
+    calls=[]
+    def metadata(spec):
+        calls.append(spec.id)
+        return m.url_for(spec).replace("-latest","-261101"),1024,"a"*32
+    monkeypatch.setattr(m,"metadata",metadata)
+    def sync(job,phase):
+        manager.write({**job,"state":phase})
+        manager.execute(job,phase)
+    monkeypatch.setattr(manager,"launch",sync)
+    manager.estimate_pack(regions)
+    assert calls==["a","b"]
+    status=manager.status()
+    assert status["state"]=="pack-estimated"
+    estimate=status["pack_storage_estimate"]
+    assert estimate["transfer_bytes"]==2048 and estimate["same_dated_snapshot_candidate"]
+    assert estimate["fits"] and not estimate["merge_ready"]
+    assert estimate["required_free_bytes"]==2048+m.PACK_PILOT_LIMIT+m.RESERVE
+    assert not list(content.iterdir())
+    with pytest.raises(ValueError):manager.download()
+    with pytest.raises(ValueError):manager.estimate_pack([regions[0],regions[0]])
+    changed=[dict(i) for i in status["pack_items"]]
+    changed[1]["source_url"]=changed[1]["source_url"].replace("-261101","-latest")
+    assert not m.pack_storage_estimate(changed,5*m.LIMIT)["same_dated_snapshot_candidate"]
+    changed[0]["size_bytes"]=m.LIMIT
+    assert not m.pack_storage_estimate(changed,5*m.LIMIT)["within_limit"]
+
+
+def test_small_routing_pack_stages_only_after_checksum_timestamp_and_merge(tmp_path,monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    old=content/"region.osm.pbf";old.write_bytes(b"existing")
+    (content/"tiles").mkdir()
+    (content/"tiles"/".aftergrid-ready").touch()
+    monkeypatch.setattr(m.shutil,"disk_usage",lambda path:SimpleNamespace(free=5*m.LIMIT))
+    rows=[{"id":"a","name":"A","path":"/europe/a/a-latest.osm.pbf"},
+          {"id":"b","name":"B","path":"/europe/b/b-latest.osm.pbf"}]
+    digest=hashlib.md5(b"pbf",usedforsecurity=False).hexdigest()
+    monkeypatch.setattr(m,"metadata",lambda spec:(m.url_for(spec),3,digest))
+    monkeypatch.setattr(manager,"transfer",lambda url,path,size,job:path.write_bytes(b"pbf"))
+    stamps=["2026-11-01T00:00:00Z","2026-11-02T00:00:00Z"]
+    def native(args,seconds=120,capture=False):
+        if capture:return stamps.pop(0)
+        if args[1]=="merge":Path(args[-1]).write_bytes(b"merged")
+    monkeypatch.setattr(manager,"native",native)
+    def sync(job,phase):
+        manager.write({**job,"state":phase});manager.execute(job,phase)
+    monkeypatch.setattr(manager,"launch",sync)
+    manager.estimate_pack(rows)
+    with pytest.raises(ValueError):manager.download_pack("wrong")
+    manager.download_pack(manager.read()["pack_token"])
+    assert manager.status()["state"]=="failed"
+    assert not (content/"incoming.osm.pbf").exists()
+    assert old.read_bytes()==b"existing"
+    stamps[:]=["2026-11-01T00:00:00Z"]*2
+    manager.estimate_pack(rows)
+    manager.download_pack(manager.read()["pack_token"])
+    status=manager.status()
+    assert status["state"]=="complete" and status["selected_slot"]=="tiles"
+    assert status["verified_dataset"]["name"]=="Merged routing pack (A, B)"
+    assert status["verified_sources"][0]["slot"]=="incoming.osm.pbf"
+    assert (content/"incoming.osm.pbf").read_bytes()==b"merged"
+    assert old.read_bytes()==b"existing" and status["graph_ready"]

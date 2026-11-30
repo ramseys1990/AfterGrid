@@ -1693,7 +1693,7 @@ async function refreshRoutingData(){
   line("Available storage: "+bytes(r.free_bytes));
   if(r.size_bytes!==undefined){
     const region=r.regions?.find(item=>item.id===r.region);
-    if(region)line("Selected dataset: "+region.name);
+    if(r.catalog?.name)line("Selected dataset: "+r.catalog.name);else if(region)line("Selected dataset: "+region.name);
     line("PBF size: "+bytes(r.size_bytes)+" (graph requires additional space)");
   }
   for(const file of r.files)line(file.name+" — "+bytes(file.size_bytes));
@@ -1724,14 +1724,35 @@ async function refreshRoutingData(){
   if(r.storage_estimate){
     const e=r.storage_estimate;
     line("Required free space for download: "+bytes(e.required_free_bytes)+" (includes reserve). "+(!e.within_limit?"Choose a smaller dataset.":!e.fits?"Free more storage or choose a smaller dataset.":"Enough space for PBF download."));
-    line("Graph preparation and backup capacity are not estimated.");
+    if(e.graph_min_free_now_bytes!==undefined)line("Minimum free space for download and graph preparation: "+bytes(e.graph_min_free_now_bytes)+". "+(e.graph_min_fits?"Minimum met; actual build may need more.":"Graph preparation may need more storage."));
+    line("Actual graph size, RAM and backup capacity are not estimated.");
   }
+  if(r.pack_storage_estimate){
+    const e=r.pack_storage_estimate;
+    for(const item of r.pack_items)line(item.name+" — "+bytes(item.size_bytes));
+    line("Total source transfer: "+bytes(e.transfer_bytes)+" · Conservative merge free-space requirement: "+bytes(e.required_free_bytes)+".");
+    line(e.same_dated_snapshot_candidate?"Matching dated filenames; snapshot consistency still needs verification.":"Matching dated snapshots not established.");
+    line(!e.within_limit?"Reduce selected routing regions to stay within the 2 GiB total source cap.":!e.fits?"Insufficient space for bounded merge.":"Estimated merge storage floor met.");
+    line(e.pilot_fits?"Small merge pilot available. Exact source replication timestamps must match after download.":"Small merge pilot limited to 32 MiB total source data.");
+  }
+  const packButton=$("routing-pack-download");
+  packButton.hidden=r.state!=="pack-estimated";
+  packButton.disabled=!r.pack_storage_estimate?.pilot_fits||!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance);
+  packButton.dataset.token=r.pack_token||"";
   $("routing-download").hidden=r.state!=="estimated";
   $("routing-download").disabled=r.storage_estimate?.fits===false;
-  window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:r}));
+  window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:{...r,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
 }
 $("routing-estimate").addEventListener("submit",async event=>{
   event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e.message);}
+});
+$("routing-pack-download").addEventListener("click",async()=>{
+  const button=$("routing-pack-download"),token=button.dataset.token;
+  if(button.disabled||!token)return;
+  if(!await confirmPortalAction("Download and merge this small routing pack? The active graph is retained. Graph preparation is a separate step."))return;
+  button.disabled=true;
+  try{await api("/api/admin/routing-data/pack-download",{token});await refreshRoutingData();}
+  catch(e){error(e.message);await refreshRoutingData();}
 });
 $("routing-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download selected PBF? Existing routing graph will not be replaced."))return;

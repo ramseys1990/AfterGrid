@@ -59,7 +59,7 @@ def export_content_metadata(data,target):
             if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=65536:
                 raise RuntimeError("Invalid regional metadata")
             value=json.loads(path.read_text())
-            stable={"idle","complete","failed","estimated"}
+            stable={"idle","complete","failed","estimated","pack-estimated"}
             if name=="map-job.json":stable|={"pack-complete","pack-estimated"}
             if not isinstance(value,dict) or value.get("state") not in stable:
                 raise RuntimeError("Finish active regional operations before core recovery capture")
