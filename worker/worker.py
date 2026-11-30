@@ -31,7 +31,25 @@ except ImportError:
 
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
-COMMUNITY_REVIEWS = {}
+# Draft release candidate; do not merge before exact recovery acceptance.
+COMMUNITY_REVIEWS = {
+    "community-cyberchef": {
+        "id": "community-cyberchef",
+        "version": "11.6.0",
+        "architectures": [
+            "amd64"
+        ],
+        "image": "ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14",
+        "port": 8101,
+        "container_port": 8080,
+        "user": "101:101",
+        "tmpfs": True,
+        "manifest_sha256": "2eca11ed3f749a162b93c5f10f714c14b00f39b421486be6d8ca60f8b8bec6a0",
+        "compose_sha256": "f956cef266589407df14afb0ab6c525cbcc771245e22cd1b4e53afbfbbc89b07",
+        "license": "Apache-2.0",
+        "source": "https://github.com/gchq/CyberChef/tree/v11.6.0"
+    }
+}
 COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
