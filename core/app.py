@@ -42,7 +42,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, geographic_index, region_presets
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, geographic_index, region_presets
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -59,7 +59,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content, geographic_index, region_presets
+    import ui_themes, marketplace, marketplace_content, marketplace_collections, geographic_index, region_presets
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -194,6 +194,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS geographic_boundaries (id INTEGER PRIMARY KEY CHECK(id=1), geometry_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS geographic_index (id INTEGER PRIMARY KEY CHECK(id=1), rows_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_content_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS marketplace_collection_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
                 CREATE TABLE IF NOT EXISTS marketplace_theme_receipts (id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, package_sha256 TEXT NOT NULL, commit_sha TEXT NOT NULL);
             """)
@@ -485,6 +486,38 @@ def create_app(data_dir=None):
         except (ValueError,OSError,sqlite3.Error) as exc:
             raise HTTPException(409,str(exc) if isinstance(exc,ValueError) else "Content storage or queue unavailable") from None
         return {"queued":True,"key":a["key"]}
+
+    @api.get("/api/admin/marketplace/collections")
+    def marketplace_collection_status(request: Request):
+        require_admin(request)
+        try:
+            with db() as con:value=marketplace_collections.cached(con)
+        except (ValueError,OSError,sqlite3.Error):
+            return {"cached":None,"status":"invalid","refresh_allowed":False}
+        return {"cached":value,"status":"cached" if value else "empty",
+                "refresh_allowed":not (recovery_core_only or recovery_offline)}
+
+    @api.post("/api/admin/marketplace/collections/refresh")
+    def marketplace_collection_refresh(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            marketplace_collections.fresh_indexes(db)
+            with db() as con:value=marketplace_collections.cached(con)
+        except (ValueError,OSError,sqlite3.Error,marketplace.TransportError):
+            raise HTTPException(502,"Collection refresh failed; saved catalogs kept if available") from None
+        return {"cached":value,"status":"refreshed","refresh_allowed":True}
+
+    @api.get("/api/admin/marketplace/collections/review")
+    def marketplace_collection_review(request: Request,id: str,version: str,sha256: str,optional: str=""):
+        require_admin(request)
+        if len(id)>64 or len(version)>20 or len(sha256)!=64 or len(optional)>1040:
+            raise HTTPException(400,"Invalid collection selection")
+        try:
+            with db() as con:
+                return marketplace_collections.review(con,id,version,sha256,api.version,optional.split(",") if optional else [])
+        except (ValueError,OSError,sqlite3.Error):
+            raise HTTPException(409,"Collection or resource listing changed or unavailable; refresh and review it") from None
 
     @api.get("/api/admin/marketplace")
     def marketplace_status(request: Request):
