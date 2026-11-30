@@ -114,6 +114,10 @@ def pack_storage_estimate(items,free):
     same_date=bool(dates) and all(d and d==dates[0] for d in dates)
     within=2<=len(items)<=MAX_ROUTING_PACK_REGIONS and all(0<item["size_bytes"]<=LIMIT for item in items) and total<=LIMIT
     peak=total+PACK_PILOT_LIMIT
+    # The eventual merged source is not known at estimate time. Use the
+    # existing output cap as its conservative maximum, not a graph forecast.
+    graph_floor=(3*PACK_PILOT_LIMIT//1024+RESERVE//1024+1)*1024
+    graph_now=max(peak+RESERVE,PACK_PILOT_LIMIT+graph_floor)
     return {"transfer_bytes":total,"merge_output_limit_bytes":PACK_PILOT_LIMIT,
             "peak_additional_bytes":peak,"required_free_bytes":peak+RESERVE,
             "reserve_bytes":RESERVE,"free_bytes":free,"within_limit":within,
@@ -122,7 +126,11 @@ def pack_storage_estimate(items,free):
             "snapshot_date":dates[0] if same_date else None,
             "pilot_input_limit_bytes":PACK_PILOT_LIMIT,
             "pilot_fits":within and total<=PACK_PILOT_LIMIT and free is not None and free>=peak+RESERVE,
-            "merge_ready":False,"graph_disk_bytes":None,"graph_ram_bytes":None,
+            "merge_ready":False,
+            "graph_min_free_after_download_bytes":graph_floor,
+            "graph_min_free_now_bytes":graph_now,
+            "graph_min_fits":within and total<=PACK_PILOT_LIMIT and free is not None and free>=graph_now,
+            "graph_disk_bytes":None,"graph_ram_bytes":None,
             "backup_additional_bytes":None}
 
 

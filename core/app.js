@@ -1734,6 +1734,10 @@ async function refreshRoutingData(){
     line(e.same_dated_snapshot_candidate?"Matching dated filenames; snapshot consistency still needs verification.":"Matching dated snapshots not established.");
     line(!e.within_limit?"Reduce selected routing regions to stay within the 2 GiB total source cap.":!e.fits?"Insufficient space for bounded merge.":"Estimated merge storage floor met.");
     line(e.pilot_fits?"Small merge pilot available. Exact source replication timestamps must match after download.":"Small merge pilot limited to 32 MiB total source data.");
+    if(e.graph_min_free_now_bytes!==undefined&&e.within_limit&&e.transfer_bytes<=e.pilot_input_limit_bytes){
+      line("Conservative minimum free space for merge and graph preparation: "+bytes(e.graph_min_free_now_bytes)+". "+(e.graph_min_fits?"Minimum met; actual graph build may need more.":"Graph preparation may need more storage."));
+    }
+    line("Actual graph size, RAM and backup capacity are not estimated.");
   }
   const packButton=$("routing-pack-download");
   packButton.hidden=r.state!=="pack-estimated";
