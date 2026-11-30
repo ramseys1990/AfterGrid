@@ -248,6 +248,9 @@ def main(fixture,exported=None):
         if any(x.startswith("aftergrid-") for x in assets.docker(kind,"ls","--format","{{.Name}}").splitlines()):
             raise RuntimeError("Existing AfterGrid resources")
     fixture=Path(fixture).resolve(strict=True)
+    community="community-cyberchef"
+    selected=["kiwix",community]
+    modules=("kiwix","kopia",community)
     if exported is not None:
         exported=install.validate_root(Path(exported))
         exported.mkdir(mode=0o700)
@@ -283,7 +286,7 @@ def main(fixture,exported=None):
             return subprocess.run([*argv,*args],check=True,capture_output=True,timeout=timeout).stdout
         def cleanup_modules():
             # Only fixed, reviewed project/service labels in this exclusive CI fixture.
-            for ident in ("kiwix","kopia"):
+            for ident in modules:
                 ids=assets.docker("ps","--all","--quiet","--filter","label=com.docker.compose.project=aftergrid-"+ident).splitlines()
                 for cid in ids:
                     if re.fullmatch(r"[a-f0-9]{12,64}",cid):
@@ -301,7 +304,8 @@ def main(fixture,exported=None):
             expected_themes={"packages":[theme],"default":theme_id}
             # Images are pre-pulled by CI. Start uses normal native lifecycle
             # without another registry pull.
-            for ident in ("kiwix","kopia"):post_job(old,"/api/admin/modules/"+ident+"/start")
+            for ident in modules:post_job(old,"/api/admin/modules/"+ident+"/start")
+            assert b"CyberChef" in urllib.request.urlopen("http://127.0.0.1:8101/",timeout=10).read()
             call(old,"/api/admin/content/local",{"name":"fixture.zim","action":"index"})
             deadline=time.monotonic()+60
             while not reader_fixture():
@@ -316,7 +320,7 @@ def main(fixture,exported=None):
                 cid=assets.docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-"+ident)
                 assert len(cid)==64
                 return cid,assets.docker("container","inspect","--format","{{.State.StartedAt}}",cid)
-            applications={ident:app_identity(ident) for ident in ("kiwix","kopia")}
+            applications={ident:app_identity(ident) for ident in modules}
             call(old,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
             def observe_apps():
                 assert reader_fixture()
@@ -671,7 +675,7 @@ print(j)
                 return result
             repository=original/"backups"
             package=(exported if exported is not None else tmp)/"package"
-            packed=recover.create_package(capture_call,original,package,["kiwix"],password,job_timeout=240)
+            packed=recover.create_package(capture_call,original,package,selected,password,job_timeout=240)
             assert recover.verify_package(package)==packed and packed["omitted_captured"]==[]
             assert not (original/"recovery-source-restart.json").exists()
             assert all(row["state"]=="running" for row in recover.source_containers(original).values())
@@ -694,7 +698,7 @@ print(j)
             # maintenance cannot change the restarted original repository.
             call(old,"/api/admin/recovery-maintenance/release",{"confirmed":True})
             assert not call(old,"/api/status")["recovery_maintenance"]
-            for ident in ("kiwix","kopia"):post_job(old,"/api/admin/modules/"+ident+"/stop")
+            for ident in modules:post_job(old,"/api/admin/modules/"+ident+"/stop")
             run(cmd,"stop")
             before=repository_digest(repository)
             assert before
@@ -729,6 +733,10 @@ print(j)
                 report=recover.restore_package(root,package,password)
             assert report["guarded"] and not report["complete_recovery"] and report["repository_readonly"]
             assert report["omitted_captured"]==[]
+            assert set(report["selected"])==set(selected)
+            receipt=json.loads((root/"recovery-restored"/(community+".json")).read_text())
+            assert receipt["snapshots"]=={} and receipt["application_started"] is True
+            assert b"CyberChef" in urllib.request.urlopen("http://127.0.0.1:8101/",timeout=10).read()
             assert not call(old,"/api/status")["admin"]
             fresh=client()
             assert call(fresh,"/api/status")["recovery_core_only"]
@@ -752,6 +760,12 @@ print(j)
             post_job(fresh,"/api/admin/modules/kiwix/start")
             assert reader_fixture()
             assert call(fresh,"/api/admin/kopia/status")["connection"]=="connected"
+            post_job(fresh,"/api/admin/modules/"+community+"/stop")
+            post_job(fresh,"/api/admin/modules/"+community+"/start")
+            assert b"CyberChef" in urllib.request.urlopen("http://127.0.0.1:8101/",timeout=10).read()
+            assert call(fresh,"/api/admin/modules/"+community+"/install",{},409)["detail"]
+            assert call(fresh,"/api/admin/modules/"+community+"/update",{},409)["detail"]
+            print("Guided stateless recovery passed: exact image, no app snapshot, guarded startup and offline lifecycle.",flush=True)
             for path in ("/api/admin/modules/kiwix/update","/api/admin/modules/maps/install","/api/admin/content/downloads"):
                 assert call(fresh,path,{},409)["detail"]
             post_job(fresh,"/api/admin/backups/core/snapshot",{"confirmed":True})

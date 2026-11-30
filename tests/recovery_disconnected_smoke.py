@@ -9,6 +9,7 @@ import os
 import re
 import socket
 import sys
+import urllib.request
 from pathlib import Path
 
 def assert_disconnected():
@@ -39,7 +40,7 @@ def main(folder):
     root=Path("/tmp/aftergrid-disconnected-target")
     if root.exists():raise RuntimeError("Replacement root must not exist")
     packed=recover.verify_package(package)
-    assert packed["selected"]==["kiwix"] and not packed["omitted_captured"]
+    assert set(packed["selected"])=={"kiwix","community-cyberchef"} and not packed["omitted_captured"]
     fixture=json.loads(recover.prep.read_private(folder/"acceptance.json",65536))
     # Actual native Docker archive load; no patched import or preloaded images.
     report=recover.restore_package(root,package,fixture["repository_password"])
@@ -51,6 +52,9 @@ def main(folder):
     assert call(fresh,"/api/households")["households"][0]["name"]=="Guided household"
     assert assets.sha256_file(root/"content/kiwix/fixture.zim")==fixture["fixture_sha256"]
     assert reader_fixture()
+    receipt=json.loads((root/"recovery-restored/community-cyberchef.json").read_text())
+    assert receipt["snapshots"]=={} and receipt["application_started"] is True
+    assert b"CyberChef" in urllib.request.urlopen("http://127.0.0.1:8101/",timeout=10).read()
     assert call(fresh,"/api/admin/kopia/status")["connection"]=="connected"
     bundle=package/"assets"
     inventory=package/"inventory.json"
@@ -60,6 +64,12 @@ def main(folder):
     post_job(fresh,"/api/admin/modules/kiwix/stop")
     post_job(fresh,"/api/admin/modules/kiwix/start")
     assert reader_fixture()
+    post_job(fresh,"/api/admin/modules/community-cyberchef/stop")
+    post_job(fresh,"/api/admin/modules/community-cyberchef/start")
+    assert b"CyberChef" in urllib.request.urlopen("http://127.0.0.1:8101/",timeout=10).read()
+    assert call(fresh,"/api/admin/modules/community-cyberchef/install",{},409)["detail"]
+    assert call(fresh,"/api/admin/modules/community-cyberchef/update",{},409)["detail"]
+    print("Stateless community app recovered on empty disconnected daemon with exact image and no application snapshot.",flush=True)
     post_job(fresh,"/api/admin/backups/core/snapshot",{"confirmed":True})
     post_job(fresh,"/api/admin/backups/core/verify-snapshot",{"confirmed":True})
     for path in ("/api/admin/modules/kiwix/update","/api/admin/modules/maps/install","/api/admin/content/downloads"):

@@ -212,11 +212,12 @@ def test_community_recovery_and_batch_gate(reviewed_worker,monkeypatch):
     ident=review["id"];worker.COMMUNITY_REVIEWS[ident]=review
     assert worker.enqueue_batch("b"*48,[ident])
     monkeypatch.setattr(worker,"RECOVERY_OFFLINE",True)
-    assert ident not in worker.catalog()
+    assert ident in worker.catalog() # read-only discovery
     with pytest.raises(ValueError):worker.enqueue(ident,"start")
+    with pytest.raises(ValueError):worker.enqueue(ident,"install")
     monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
     monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",True)
-    assert ident not in worker.catalog()
+    assert ident in worker.catalog() # readiness discovery; mutations remain blocked
     with pytest.raises(ValueError):worker.enqueue(ident,"install")
 
 
@@ -240,3 +241,45 @@ def test_worker_refuses_symlinked_reviewed_sources(reviewed_worker,tmp_path):
     directory.symlink_to(moved,target_is_directory=True)
     assert ident not in worker.catalog()
     with pytest.raises(ValueError):worker.community_admission(ident,"install")
+
+
+def test_shipped_cyberchef_definition_and_architecture_gate(monkeypatch):
+    from pathlib import Path
+    from worker import worker
+    monkeypatch.setattr(worker,"MODULES",Path(__file__).resolve().parents[1]/"modules")
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
+    monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
+    monkeypatch.setattr(worker.platform,"machine",lambda:"x86_64")
+    ident="community-cyberchef"
+    review,manifest,_=worker.reviewed_community_source(ident)
+    assert review["architectures"]==["amd64"]
+    assert manifest["id"]==ident and manifest["dependencies"]==[]
+    assert worker.catalog()[ident]==manifest
+    monkeypatch.setattr(worker.platform,"machine",lambda:"aarch64")
+    assert ident not in worker.catalog()
+    with pytest.raises(ValueError):worker.community_admission(ident,"install")
+
+
+def test_recovered_community_uses_only_exact_local_image(reviewed_worker,monkeypatch):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"]
+    worker.COMMUNITY_REVIEWS[ident]=review
+    image_id="sha256:"+"b"*64
+    tag="aftergrid-recovery/aftergrid-"+ident+"-"+ident+":"+"b"*64
+    row={"image_id":image_id,"recovery_tag":tag}
+    expected=resolved(review,compose)
+    monkeypatch.setattr(worker.subprocess,"run",lambda *a,**k:subprocess.CompletedProcess(a,0,raw(expected)))
+    observed=[]
+    monkeypatch.setattr(worker,"exact_local_image",lambda ref,i:observed.append((ref,i)))
+    up=("up","-d","--wait","--wait-timeout","90","--pull","never")
+    argv,effective=worker.community_effective_command(ident,worker.compose_env(ident),up,recovery_row=row)
+    service=json.loads(effective)["services"][ident]
+    assert service=={**expected["services"][ident],"image":image_id,"pull_policy":"never"}
+    assert observed==[(tag,image_id)] and argv[-1]=="--no-build"
+    with pytest.raises(ValueError):
+        worker.community_effective_command(ident,worker.compose_env(ident),("pull",),recovery_row=row)
+    with pytest.raises(ValueError):
+        worker.community_effective_command(ident,worker.compose_env(ident),up,recovery_row={**row,"recovery_tag":"unreviewed:latest"})
+    expected["services"][ident]["privileged"]=True
+    with pytest.raises(ValueError):
+        worker.community_effective_command(ident,worker.compose_env(ident),up,recovery_row=row)

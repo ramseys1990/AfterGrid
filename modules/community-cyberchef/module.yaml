@@ -1,0 +1,13 @@
+{
+  "id": "community-cyberchef",
+  "name": "CyberChef",
+  "category": "Tools",
+  "description": "Convert, encode, decode and inspect files and text offline in your browser.",
+  "upstream": "https://github.com/gchq/CyberChef/tree/v11.6.0",
+  "port": 8101,
+  "dependencies": [],
+  "readiness_url": "http://aftergrid-community-cyberchef:8080/",
+  "loopback_only": true,
+  "lan_shareable": true,
+  "setup_note": "No account required. Share only on a trusted LAN. Export recipes you need to keep; browser data is not backed up by AfterGrid. Do not rely on this utility for security-critical cryptography."
+}

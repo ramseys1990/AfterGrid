@@ -1578,7 +1578,7 @@ def create_app(data_dir=None):
         require_admin(request)
         same_origin(request)
         modules=sorted(payload.modules)
-        allowed={"grocy","homebox","notes","meshmonitor","kolibri","media","kiwix","maps","routing"}
+        allowed={"grocy","homebox","notes","meshmonitor","kolibri","media","kiwix","maps","routing","community-cyberchef"}
         if not payload.confirmed or len(modules)!=len(set(modules)) or not set(modules)<=allowed:
             raise HTTPException(409,"Confirm maintenance and supported recovery selection")
         if maintenance() is not None:raise HTTPException(409,"Existing maintenance; inspect before releasing")
@@ -1601,7 +1601,7 @@ def create_app(data_dir=None):
             raise HTTPException(409,"Fresh final recovery inventory required")
         expected={"core","worker"}
         for module in active["modules"]:
-            if module not in {"kiwix","maps","routing"}:expected.add("application/"+module)
+            if module not in {"kiwix","maps","routing","community-cyberchef"}:expected.add("application/"+module)
             if module in {"kiwix","maps","routing","media"}:expected.add("content/"+module)
         records={r["key"]:r for r in value["records"]}
         baseline=active["baseline_job"]
