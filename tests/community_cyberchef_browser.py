@@ -30,7 +30,7 @@ with sync_playwright() as p:
         print("Offline browser operation passed:",name,flush=True)
         page.locator("#clr-recipe").click()
     run_operation("To Base64",base64.b64encode(DATA.encode()).decode())
-    run_operation("SHA2",hashlib.sha256(DATA.encode()).hexdigest())
+    run_operation("SHA2",hashlib.sha512(DATA.encode()).hexdigest())
     assert not unexpected,unexpected
     browser.close()
 print("Actual upstream browser assets and operations passed with no WAN or observed external requests.")
