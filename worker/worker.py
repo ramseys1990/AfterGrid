@@ -253,10 +253,7 @@ def command(ident, *args):
         raise ValueError("Unknown module")
     directory = MODULES / ident
     if ident.startswith("community-"):
-        if tuple(args) not in {("config","--format","json"),("ps","--all","--format","json")}:
-            raise ValueError("Community mutation requires validated effective configuration")
-        return ["docker","compose","--env-file","/dev/null","--project-name","aftergrid-"+ident,
-                "--project-directory",str(directory),"--file",str(directory/"compose.yaml"),*args]
+        raise ValueError("Community Compose requires validated effective configuration")
     cmd=["docker", "compose", "--project-name", "aftergrid-" + ident,
             "--project-directory", str(directory), "--file", str(directory / "compose.yaml")]
     if RECOVERY_OFFLINE:
@@ -525,10 +522,28 @@ def log(job, line):
         conn.execute("UPDATE jobs SET log=substr(log || ?, -?) WHERE id=?",
                      (line[:4096], MAX_LOG, job))
 
+COMMUNITY_READ_ARGS={("config","--format","json"),("ps","--all","--format","json")}
+
+
+def compose_read(ident,*args,env=None,timeout=8):
+    if tuple(args) not in COMMUNITY_READ_ARGS:
+        raise ValueError("Unsupported read-only Compose action")
+    env=compose_env(ident) if env is None else env
+    if ident.startswith("community-"):
+        argv,source=community_effective_command(ident,env,args)
+        # The config result already contains the checked effective bytes.
+        if args[0]=="config":return source.decode("utf-8")
+        return subprocess.run(argv,input=source,env=env,capture_output=True,
+                              timeout=timeout,check=True).stdout.decode("utf-8").strip()
+    return subprocess.run(command(ident,*args),env=env,capture_output=True,
+                          text=True,timeout=timeout,check=True).stdout.strip()
+
+
 def community_effective_command(ident,env,args):
     review,_,source=reviewed_community_source(ident)
     # Only the existing fixed lifecycle steps can invoke a mutation.
     allowed={argv for action in COMMUNITY_ACTIONS for _,argv in stages(action) if argv is not None}
+    allowed.update(COMMUNITY_READ_ARGS)
     if tuple(args) not in allowed:
         raise ValueError("Unsupported community Compose action")
     prefix=["docker","compose","--env-file","/dev/null","--project-name","aftergrid-"+ident,
@@ -575,8 +590,7 @@ def run(job, ident, *args):
 
 def state(ident):
     try:
-        output = subprocess.run(command(ident, "ps", "--all", "--format", "json"),
-                                env=compose_env(ident), capture_output=True, text=True, timeout=8, check=True).stdout.strip()
+        output = compose_read(ident,"ps","--all","--format","json")
         rows = json.loads(output) if output.startswith("[") else [json.loads(s) for s in output.splitlines() if s]
         if not rows:
             return "not installed"
@@ -675,8 +689,7 @@ SNAPSHOT_SOURCES={"grocy":"/source/data/grocy","homebox":"/source/data/homebox",
 
 def cleanly_stopped(ident):
     try:
-        output=subprocess.run(command(ident,"ps","--all","--format","json"),env=compose_env(ident),
-                              capture_output=True,text=True,timeout=8,check=True).stdout.strip()
+        output=compose_read(ident,"ps","--all","--format","json")
         rows=json.loads(output) if output.startswith("[") else [json.loads(line) for line in output.splitlines() if line]
         return bool(rows) and all(r.get("State","").lower()=="exited" and type(r.get("ExitCode")) is int and r["ExitCode"]==0 for r in rows)
     except (OSError,subprocess.SubprocessError,ValueError,TypeError):
@@ -685,8 +698,7 @@ def cleanly_stopped(ident):
 def log_shutdown_evidence(job,ident):
     """Report only bounded exit states; never dump native configuration or logs."""
     try:
-        raw=subprocess.run(command(ident,"ps","--all","--format","json"),env=compose_env(ident),
-                           capture_output=True,text=True,timeout=8,check=True).stdout.strip()
+        raw=compose_read(ident,"ps","--all","--format","json")
         rows=json.loads(raw) if raw.startswith("[") else [json.loads(line) for line in raw.splitlines() if line]
         if not isinstance(rows,list) or not 0<len(rows)<=16:raise ValueError("Invalid shutdown evidence")
         for row in rows:
@@ -1581,8 +1593,7 @@ def backup_plan(ident):
     manifest=catalog().get(ident)
     if not manifest:raise ValueError("Unknown module")
     try:
-        raw=subprocess.run(command(ident,"config","--format","json"),env=compose_env(ident),
-                           capture_output=True,text=True,timeout=8,check=True).stdout
+        raw=compose_read(ident,"config","--format","json")
         sources=backup_sources(json.loads(raw),ROOT)
     except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError):
         raise RuntimeError("Reviewed backup sources unavailable") from None
@@ -1602,9 +1613,9 @@ def version_report(ident):
     def read(argv):
         return subprocess.run(argv,env=env,capture_output=True,text=True,timeout=4,check=True).stdout.strip()
     try:
-        config=json.loads(read(command(ident,"config","--format","json")))
+        config=json.loads(compose_read(ident,"config","--format","json",env=env,timeout=4))
         services=config["services"]
-        output=read(command(ident,"ps","--all","--format","json"))
+        output=compose_read(ident,"ps","--all","--format","json",env=env,timeout=4)
         rows=json.loads(output) if output.startswith("[") else [json.loads(line) for line in output.splitlines() if line]
         result=[]
         for service,definition in sorted(services.items()):
@@ -2432,7 +2443,7 @@ def docker_published_ports(ident,env):
 def check_install_ports(ident):
     try:
         env=compose_env(ident,create=False)
-        raw=subprocess.run(command(ident,"config","--format","json"),env=env,capture_output=True,text=True,check=True,timeout=20).stdout
+        raw=compose_read(ident,"config","--format","json",env=env,timeout=20)
         wanted=requested_ports(json.loads(raw))
         conflicts=wanted & docker_published_ports(ident,env) if wanted else set()
     except (OSError,subprocess.SubprocessError,ValueError,TypeError,KeyError,AttributeError):
