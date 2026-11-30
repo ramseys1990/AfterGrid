@@ -29,7 +29,7 @@ jobs:
           rm image.tar
           for file in package.json package-lock.json; do
             curl --fail --silent --show-error --location --max-time 60 \
-              "https://raw.githubusercontent.com/gchq/CyberChef/v11.6.0/$file" -o "source/$file"
+              "https://raw.githubusercontent.com/gchq/CyberChef/f464d62c7c943cda9749a765932a7548ba9bfb16/$file" -o "source/$file"
           done
           cd source
           node -e 'if(require("./package.json").version!=="11.6.0")process.exit(1)'
