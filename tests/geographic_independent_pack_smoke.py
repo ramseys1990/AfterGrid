@@ -127,8 +127,8 @@ def prepare_known_scope(root):
         deadline=time.monotonic()+600
         while time.monotonic()<deadline:
             job=manager.read()
-            if job["state"]=="failed":raise RuntimeError(job.get("detail"))
             if job["state"]==wanted:return manager.status()
+            if job["state"]=="failed":raise RuntimeError(job.get("detail"))
             time.sleep(.5)
         raise RuntimeError("Native map pack timed out")
     manager.start()
@@ -138,8 +138,41 @@ def prepare_known_scope(root):
         assert estimate["pack_storage_estimate"]["fits"]
         assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
         assert not list((root/"maps").glob("*.pmtiles"))
+        # Deliberately interrupt the second native extract, after the first
+        # region has actually been downloaded, verified and published. The
+        # native CLI and integrity checks are unchanged; only stop timing is
+        # controlled. Restart and explicitly estimate the remaining region.
+        original_run=manager.run
+        real_extracts=0
+        def interrupt_second(args,seconds):
+            nonlocal real_extracts
+            if args[:2]==["pmtiles","extract"] and "--dry-run" not in args:
+                real_extracts+=1
+                if real_extracts==2:manager.stop.set()
+            return original_run(args,seconds)
+        manager.run=interrupt_second
         manager.download_pack(estimate["pack_token"])
+        interrupted=native_wait("failed")
+        assert real_extracts==2 and interrupted["completed"]==[regions[0]["id"]],interrupted
+        assert len(interrupted["archives"])==1
+        first=interrupted["archives"][0]
+        assert first["coverage"]["state"]=="verified"
+        first_path=root/"maps"/first["name"]
+        with first_path.open("rb") as stream:first_sha=hashlib.file_digest(stream,"sha256").hexdigest()
+        assert not list((root/"maps").glob(".extract-*"))
+        manager.close()
+        manager=MapDownloads(root/"state",root/"maps")
+        manager.start()
+        assert manager.status()["archives"]==[first]
+        manager.estimate_pack(BUILD,12,regions[1:])
+        retry=native_wait("pack-estimated")
+        assert retry["pack_token"]!=estimate["pack_token"]
+        assert len(retry["pack_items"])==1 and retry["pack_items"][0]["id"]==regions[1]["id"]
+        manager.download_pack(retry["pack_token"])
         result=native_wait("pack-complete")
+        with first_path.open("rb") as stream:assert hashlib.file_digest(stream,"sha256").hexdigest()==first_sha
+        assert first in result["archives"]
+        print("Actual first provider archive retained through controlled interruption, restart and explicit remaining-region retry.",flush=True)
         archives=result["archives"]
         assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
         assert sum(a["size_bytes"] for a in archives)<=CAP
