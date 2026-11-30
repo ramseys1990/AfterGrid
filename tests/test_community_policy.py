@@ -105,4 +105,6 @@ def test_real_compose_resolution_without_running_containers(tmp_path):
         result=subprocess.run(["docker","compose","--project-name","aftergrid-"+review["id"],
             "--project-directory",str(tmp_path),"-f",str(path),"config","--format","json"],
             env={**os.environ,"AFTERGRID_MODULE_BIND":bind},capture_output=True,check=True,timeout=20)
-        policy.validate_resolved(review,result.stdout,bind)
+        try:policy.validate_resolved(review,result.stdout,bind)
+        except ValueError:
+            pytest.fail("Native Compose normalized fixture differs from policy:\\n"+result.stdout.decode("utf-8"))
