@@ -59,12 +59,16 @@ or treat cap dropping as protection from all software vulnerabilities.
    Missing or incompatible modules say a reviewed AfterGrid update is required.
    No install merely by refreshing metadata.
 
-The first code slice defines and tests the policy in isolation; no module is
-approved or discoverable from this change, and it is not yet wired to lifecycle.
-Native Compose normalization and integration tests, signed/pinned release
-provenance, first candidate review, lifecycle, native offline functionality,
-backup/recovery and designated LAN acceptance remain outstanding. Existing
-official modules and worker behavior are unchanged.
+The worker integration reuses the existing queue and fixed lifecycle stages.
+The worker-image approval map is empty: no community application is admitted.
+Source files are verified at discovery and queue execution; each existing
+mutation resolves the approved source with fixed native Compose options and
+passes the validated effective configuration back through stdin. No new API,
+service or persistent generated config is needed. Updates and special offline
+recovery overrides are deliberately refused for community modules until tested.
+Native integration checks, release provenance, first candidate review, actual
+lifecycle, offline functionality, recovery and designated LAN acceptance remain
+outstanding. Official module paths are unchanged.
 
 ## M3.4–M3.6 acceptance
 
