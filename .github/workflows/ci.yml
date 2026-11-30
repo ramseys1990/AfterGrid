@@ -41,7 +41,7 @@ jobs:
       - name: Guided native recovery acceptance
         timeout-minutes: 20
         env:
-          EXPORT_DISCONNECTED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.environment == 'github-hosted' }}
+          EXPORT_DISCONNECTED: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm3/cyberchef-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository) && runner.environment == 'github-hosted' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -58,6 +58,7 @@ jobs:
           }
           pull_reviewed ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:e478554a9920412eeb5ce1d73f24e4b28445ebed233187cdd03c623c32be46a5
           pull_reviewed kopia/kopia:0.23.1
+          pull_reviewed ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14
           export_args=()
           if [[ "$EXPORT_DISCONNECTED" == "true" ]]; then
             export_args+=("$RUNNER_TEMP/aftergrid-recovery-acceptance")
