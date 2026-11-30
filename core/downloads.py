@@ -215,6 +215,92 @@ class Downloads:
                 ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",
                 (key,name,int(time.time()),size,digest))
 
+    def reviewed_batch(self,entries,*,enqueue=False):
+        """Review or atomically admit exact archives to the existing native queue.
+
+        Input originates from reviewed catalog entries, never an arbitrary URL.
+        Completed local files are rechecked at admission; no existing archive
+        is overwritten or removed. An active queue consumes conservative space.
+        """
+        if not isinstance(entries,list) or not 1<=len(entries)<=16:
+            raise ValueError("Invalid collection archive selection")
+        selected={}
+        names={}
+        for entry in entries:
+            if not isinstance(entry,tuple) or len(entry)!=3:raise ValueError("Invalid archive identity")
+            key,size,digest=entry
+            if (not isinstance(key,str) or key_for_url("https://"+HOST+key)!=key
+                or type(size) is not int or not 0<size<=LIMIT or not isinstance(digest,str)
+                or not re.fullmatch(r"[a-f0-9]{64}",digest)):
+                raise ValueError("Invalid reviewed archive identity")
+            name=safe_name(Path(key).name)
+            if (key in selected and selected[key]!=(size,digest)) or (name in names and names[name]!=key):
+                raise ValueError("Conflicting archive identity")
+            selected[key]=(size,digest)
+            names[name]=key
+        if not self.admission.acquire(blocking=False):
+            raise ValueError("Local library maintenance in progress")
+        try:
+            if not self.content.is_dir():raise ValueError("Content storage unavailable")
+            if (self.content/".removed").is_symlink():raise ValueError("Refusing symlink archive storage")
+            with self.db() as con:
+                if enqueue:con.execute("BEGIN IMMEDIATE")
+                rows={r["key"]:r for r in con.execute("SELECT * FROM downloads")}
+                byname={r["name"]:r["key"] for r in rows.values()}
+                items=[];pending=[];needed=0;active_bytes=0;unknown=False
+                active=[r for r in rows.values() if r["state"] in ACTIVE]
+                for row in active:
+                    # Count full expected transfer conservatively; an in-flight
+                    # partial may grow while this read-only estimate is made.
+                    if type(row["size"]) is not int or not 0<row["size"]<=LIMIT:unknown=True
+                    else:active_bytes+=row["size"]
+                for key,(size,digest) in selected.items():
+                    name=Path(key).name
+                    row=rows.get(key)
+                    if byname.get(name,key)!=key or (row and (row["size"],row["digest"])!=(size,digest)):
+                        raise ValueError("Existing native archive has a different or unverified identity")
+                    final=self.content/name
+                    part=self.content/(name+".part")
+                    removed=self.content/".removed"/name
+                    if any(p.is_symlink() for p in (final,part,removed)):
+                        raise ValueError("Refusing symlink archive")
+                    if removed.exists() or (row and row["state"]=="removed"):
+                        raise ValueError("Restore or purge the removed archive first")
+                    if final.exists() and (not final.is_file() or not row):
+                        raise ValueError("Archive already exists without a reviewed receipt")
+                    if part.exists() and (not part.is_file() or part.stat().st_size>size):
+                        raise ValueError("Invalid partial archive")
+                    if row and row["state"]=="complete":
+                        if not final.is_file() or final.stat().st_size!=size or not matching_books(self.content,name):
+                            raise ValueError("Recorded archive is missing or not indexed; inspect Library")
+                        if enqueue and checksum(final)!=digest:
+                            raise ValueError("Existing archive checksum differs; inspect Library")
+                        state="recorded complete";remaining=0
+                    elif row and row["state"] in ACTIVE:
+                        state="in progress";remaining=None
+                    else:
+                        if row and row["state"]!="failed":raise ValueError("Unknown archive state")
+                        if final.exists() and final.stat().st_size!=size:raise ValueError("Existing archive size differs")
+                        remaining=0 if final.exists() else size-(part.stat().st_size if part.exists() else 0)
+                        needed+=remaining
+                        state="retry" if row else "not downloaded"
+                        pending.append((key,name,size,digest))
+                    items.append({"key":key,"state":state,"remaining_bytes":remaining})
+                free=shutil.disk_usage(self.content).free
+                required=None if unknown else needed+active_bytes+(RESERVE if pending else 0)
+                fits=not pending or (required is not None and free>=required and len(active)+len(pending)<=12)
+                if enqueue:
+                    if not fits:raise ValueError("Collection storage or native download queue capacity unavailable")
+                    if pending and not os.access(self.content,os.W_OK):raise ValueError("Content storage is not writable")
+                    for key,name,size,digest in pending:
+                        con.execute("""INSERT INTO downloads(key,name,state,updated,size,digest) VALUES (?,?,'queued',?,?,?)
+                            ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",
+                            (key,name,int(time.time()),size,digest))
+                return {"items":items,"new_transfer_bytes":needed,"active_reserved_bytes":None if unknown else active_bytes,
+                        "free_bytes":free,"required_free_bytes":required,"fits":fits,"queued":[x[0] for x in pending] if enqueue else []}
+        finally:
+            self.admission.release()
+
     def local_action(self,name,action):
         safe_name(name)
         if action not in ("index","remove","restore","purge"):
