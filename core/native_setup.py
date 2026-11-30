@@ -92,7 +92,22 @@ class NativeClient:
                     " (same origin: " + str(same_origin) + ", wiki path: " +
                     str(target.path == "/doku.php") + "). Keep it local-only.") from None
             raise SetupError("Native request refused (HTTP " + str(code) + "). Check the account details and application status.") from None
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            if self.module == "notes":
+                # Report only fixed stages and exception classes, never
+                # request URLs, native response bodies, cookies or credentials.
+                stages = {
+                    "/install.php": "installer submit" if body is not None else "installer read",
+                    "/doku.php?do=login": "login form",
+                    "/doku.php?do=admin&page=acl": "ACL verification",
+                    "/doku.php?do=admin&page=config": "configuration verification",
+                    "/doku.php?id=aftergrid:access-check": "anonymous access verification",
+                    "/doku.php": "native form submit",
+                }
+                cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+                kind = "timeout" if isinstance(cause, TimeoutError) else "connection or response unavailable"
+                raise SetupError("DokuWiki " + stages.get(path, "request") + ": " + kind +
+                    ". Keep it local-only; verify existing credentials before retrying setup.") from None
             raise SetupError("Native application unavailable. Check its status and try again.") from None
         with response:
             limit = 1024 * 1024 if self.module == "notes" and text else MAX_BYTES
