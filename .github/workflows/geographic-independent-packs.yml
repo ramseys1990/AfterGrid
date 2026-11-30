@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - tests/geographic_independent_pack_smoke.py
+      - tests/geographic_real_graph_smoke.sh
+      - modules/routing/build.sh
       - .github/workflows/geographic-independent-packs.yml
 permissions:
   contents: read
@@ -62,6 +64,17 @@ jobs:
           docker run --rm --network none --shm-size 256m --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/geographic-packs:/fixture" -v "$PWD/tests:/tests:ro" \
             aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py offline "$KIND" /fixture
+      - name: Build and measure graph from actual merged source
+        if: matrix.kind == 'routing'
+        run: |
+          docker pull ghcr.io/valhalla/valhalla:3.9.3
+          bash tests/geographic_real_graph_smoke.sh "$RUNNER_TEMP/geographic-packs"
+      - name: Verify native graph source relationship in disconnected core
+        if: matrix.kind == 'routing'
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-packs:/fixture" \
+            aftergrid-geographic-pack:core python -c 'from pathlib import Path; import sys; sys.path.insert(0,"/app"); from routing_downloads import RoutingDownloads; m=RoutingDownloads(Path("/fixture/state"),Path("/fixture/routing")); s=m.status(); assert s["graph_ready"] and s["selected_graph_source"]["region"]=="merged-pack",s; print("Actual merged provider source and prepared graph digest match.")'
       - name: Publish evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,6 +83,7 @@ jobs:
           path: |
             ${{ runner.temp }}/geographic-packs/report.json
             ${{ runner.temp }}/geographic-packs/*.png
+            ${{ runner.temp }}/geographic-packs/graph-measurements.txt
           if-no-files-found: ignore
       - name: Clean disposable fixture
         if: always()
