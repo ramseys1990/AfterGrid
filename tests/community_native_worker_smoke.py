@@ -91,6 +91,33 @@ try:
     action("start","running");page()
     action("uninstall","not installed")
     assert not container()
+    # Existing recovery image archive roundtrip, without pulling a replacement.
+    import tempfile
+    image_id=docker("image","inspect",image,"--format","{{.Id}}")
+    tag="aftergrid-recovery/aftergrid-"+ident+"-"+ident+":"+image_id.removeprefix("sha256:")
+    with tempfile.TemporaryDirectory() as folder:
+        archive=Path(folder)/"images.tar"
+        subprocess.run(["docker","image","save","--output",str(archive),image_id],check=True)
+        subprocess.run(["docker","image","rm",image],check=True)
+        subprocess.run(["docker","image","load","--input",str(archive)],check=True)
+    subprocess.run(["docker","image","tag",image_id,tag],check=True)
+    policy_dir=worker.STATE/"offline-images"
+    policy_dir.mkdir()
+    row={"image_id":image_id,"recovery_tag":tag}
+    (policy_dir/"mapping.json").write_text(json.dumps({ident:row}))
+    (policy_dir/(ident+".json")).write_text(json.dumps({"services":{ident:{"image":tag,"pull_policy":"never"}}}))
+    worker.RECOVERY_OFFLINE=True
+    try:
+        worker.enqueue(ident,"install")
+        raise AssertionError("Offline install unexpectedly allowed")
+    except ValueError:
+        pass
+    action("start","running");page()
+    assert json.loads(docker("inspect",container()))[0]["Image"]==image_id
+    action("stop","stopped")
+    action("start","running");page()
+    action("uninstall","not installed")
+    print("Exact saved/reloaded local image and restricted no-pull lifecycle passed.",flush=True)
     assert (directory/"module.yaml").read_bytes()==m and (directory/"compose.yaml").read_bytes()==c
     print("Actual upstream image completed the existing worker lifecycle; no persistent application data mounted.",flush=True)
 finally:
