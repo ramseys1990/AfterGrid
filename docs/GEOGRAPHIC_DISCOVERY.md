@@ -87,3 +87,7 @@ Marketplace now links to the same geographic picker used by Maps. Pack estimate 
 ### Search alias follow-on
 
 Exact US subdivision aliases such as SC and NC rank alongside exact provider codes, with hierarchy shown for ambiguity. Exact curated group queries such as PNW and Pacific Northwest Pack return an editable pack option from the local catalog without a refresh or transfer. Group name matching does not equate a curated pack with an official combined provider extract.
+
+### Geographic discovery availability follow-on
+
+Marketplace publication proposal: data-only validated Geofabrik geographic index snapshot, exact original geometry, bounded size, SHA-256 manifest, retrieval timestamp and ODbL attribution. Explicit provider refresh continues to use native Geofabrik first. On network failure, retrieve a single commit-pinned Marketplace snapshot, revalidate native rows and boundaries, and store both atomically only if not older than either saved cache. Display saved Marketplace origin and original retrieval date; never pass Marketplace cache validators to Geofabrik. Native routing estimates/downloads remain direct, with unchanged host, checksum, timestamp and size guards. No new service, no PBF mirror. First real published snapshot and fresh-install bundled seed remain follow-on verification, not completed functionality.

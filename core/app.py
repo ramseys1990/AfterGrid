@@ -988,6 +988,7 @@ def create_app(data_dir=None):
                 "matching_presets":region_presets.search_presets(presets,q) if offset==0 else [],
                 "source":"cached" if saved else "built-in",
                 "checked_at":saved["checked_at"] if saved else None,
+                "catalog_origin":geographic_index.cache_origin(saved),
                 "refresh_allowed":not (recovery_core_only or recovery_offline)}
 
     def geography_rows():

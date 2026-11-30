@@ -253,7 +253,7 @@
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20");
       if(token!==generation)return;
       result.replaceChildren();
-      note.textContent=(value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
+      note.textContent=(value.catalog_origin==="marketplace"?"Saved Marketplace regions":value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
       refresh.disabled=!value.refresh_allowed;
       for(const group of value.matching_presets||[]){
         const line=document.createElement("div");line.className="ag-geography-result";
