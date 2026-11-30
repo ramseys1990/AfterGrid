@@ -6,6 +6,7 @@ on:
       - worker/worker.py
       - worker/Dockerfile
       - tests/community_native_worker_smoke.py
+      - tests/community_version_transition_smoke.py
       - modules/community-cyberchef/**
       - tests/test_community_policy.py
       - .github/workflows/community-policy.yml
@@ -48,3 +49,10 @@ jobs:
             -v "$PWD/modules:/modules:ro" \
             -v "$PWD/tests:/tests:ro" \
             aftergrid-ci-community-worker python3 /tests/community_native_worker_smoke.py
+          docker pull ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14
+          docker run --rm --network aftergrid-apps \
+            -e AFTERGRID_DISPOSABLE_COMMUNITY_TEST=1 \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/modules:/modules:ro" \
+            -v "$PWD/tests:/tests:ro" \
+            aftergrid-ci-community-worker python3 /tests/community_version_transition_smoke.py
