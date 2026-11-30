@@ -79,3 +79,7 @@ The integrated lifecycle smoke now extends the existing exact, network-isolated 
 | G4 | Native estimates and caps merged; small split-fixture graph measurement passed #112. Independent real source pilot and broader disk/RAM sizing still open. |
 | G5 | Sequential maps, bounded 32 MiB routing merge pilot, independent retained extents and native graph lifecycle merged. Distinct provider data proof pending, verify current graph/source identity and failure/retry. |
 | G6 | Full integrated lifecycle and exact isolated native Kopia fixture restores passed; independent provider acceptance, real geographic seams and final gate review open. |
+
+### Shared pack admission follow-on
+
+Marketplace now links to the same geographic picker used by Maps. Pack estimate admission rejects parent/child selections, duplicate native provider paths and contained or identical map bounding rectangles; the user chooses the intended scope rather than having it silently changed. Exact IDs are deduplicated for map estimates. Partial rectangle overlap remains explicit and its estimated bytes are counted in full; this is not polygon-union deduplication. Actual official combined-extract polygon membership is not inferred from names or hierarchy.

@@ -111,3 +111,22 @@ def test_pack_discovery_api_is_local_and_admin_only(tmp_path,monkeypatch):
         assert match["broader_region_names"]==["us"]
         assert c.get(endpoint+"/packs",params={"id":"provider-sc"}).json()["presets"][0]["id"]=="southeast"
         assert c.get(endpoint+"/packs",params={"id":"unknown"}).status_code==400
+
+
+def test_pack_admission_prevents_redundant_source_and_map_extent():
+    from core.region_presets import admit_pack
+    parent=row("parent")
+    child={**row("child",parent="parent"),"path":"/child"}
+    other={**row("other"),"path":"/other"}
+    with pytest.raises(ValueError,match="broader"):
+        admit_pack([parent,child,other],["parent","child"])
+    alias={**row("alias"),"path":"/other"}
+    with pytest.raises(ValueError,match="same provider"):
+        admit_pack([other,alias],["other","alias"])
+    geometry={"parent":{"bbox":[0,0,4,4]},"other":{"bbox":[1,1,2,2]}}
+    with pytest.raises(ValueError,match="contains"):
+        admit_pack([parent,other],["parent","other"],geometry)
+    geometry["other"]["bbox"]=[3,3,5,5]
+    assert [r["id"] for r in admit_pack([parent,other],["parent","other","parent"],geometry)]==["parent","other"]
+    with pytest.raises(ValueError,match="no saved boundary"):
+        admit_pack([parent,other],["parent","other"],{})
