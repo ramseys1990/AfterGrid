@@ -110,15 +110,19 @@ def reviewed_community_source(ident):
     if not review or review.get("id")!=ident:
         raise ValueError("Community module is not approved by this core release")
     architecture={"x86_64":"amd64","aarch64":"arm64"}.get(platform.machine(),platform.machine())
-    directory=MODULES/ident
-    if not stat.S_ISDIR(directory.lstat().st_mode):
+    # Select a direct child from the fixed module root; never construct a
+    # filesystem path from a request ID. Reject directory and file symlinks.
+    directory=next((p for p in MODULES.glob("community-*") if p.name==ident),None)
+    if directory is None or not stat.S_ISDIR(directory.lstat().st_mode):
         raise ValueError("Invalid reviewed module directory")
-    def read(name):
-        path=directory/name
-        if not stat.S_ISREG(path.lstat().st_mode) or not 0<path.stat().st_size<=community_policy.MAX_BYTES:
-            raise ValueError("Invalid reviewed module file")
-        with path.open("rb") as stream:return stream.read(community_policy.MAX_BYTES+1)
-    manifest,compose=read("module.yaml"),read("compose.yaml")
+    def read(path):
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            info=os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=community_policy.MAX_BYTES:
+                raise ValueError("Invalid reviewed module file")
+            return stream.read(community_policy.MAX_BYTES+1)
+    manifest,compose=read(directory/"module.yaml"),read(directory/"compose.yaml")
     return review,community_policy.validate_source(review,manifest,compose,architecture),compose
 
 
