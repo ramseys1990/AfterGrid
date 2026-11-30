@@ -5,6 +5,8 @@ polygons, not simplified outline or bounding rectangles, are compared.
 """
 import json
 import sys
+import time
+import urllib.error
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from core.geographic_index import request_index,GEOMETRY_INDEX,GEOMETRY_MAX_BYTES,boundaries,normalize
@@ -13,7 +15,13 @@ from shapely.geometry import shape
 from shapely.ops import unary_union
 
 def main():
-    data,_,_=request_index(GEOMETRY_INDEX,GEOMETRY_MAX_BYTES)
+    for attempt in range(3):
+        try:
+            data,_,_=request_index(GEOMETRY_INDEX,GEOMETRY_MAX_BYTES)
+            break
+        except (urllib.error.URLError,TimeoutError):
+            if attempt==2:raise
+            time.sleep(5*(attempt+1))
     boundaries(data)  # existing native index validation first
     rows=normalize(data)
     names={"US Midwest","US Northeast","US Pacific","US South","US West"}
