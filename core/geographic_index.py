@@ -174,13 +174,19 @@ def fold(value):
     return "".join(c for c in unicodedata.normalize("NFKD",value.casefold()) if not unicodedata.combining(c))
 
 def search(rows,q="",offset=0,limit=30):
-    terms=fold(q).split()
+    query=fold(q).strip()
+    terms=query.split()
     ranked=[]
     for row in rows:
         label=fold(row["name"])
-        hay=fold(" ".join([row["id"],row["name"],*row["hierarchy"],*row["codes"]]))
-        if not all(t in hay for t in terms):continue
-        rank=0 if fold(q) in (label,fold(row["id"]),*(fold(c) for c in row["codes"])) else 1 if label.startswith(fold(q)) else 2
+        codes=[fold(c) for c in row["codes"]]
+        # Match a US state abbreviation exactly, alongside other exact
+        # provider codes; never equate unrelated countries with a state.
+        aliases=[c[3:] for c in codes if c.startswith("us-") and len(c)==5]
+        exact=query in (label,fold(row["id"]),*codes,*aliases)
+        hay=fold(" ".join([row["id"],row["name"],*row["hierarchy"],*row["codes"],*aliases]))
+        if not exact and not all(t in hay for t in terms):continue
+        rank=0 if exact else 1 if label.startswith(query) else 2
         ranked.append((rank,label,row["id"],row))
     ranked.sort(key=lambda x:x[:3])
     return {"total":len(ranked),"offset":offset,"regions":[x[3] for x in ranked[offset:offset+limit]]}

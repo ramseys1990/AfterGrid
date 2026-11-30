@@ -985,6 +985,7 @@ def create_app(data_dir=None):
             row["pack_names"]=[p["name"] for p in options["presets"]]
             row["broader_region_names"]=[p["name"] for p in options["broader_regions"]]
         return {**found,
+                "matching_presets":region_presets.search_presets(presets,q) if offset==0 else [],
                 "source":"cached" if saved else "built-in",
                 "checked_at":saved["checked_at"] if saved else None,
                 "refresh_allowed":not (recovery_core_only or recovery_offline)}
