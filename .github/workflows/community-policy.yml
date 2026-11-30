@@ -39,7 +39,9 @@ jobs:
           docker build -t aftergrid-ci-community-worker worker
           docker network create aftergrid-apps
           trap 'docker network rm aftergrid-apps >/dev/null 2>&1 || true' EXIT
+          gateway=$(docker network inspect aftergrid-apps --format '{{(index .IPAM.Config 0).Gateway}}')
           docker run --rm --network aftergrid-apps \
+            -e "AFTERGRID_LAN_BIND=$gateway" \
             -e AFTERGRID_DISPOSABLE_COMMUNITY_TEST=1 \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD/tests:/tests:ro" \
