@@ -207,10 +207,33 @@ def offline(root,kind):
         source=root/"routing"/"region.osm.pbf"
         with source.open("rb") as stream:
             assert hashlib.file_digest(stream,"sha256").hexdigest()==report["sha256"]
-        subprocess.run(["osmium","check-refs",str(source)],check=True,timeout=180)
+        manager.validate_way_refs(source)
         print("Two independent official PBF sources merged and revalidated offline.",flush=True)
 
+def validate_sparse_native(root):
+    """High OSM IDs and a missing-node negative case under production bounds."""
+    root.mkdir(exist_ok=True)
+    (root/"state").mkdir()
+    (root/"routing").mkdir()
+    manager=RoutingDownloads(root/"state",root/"routing")
+    import subprocess
+    for missing in (False,True):
+        path=root/("missing.osm" if missing else "valid.osm")
+        path.write_text('<?xml version="1.0"?><osm version="0.6" generator="AfterGrid CI"><node id="9000000001" version="1" lat="47.1" lon="9.5"/><node id="9000000002" version="1" lat="47.2" lon="9.6"/><way id="9000000003" version="1"><nd ref="9000000001"/><nd ref="'+("9000000004" if missing else "9000000002")+'"/><tag k="highway" v="residential"/></way></osm>')
+        pbf=path.with_suffix(".osm.pbf")
+        subprocess.run(["osmium","cat",str(path),"-o",str(pbf)],check=True,timeout=30)
+        try:manager.validate_way_refs(pbf)
+        except ValueError:
+            if not missing:raise
+        else:
+            assert not missing,"Missing way-node reference was accepted"
+    print("Sparse native high-ID validation accepted complete ways and rejected missing nodes under 512 MiB address-space cap.",flush=True)
+
+
 if __name__=="__main__":
+    if sys.argv[1]=="validate-sparse":
+        validate_sparse_native(Path(sys.argv[2]))
+        sys.exit(0)
     action,kind,folder=sys.argv[1:]
     assert kind in ("maps","routing","maps-known-scope")
     if kind=="maps-known-scope":

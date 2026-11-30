@@ -34,6 +34,13 @@ jobs:
       - name: Use native core image for routing
         if: matrix.kind == 'routing'
         run: docker tag aftergrid-geographic-pack:core aftergrid-geographic-pack:test
+      - name: Native sparse reference validation with no network
+        if: matrix.kind == 'routing'
+        run: |
+          mkdir "$RUNNER_TEMP/geographic-sparse"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/geographic-sparse:/fixture" -v "$PWD/tests:/tests:ro" \
+            aftergrid-geographic-pack:test python /tests/geographic_independent_pack_smoke.py validate-sparse /fixture
       - name: Diagnose direct provider connectivity (no credentials)
         if: matrix.kind != 'maps-known-scope'
         run: |
