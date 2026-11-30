@@ -218,3 +218,25 @@ def test_community_recovery_and_batch_gate(reviewed_worker,monkeypatch):
     monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",True)
     assert ident not in worker.catalog()
     with pytest.raises(ValueError):worker.enqueue(ident,"install")
+
+
+def test_worker_refuses_symlinked_reviewed_sources(reviewed_worker,tmp_path):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"]
+    worker.COMMUNITY_REVIEWS[ident]=review
+    assert ident in worker.catalog()
+    original=directory/"compose.yaml"
+    copied=tmp_path/"copied.json"
+    copied.write_bytes(original.read_bytes())
+    original.unlink()
+    original.symlink_to(copied)
+    assert ident not in worker.catalog()
+    with pytest.raises(OSError):worker.community_admission(ident,"install")
+    original.unlink()
+    original.write_bytes(copied.read_bytes())
+    assert ident in worker.catalog()
+    moved=tmp_path/"moved"
+    directory.rename(moved)
+    directory.symlink_to(moved,target_is_directory=True)
+    assert ident not in worker.catalog()
+    with pytest.raises(ValueError):worker.community_admission(ident,"install")
