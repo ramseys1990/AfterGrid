@@ -1,0 +1,39 @@
+name: Community application offline browser
+on:
+  pull_request:
+    paths:
+      - tests/community_cyberchef_browser.py
+      - .github/workflows/community-candidate-browser.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disconnected:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/gchq/cyberchef@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable browser and exact upstream image online
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker build -t aftergrid-ci-community-browser - <<'DOCKERFILE'
+          FROM mcr.microsoft.com/playwright/python:v1.51.0-noble
+          RUN pip install --no-cache-dir playwright==1.51.0
+          DOCKERFILE
+      - name: Actual offline browser and native application
+        run: |
+          set -euo pipefail
+          name=aftergrid-ci-community-browser-app
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --pull never --network none --read-only \
+            --user 101:101 --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true "$IMAGE"
+          docker exec "$name" sh -ec 'ls /sys/class/net; test "$(ls /sys/class/net)" = lo'
+          docker run --rm --pull never --network "container:$name" --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            -v "$PWD/tests:/tests:ro" aftergrid-ci-community-browser \
+            python /tests/community_cyberchef_browser.py
