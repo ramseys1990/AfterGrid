@@ -240,3 +240,30 @@ def test_worker_refuses_symlinked_reviewed_sources(reviewed_worker,tmp_path):
     directory.symlink_to(moved,target_is_directory=True)
     assert ident not in worker.catalog()
     with pytest.raises(ValueError):worker.community_admission(ident,"install")
+
+
+def test_community_read_only_commands_use_validated_stdin(reviewed_worker,monkeypatch):
+    worker,review,manifest,compose,directory=reviewed_worker
+    ident=review["id"]
+    worker.COMMUNITY_REVIEWS[ident]=review
+    effective=resolved(review,compose)
+    calls=[]
+    def native(argv,**kw):
+        calls.append((argv,kw))
+        assert argv[argv.index("--file")+1]=="-"
+        if argv[-3:]==["config","--format","json"]:
+            assert kw["input"]==(directory/"compose.yaml").read_bytes()
+            return subprocess.CompletedProcess(argv,0,raw(effective))
+        assert argv[-4:]==["ps","--all","--format","json"]
+        assert json.loads(kw["input"])==effective
+        return subprocess.CompletedProcess(argv,0,b"[]")
+    monkeypatch.setattr(worker.subprocess,"run",native)
+    assert json.loads(worker.compose_read(ident,"config","--format","json"))==effective
+    assert len(calls)==1
+    assert worker.state(ident)=="not installed" and len(calls)==3
+    for args in (("config","--format","json"),("ps","--all","--format","json")):
+        with pytest.raises(ValueError):worker.command(ident,*args)
+    with pytest.raises(ValueError):worker.compose_read(ident,"up")
+    effective["services"][ident]["privileged"]=True
+    assert worker.state(ident)=="unavailable"
+    assert len(calls)==4
