@@ -367,7 +367,17 @@ def source_containers(root):
                   "kopia":("/repository",root/"backups")}.get(service)
         if expected and binds.get(expected[0])!=expected[1]:raise ValueError("Source root mismatch")
         local=[p for dest,p in binds.items() if not (service=="worker" and dest=="/var/run/docker.sock" and p==Path("/var/run/docker.sock"))]
-        if not local or any(root not in p.parents or ".." in p.parts for p in local):
+        if service in assets.STATELESS_IMAGES:
+            # Stateless reviewed modules intentionally have no host binds.
+            # Match exact fixed project, worker-mounted module directory,
+            # reviewed digest and native local image identity instead.
+            if binds or any(m["Type"]!="tmpfs" for m in obj["Mounts"]):
+                raise ValueError("Unexpected stateless application mounts")
+            if (labels.get("com.docker.compose.project.working_dir")!="/modules/"+service
+                or obj["Config"]["Image"]!=assets.STATELESS_IMAGES[service]
+                or json.loads(assets.docker("image","inspect","--format","{{json .Id}}",assets.STATELESS_IMAGES[service]))!=obj["Image"]):
+                raise ValueError("Stateless source identity differs from reviewed image")
+        elif not local or any(root not in p.parents or ".." in p.parts for p in local):
             raise ValueError("Container bind outside source root")
         result[service]={"id":cid,"image_id":obj["Image"],"project":project,"state":state}
     if not {"core","worker","kopia"}<=result.keys():raise ValueError("Core, worker and Kopia containers required")
