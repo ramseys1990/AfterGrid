@@ -4,6 +4,7 @@ Review metadata comes from trusted core code, never from a Marketplace row.
 Both source and fully resolved Compose are checked; callers must not execute
 a different config after validation. JSON is a strict subset of YAML.
 """
+import copy
 import hashlib
 import ipaddress
 import json
@@ -103,6 +104,7 @@ def canonical(value):
 
 def validate_resolved(review,raw,bind):
     review_policy(review)
+    require(isinstance(bind,str))
     try:address=ipaddress.ip_address(bind)
     except (TypeError,ValueError):raise ValueError("Invalid reviewed LAN binding") from None
     # Initial pilot uses IPv4 loopback or private LAN only, not a wildcard.
@@ -116,9 +118,21 @@ def validate_resolved(review,raw,bind):
     service=expected["services"][ident]
     service["ports"]=[{"mode":"ingress","host_ip":str(address),"target":review["container_port"],
                        "published":str(review["port"]),"protocol":"tcp"}]
-    # Exact normalized structure; unknown fields fail closed. Compose may
-    # normalize the equivalent security-opt separator from ':' to '='.
-    alternate=json.loads(canonical(expected))
-    alternate["services"][ident]["security_opt"]=["no-new-privileges=true"]
-    require(canonical(config) in (canonical(expected),canonical(alternate)))
+    # Native Compose inserts null command/entrypoint and empty IPAM defaults.
+    # Ignore ONLY those exact no-op values; non-null overrides or IPAM
+    # settings remain forbidden. Keep the actual effective config intact.
+    normalized=copy.deepcopy(config)
+    require(isinstance(normalized,dict))
+    services=normalized.get("services")
+    networks=normalized.get("networks")
+    require(isinstance(services,dict) and isinstance(networks,dict))
+    actual=services.get(ident)
+    network=networks.get("apps")
+    require(isinstance(actual,dict) and isinstance(network,dict))
+    for field in ("command","entrypoint"):
+        if field in actual and actual[field] is None:actual.pop(field)
+    if "ipam" in network and network["ipam"]=={}:network.pop("ipam")
+    if actual.get("security_opt")==["no-new-privileges=true"]:
+        actual["security_opt"]=["no-new-privileges:true"]
+    require(canonical(normalized)==canonical(expected))
     return config
