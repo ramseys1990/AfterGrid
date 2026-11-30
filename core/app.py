@@ -857,6 +857,9 @@ def create_app(data_dir=None):
                     item = {key: m[key] for key in ("id", "name", "description", "category", "status", "port")}
                     item["installable"] = True
                     item.update(loopback_only=m.get("loopback_only", False), admin_only=m.get("admin_only", False), setup_note=m.get("setup_note", ""), share_available=m.get("share_available", False), shared=m.get("shared", False), lan_url=m.get("lan_url", ""), registration_closed=m.get("registration_closed", False), lan_dns=m.get("lan_dns", False))
+                    review=m.get("community_review")
+                    if m["id"].startswith("community-") and isinstance(review,dict) and all(isinstance(review.get(k),str) for k in ("version","license","source")):
+                        item["community_review"]={k:review[k] for k in ("version","license","source")}
                     by_id[m["id"]] = item
                 result = list(by_id.values())
         except WorkerUnavailable:
