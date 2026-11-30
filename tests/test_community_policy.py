@@ -197,6 +197,9 @@ def test_worker_native_stdin_effective_config_roundtrip(reviewed_worker):
         pytest.skip("Compose CLI unavailable")
     ident=review["id"];worker.COMMUNITY_REVIEWS[ident]=review
     env=worker.compose_env(ident)
+    # Host CI runs without root; locate its installed Compose plugin using
+    # the actual host HOME, not the production worker container HOME.
+    env["HOME"]=os.environ["HOME"]
     argv,effective=worker.community_effective_command(ident,env,("config","-q"))
     assert subprocess.run(argv,input=effective,env=env,capture_output=True,timeout=20).returncode==0
     result=subprocess.run([*argv[:-2],"config","--format","json"],input=effective,
