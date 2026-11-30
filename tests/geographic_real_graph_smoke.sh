@@ -5,6 +5,7 @@ root=$(realpath "$1")
 test -f "$root/report.json"
 test -f "$root/routing/region.osm.pbf"
 mode=${2:-build}
+run_user=${3:-$(id -u):$(id -g)}
 case "$mode" in
   build) test ! -e "$root/routing/tiles";;
   verify-restored) test -f "$root/routing/tiles/.aftergrid-ready";;
@@ -27,7 +28,7 @@ if test "$mode" = build; then
 # envelope. This is a pilot measurement, not a forecast for large datasets.
 docker run --rm --network none --pull never --read-only --tmpfs /tmp \
   --memory=512m --memory-swap=512m --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" \
+  --user "$run_user" \
   -v "$root/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
   --entrypoint /bin/sh "$image" -ec '
     start=$(date +%s)
@@ -47,7 +48,7 @@ else
 fi
 docker run -d --name "$container" --network none --pull never --read-only --tmpfs /tmp \
   --memory=512m --memory-swap=512m --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" \
+  --user "$run_user" \
   -v "$root/routing:/routing:ro" -v "$PWD/modules/routing:/aftergrid:ro" \
   --entrypoint /bin/sh "$image" /aftergrid/serve.sh
 docker exec -i "$container" python3 - <<'PY' | tee -a "$root/graph-measurements.txt"
