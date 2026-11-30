@@ -5,6 +5,7 @@ on:
     paths:
       - tests/geographic_independent_pack_smoke.py
       - tests/geographic_real_graph_smoke.sh
+      - tests/geographic_real_kopia_smoke.py
       - modules/routing/build.sh
       - .github/workflows/geographic-independent-packs.yml
 permissions:
@@ -75,6 +76,17 @@ jobs:
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/geographic-packs:/fixture" \
             aftergrid-geographic-pack:core python -c 'from pathlib import Path; import sys; sys.path.insert(0,"/app"); from routing_downloads import RoutingDownloads; m=RoutingDownloads(Path("/fixture/state"),Path("/fixture/routing")); s=m.status(); assert s["graph_ready"] and s["selected_graph_source"]["region"]=="merged-pack",s; print("Actual merged provider source and prepared graph digest match.")'
+      - name: Prepare host for native read-only recovery helper
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r core/requirements-dev.txt
+      - name: Exact acquired-pack Kopia restore and offline native verification
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          docker pull kopia/kopia:0.23.1
+          sudo env AFTERGRID_DISPOSABLE_KOPIA_TEST=1 RUNNER_TEMP="$RUNNER_TEMP" python3 tests/geographic_real_kopia_smoke.py "$RUNNER_TEMP/geographic-packs" "$KIND" "$(id -u):$(id -g)"
       - name: Publish evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -84,7 +96,9 @@ jobs:
             ${{ runner.temp }}/geographic-packs/report.json
             ${{ runner.temp }}/geographic-packs/*.png
             ${{ runner.temp }}/geographic-packs/graph-measurements.txt
+            ${{ runner.temp }}/geographic-packs/kopia-measurements.json
+            ${{ runner.temp }}/geographic-packs/native-kopia/recovered/graph-measurements.txt
           if-no-files-found: ignore
       - name: Clean disposable fixture
         if: always()
-        run: rm -rf "$RUNNER_TEMP/geographic-packs"
+        run: sudo rm -rf "$RUNNER_TEMP/geographic-packs"
