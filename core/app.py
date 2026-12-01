@@ -677,8 +677,7 @@ def create_app(data_dir=None):
         with db() as con:
             return Response(ui_themes.stylesheet(ui_themes.packages(con)),media_type="text/css")
 
-    @api.post("/api/admin/themes/import",status_code=201)
-    async def import_theme(request: Request):
+    async def read_theme_package(request: Request):
         require_admin(request)
         same_origin(request)
         raw = bytearray()
@@ -690,6 +689,16 @@ def create_app(data_dir=None):
             p=ui_themes.parse(bytes(raw))
         except ValueError as exc:
             raise HTTPException(400,str(exc)) from None
+        return p
+
+    @api.post("/api/admin/themes/validate")
+    async def validate_theme_draft(request: Request):
+        p=await read_theme_package(request)
+        return {"valid":True,"id":p["theme"]["id"]}
+
+    @api.post("/api/admin/themes/import",status_code=201)
+    async def import_theme(request: Request):
+        p=await read_theme_package(request)
         with db() as con:
             con.execute("BEGIN IMMEDIATE")
             ident=p["theme"]["id"]
