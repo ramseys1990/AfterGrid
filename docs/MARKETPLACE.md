@@ -110,7 +110,7 @@ Exit: users can create and share validated themes and declarative package metada
 ### M6 — Offline distribution (proposed 1.6)
 - [ ] Portable package collection: selected checksum-validated data manifests/assets plus separately authenticated module manifests and required exact Docker images and prerequisites where applicable; verified local import with no internet fallback, explicit omissions/compatibility, reuse existing recovery/image save/load tools; do not conflate install pack with complete recovery.
 - [ ] Test disconnected transfer via USB/LAN to independent compatible installation, exact integrity, install, native readiness and no source mutation. Preserve custom theme/package metadata in existing backup/recovery.
-- [ ] Consider additional explicitly trusted catalogs only after real demand and a trust/security design review. Not committed scope.
+- [x] Consider additional explicitly trusted catalogs only after real demand and a trust/security design review. Reviewed: retain the single curated origin; defer expansion until demonstrated demand. Not committed implementation scope.
 - [ ] Exclude credentials, personal data and private application state from package exports by default. Respect upstream redistribution rights, list omissions, include exact dependency versions and integrity metadata, with authenticated metadata for executable modules, and distinguish package portability from Kopia recovery.
 Exit: offline installations can import a verified package collection with all required local prerequisites; no WAN fallback, no unreviewed module execution and no personal data leakage.
 
@@ -387,3 +387,11 @@ M5 3/3 complete, master 24/28. #150 exact head `18747cb341883c12a140c509c3fc6959
 ### M6 merged initial transfer implementation
 
 #151 (`89330c5bc35a12b574f0d130b8947ab85e90030d`), #152 (`dfcb5ccf384315d5a4ee006f4ce2e5409a5863c4`) and #153 (`92aa5a049fbf4f518d38253fdb5ff99aea52b3fe`) merged to main. Exact-head Core runs 46664807210, 46665764624 and 46665781469 and Production UI runs 46664807428, 46665764630 and 46665781423 all passed. Core included unit tests, Compose build/lifecycle and guided recovery regression; specialized disconnected replacement and collection acceptance steps were skipped. Independent target theme API transfer tested; real portable Chromium workflow added on the follow-on branch, results pending. Native ZIM transfer and image prerequisites, physical transfer and privacy acceptance remain open. M6 remains 0/4 formally complete, master 24/28. Additional catalogs remain conditional, not required for implementation.
+
+### M6 native and browser verification; catalog scope review
+
+#154 merged at `a40b63fba454090671c0defd418237344efa1e83`: Production UI 46680494971 and retried Core 46680494055 passed. #155 merged at `c1ed9aabcf5955fb114068d0b79b12e0ee953b8a`: Core 46683184530 and UI 46683184866 passed, including actual native Kiwix transfer in a network-none container with independent storage, exact ZIM bytes and readable article. #156 merged at `139820c77030c598c461e691d7b4144036af4c12`: Core 46700433660, UI 46700433806 and Community Module Policy 46700433624 passed. Normal Kiwix install can reuse a locally available release-pinned image; arbitrary image archives cannot be admitted by portable data packages.
+
+Catalog decision: retain one curated origin and its existing trust boundary. No additional catalog has been requested for a concrete deployment or demonstrated need. The conditional catalog consideration is reviewed and deferred, not an implementation dependency. Reopen only if real demand and a separate trust/security review justify it; do not add a second origin merely to close the milestone.
+
+Privacy follow-on: refuse explicitly private content in selection, export and import, alongside existing private-theme exclusion. Add regression coverage for selected-only ZIPs, private theme exclusion, session removal from private recovery exports, and preservation of installed themes in those recovery exports without including temporary transfer ZIPs. Tests pending. Physical transfer and separately authenticated image distribution remain unverified.
