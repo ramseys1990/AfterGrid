@@ -121,3 +121,15 @@ inside a network-none harness and tests actual reader HTML. The test is not a
 production portal integration. Its results remain pending; no executable
 uploads are enabled by this slice. The browser integration and full physical
 transfer remain separate acceptance requirements.
+
+### Reader prerequisite transfer file
+
+The executable prerequisite is a distinct, bounded uncompressed ZIP containing
+only the exact registry evidence, image configuration and one native Docker
+save. It is deliberately separate from data-only resource packages and private
+recovery exports. Source preparation requires the reviewed local image and
+exact registry evidence; the destination checks the installed release's pin
+and architecture and independently verifies all supplied bytes with no WAN.
+The existing Docker save mechanism is reused. This helper does not yet add a
+portal endpoint or start the module. Browser integration and acceptance remain
+open; the real disconnected test now exercises the production package helpers.
