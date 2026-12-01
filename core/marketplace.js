@@ -185,10 +185,42 @@
         const plan=await request("/api/admin/marketplace/collections/review?"+query);
         if(token!==generation||!admin||!active||!panel.isConnected)return;
         const list=document.createElement("ul");
-        for(const item of plan.items)list.append(node("li",item.name));
-        panel.replaceChildren(list,node("p","Shared applications: "+(plan.modules.join(", ")||"None")),
-          node("p",plan.transfer_bytes===null?"Some download sizes need a native estimate.":"Total listed downloads: "+bytes(plan.transfer_bytes)),
-          node("small","Saved review only. Installed status, additional application storage and current online availability must be checked before installation."));
+        for(const item of plan.items)list.append(node("li",item.name+(item.state?" · "+item.state:"")));
+        panel.replaceChildren(list,node("p","Shared applications: "+(plan.modules.join(", ")||"None")+(plan.prerequisite?" · "+plan.prerequisite:"")),
+          node("p",plan.transfer_bytes===null?"Some download sizes need a native estimate.":"Total listed downloads: "+bytes(plan.transfer_bytes)));
+        if(plan.storage)panel.append(node("p","New content transfer: "+bytes(plan.storage.new_transfer_bytes)),
+          node("p",plan.storage.required_free_bytes===null?"Required storage unknown.":"Required free space: "+bytes(plan.storage.required_free_bytes)));
+        if(plan.reason)panel.append(node("p",plan.reason));
+        panel.append(node("small","Current catalog and local resources are checked again before installation. Additional application image storage is not included."));
+        if(!restricted&&collectionState?.refresh_allowed!==false&&["install prerequisite","start prerequisite","install resources"].includes(plan.action)){
+          const label=plan.action==="install prerequisite"?"Install Kiwix":plan.action==="start prerequisite"?"Start Kiwix":"Install collection";
+          const submit=node("button",label);submit.type="button";
+          submit.addEventListener("click",async()=>{
+            if(!admin||!active||restricted||busy||confirming||token!==generation||!submit.isConnected)return;
+            confirming=true;review.disabled=true;optional.forEach(input=>input.disabled=true);
+            let approved=false;
+            try{approved=await confirmPortalAction(plan.action==="install resources"?"Install the reviewed missing resources? Existing resources are kept.":"Prepare Kiwix using the existing application queue? Review the collection again once it is ready.",label,submit);}
+            finally{confirming=false;}
+            if(!approved||token!==generation||!admin||!active||restricted||!submit.isConnected){
+              if(submit.isConnected){review.disabled=false;optional.forEach(input=>input.disabled=false);}
+              return;
+            }
+            submit.disabled=true;busy=true;refresh.disabled=true;
+            try{
+              const response=await request("/api/admin/marketplace/collections/install","POST",{id:m.id,version:m.version,sha256:entry.manifest_sha256,optional:selected,fingerprint:plan.fingerprint,confirmed:true});
+              if(token===generation&&admin&&active&&panel.isConnected){
+                panel.replaceChildren(node("p",response.message));
+                const open=node("button",response.phase==="prerequisite"?"Applications":"Downloads");
+                open.type="button";open.className="ag-market-secondary";open.dataset.marketLocal="true";
+                open.addEventListener("click",()=>{if(response.phase==="prerequisite"){renderModules();openApplication("kiwix");}else{selectResource("downloads");renderDownloads().catch(()=>{});}});
+                panel.append(open);
+                window.dispatchEvent(new Event("aftergrid-theme-changed"));
+              }
+            }catch(e){if(token===generation&&admin&&active&&panel.isConnected)panel.textContent="Collection not completed: "+e.message;}
+            finally{if(token===generation&&admin&&active){busy=false;refresh.disabled=restricted;review.disabled=false;optional.forEach(input=>input.disabled=false);}}
+          });
+          panel.append(submit);
+        }
       }catch(e){if(token===generation&&admin&&active&&panel.isConnected)panel.textContent="Review unavailable: "+e.message;}
       finally{if(token===generation&&admin&&active&&review.isConnected){review.disabled=false;optional.forEach(input=>input.disabled=false);}}
     });

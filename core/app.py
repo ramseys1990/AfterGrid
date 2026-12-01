@@ -508,6 +508,24 @@ def create_app(data_dir=None):
             raise HTTPException(502,"Collection refresh failed; saved catalogs kept if available") from None
         return {"cached":value,"status":"refreshed","refresh_allowed":True}
 
+    def collection_plan(con,ident,release,checksum,optional):
+        plan=marketplace_collections.review(con,ident,release,checksum,api.version,optional)
+        themes=marketplace.cached(con)["index"]
+        content=marketplace_content.cached(con)["index"]
+        entries=marketplace_collections.selected_entries(plan,themes,content)
+        if recovery_core_only or recovery_offline:
+            return {**plan,"action":None,"reason":"Recovery mode: installation disabled"},entries
+        modules=[];jobs=[]
+        if plan["modules"]:
+            try:
+                code,modules=call("/modules")
+                job_code,jobs=call("/jobs")
+                if code!=200 or job_code!=200 or not isinstance(modules,list) or not isinstance(jobs,list):
+                    raise ValueError("Application status unavailable")
+            except (WorkerUnavailable,ValueError):
+                return {**plan,"action":None,"reason":"Application status unavailable"},entries
+        return marketplace_collections.operational_review(con,plan,entries,downloads,modules,jobs),entries
+
     @api.get("/api/admin/marketplace/collections/review")
     def marketplace_collection_review(request: Request,id: str,version: str,sha256: str,optional: str=""):
         require_admin(request)
@@ -515,9 +533,74 @@ def create_app(data_dir=None):
             raise HTTPException(400,"Invalid collection selection")
         try:
             with db() as con:
-                return marketplace_collections.review(con,id,version,sha256,api.version,optional.split(",") if optional else [])
+                return collection_plan(con,id,version,sha256,optional.split(",") if optional else [])[0]
         except (ValueError,OSError,sqlite3.Error):
             raise HTTPException(409,"Collection or resource listing changed or unavailable; refresh and review it") from None
+
+    class CollectionSelection(BaseModel):
+        id: str = Field(min_length=1,max_length=64)
+        version: str = Field(min_length=1,max_length=20)
+        sha256: str = Field(min_length=64,max_length=64)
+        optional: list[str] = Field(default_factory=list,max_length=16)
+        fingerprint: str = Field(min_length=64,max_length=64)
+        confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/marketplace/collections/install",status_code=202)
+    def marketplace_collection_install(payload: CollectionSelection,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not payload.confirmed:raise HTTPException(400,"Confirm the reviewed collection")
+        try:
+            marketplace.match(payload.fingerprint,marketplace.SHA)
+            if any(len(x)>64 for x in payload.optional):raise ValueError("Invalid optional selection")
+            with db() as con:
+                plan,_=collection_plan(con,payload.id,payload.version,payload.sha256,payload.optional)
+            if plan.get("action") is None or plan["fingerprint"]!=payload.fingerprint:
+                raise marketplace.SelectionChanged("Collection or local state changed; review again")
+            commit,_,themes,content=marketplace_collections.fresh_indexes(db)
+            with db() as con:
+                current,entries=collection_plan(con,payload.id,payload.version,payload.sha256,payload.optional)
+            if current["fingerprint"]!=payload.fingerprint or current.get("action")!=plan["action"]:
+                raise marketplace.SelectionChanged("Current catalog or local state changed; review again")
+            action=current["action"]
+            archives=[]
+            packages=[]
+            for item,entry in zip(current["items"],entries):
+                manifest=entry["manifest"]
+                if manifest["type"]=="theme":
+                    if item["state"]=="not installed" and action=="install resources":
+                        packages.append((entry,marketplace.download_theme(commit,entry)))
+                else:
+                    a=manifest["acquisition"]
+                    if item["state"] not in ("recorded complete","in progress") and zim_metadata(a["key"])!=(a["size_bytes"],a["sha256"]):
+                        raise marketplace.SelectionChanged("Official archive identity changed")
+                    archives.append((a["key"],a["size_bytes"],a["sha256"]))
+            if action in ("install prerequisite","start prerequisite"):
+                # Existing lifecycle queue, no custom collection scheduler.
+                # Explicitly review again after native readiness is confirmed.
+                with content_admission(data):
+                    code,result=call("/jobs",{"module":"kiwix","action":"install" if action=="install prerequisite" else "start"})
+                if code!=202:raise marketplace.SelectionChanged("Kiwix operation unavailable; inspect Applications")
+                return {"phase":"prerequisite","job":result,"message":"Kiwix job queued; review the collection after Kiwix is ready"}
+            with content_admission(data):
+                # Validate theme imports before committing; native queue admission
+                # has its own transaction. If a later local write fails, retain
+                # already queued resources and let the administrator review again.
+                with db() as con:
+                    con.execute("BEGIN IMMEDIATE")
+                    for entry,package in packages:
+                        if marketplace_collections.theme_state(con,entry)!="not installed":
+                            raise marketplace.SelectionChanged("Local theme changed; review again")
+                        marketplace.install_theme(con,commit,themes,entry,package)
+                    batch=downloads.reviewed_batch(archives,enqueue=True) if archives else {"queued":[]}
+            return {"phase":"resources","queued":batch["queued"],"themes":[e["manifest"]["id"] for e,_ in packages],
+                    "message":"Selected resources queued or already present; follow Downloads"}
+        except marketplace.SelectionChanged as exc:
+            raise HTTPException(409,str(exc)) from None
+        except WorkerUnavailable:
+            raise HTTPException(503,"Kiwix job outcome unconfirmed; inspect Applications before retrying") from None
+        except (ValueError,OSError,sqlite3.Error,ET.ParseError,marketplace.TransportError):
+            raise HTTPException(409,"Collection could not be admitted; existing resources kept. Review again before retrying.") from None
 
     @api.get("/api/admin/marketplace")
     def marketplace_status(request: Request):

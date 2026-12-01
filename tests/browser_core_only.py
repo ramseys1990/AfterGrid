@@ -154,7 +154,7 @@ def main():
                         items=[{"name":"Knowledge fixture"}]
                         if review_calls[-1]:items.append({"name":"Expedition fixture"})
                         route.fulfill(json={"items":items,"modules":["kiwix"],"transfer_bytes":2048 if review_calls[-1] else 1024,
-                                            "fingerprint":"f"*64})
+                                            "fingerprint":"f"*64,"action":"install resources","prerequisite":"running","storage":{"new_transfer_bytes":1024,"required_free_bytes":536871936}})
                     page.route("**/api/admin/marketplace/collections",collection_fixture)
                     page.route("**/api/admin/marketplace/collections/refresh",collection_fixture)
                     page.route("**/api/admin/marketplace/collections/review?*",collection_review)
@@ -180,6 +180,22 @@ def main():
                     card.get_by_role("button",name="Review collection").click()
                     expect(card.get_by_role("status")).to_contain_text("Expedition fixture")
                     assert review_calls==["","community.fixture.theme"]
+                    collection_installs=[]
+                    def collection_install(route):
+                        collection_installs.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"phase":"resources","queued":["/zim/wikipedia/fixture.zim"],
+                            "themes":["community.fixture.theme"],"message":"Selected resources queued or already present; follow Downloads"})
+                    page.route("**/api/admin/marketplace/collections/install",collection_install)
+                    install_collection=card.get_by_role("button",name="Install collection")
+                    install_collection.click()
+                    dialog=page.get_by_role("dialog",name="Install collection")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert not collection_installs
+                    install_collection.click()
+                    dialog.get_by_role("button",name="Install collection").click()
+                    expect(card).to_contain_text("Selected resources queued")
+                    assert collection_installs==[{"id":"community.fixture.collection","version":"1.0.0","sha256":"e"*64,
+                        "optional":["community.fixture.theme"],"fingerprint":"f"*64,"confirmed":True}]
                     shot("mobile-marketplace-collection-review")
                     page.locator("#marketplace-category").select_option("knowledge")
                     expect(page.locator("#marketplace-list")).not_to_contain_text("Expedition fixture")

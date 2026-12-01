@@ -88,3 +88,84 @@ def test_original_formatted_theme_source_verified(database,sample,monkeypatch):
     with pytest.raises(ValueError,match="Theme source"):
         mc.fresh_indexes(database)
     with database() as con:assert mc.cached(con)["commit"]=="c"*40
+
+
+def test_collection_confirm_prerequisite_retry_and_offline(tmp_path,monkeypatch):
+    import importlib
+    from fastapi.testclient import TestClient
+    from core.downloads import Downloads
+    from test_collection_index import index_for, data_manifest, reference
+    app=importlib.import_module("core.app")
+    content_dir=tmp_path/"content";content_dir.mkdir()
+    monkeypatch.setenv("AFTERGRID_KIWIX_CONTENT",str(content_dir))
+    monkeypatch.setattr(Downloads,"loop",lambda self:None)
+    (tmp_path/"setup-token").write_text("token")
+    themes=index_for([],"theme")
+    manifests=[data_manifest("knots","/zim/wikipedia/knots.zim",3,m.digest(b"abc")),
+               data_manifest("climate","/zim/wikipedia/climate.zim",4,m.digest(b"defg"))]
+    for item in manifests:item["compatibility"]["core_min"]="0.8.26"
+    content=index_for(manifests,"content")
+    collection={"schema_version":1,"type":"collection","id":"community.test.starter","version":"1.0.0","name":"Starter","description":"Fixture","publisher":"Test","license":"MIT",
+                "compatibility":{"core_min":"0.8.26","core_max_exclusive":"2.0.0"},
+                "items":[reference(e,True) for e in content["catalog"]["packages"]]}
+    index=envelope(collection)
+    commit="c"*40
+    values={"catalog/index.json":themes,"content-catalog/index.json":content,"collection-catalog/index.json":index}
+    online=True
+    def resolve():
+        if not online:raise OSError("offline")
+        return commit
+    monkeypatch.setattr(m,"resolve_commit",resolve)
+    monkeypatch.setattr(m,"fetch",lambda url,limit:m.canonical(values[url.split(commit+"/")[1]]))
+    status="not installed"
+    jobs=[]
+    def call(path,payload=None):
+        if path=="/modules":return 200,[{"id":"kiwix","status":status,"dependencies":[]}]
+        if path=="/jobs" and payload is None:return 200,jobs
+        if path=="/jobs":
+            jobs.append({"id":1,**payload,"state":"queued"});return 202,{"id":1}
+        raise AssertionError(path)
+    monkeypatch.setattr(app,"call",call)
+    expected={x["acquisition"]["key"]:(x["acquisition"]["size_bytes"],x["acquisition"]["sha256"]) for x in manifests}
+    monkeypatch.setattr(app,"zim_metadata",lambda key:expected[key])
+    base="/api/admin/marketplace/collections"
+    selection={"id":collection["id"],"version":"1.0.0","sha256":m.digest(m.canonical(collection))}
+    headers={"Origin":"http://testserver"}
+    def review(client):return client.get(base+"/review",params=selection).json()
+    def submit(client,plan,**overrides):
+        return client.post(base+"/install",headers=headers,json={**selection,"optional":[],"fingerprint":plan["fingerprint"],"confirmed":True,**overrides})
+    with TestClient(app.create_app(tmp_path)) as client:
+        assert client.get(base).status_code==401
+        assert client.get(base+"/review",params=selection).status_code==401
+        assert submit(client,{"fingerprint":"f"*64}).status_code==401
+        assert client.post("/api/setup",headers=headers,json={"username":"admin","password":"disposable test password","token":"token","server_name":"Fixture"}).status_code==201
+        assert client.post(base+"/refresh",headers=headers).status_code==200
+        plan=review(client)
+        assert plan["action"]=="install prerequisite" and plan["storage"]["new_transfer_bytes"]==7
+        assert submit(client,plan,confirmed=False).status_code==400
+        assert not jobs
+        assert submit(client,plan).json()["phase"]=="prerequisite"
+        assert len(jobs)==1
+        assert submit(client,plan).status_code==409
+        assert review(client)["action"] is None
+        status="running";jobs[0]["state"]="succeeded"
+        plan=review(client)
+        assert plan["action"]=="install resources"
+        assert submit(client,plan).json()["queued"]==list(expected)
+        assert submit(client,plan).status_code==409
+        manager=Downloads(tmp_path,content_dir)
+        (content_dir/"knots.zim").write_bytes(b"abc")
+        (content_dir/"library.xml").write_text('<library><book id="fixture" path="knots.zim"/></library>')
+        manager.update(manifests[0]["acquisition"]["key"],"complete")
+        manager.update(manifests[1]["acquisition"]["key"],"failed")
+        (content_dir/"climate.zim.part").write_bytes(b"de")
+        plan=review(client)
+        assert plan["storage"]["new_transfer_bytes"]==2
+        online=False
+        assert review(client)==plan
+        assert submit(client,plan).status_code==409
+        online=True
+        assert submit(client,plan).json()["queued"]==[manifests[1]["acquisition"]["key"]]
+        assert (content_dir/"knots.zim").read_bytes()==b"abc"
+        assert (content_dir/"climate.zim.part").read_bytes()==b"de"
+        assert len(jobs)==1 and len(manager.list())==2

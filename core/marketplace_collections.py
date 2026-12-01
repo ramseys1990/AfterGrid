@@ -91,3 +91,85 @@ def fresh_indexes(db):
         m.store(con,commit,themes)
         mc.store(con,commit,content)
     return commit,collections,themes,content
+
+
+def selected_entries(plan,themes,content):
+    indexes={"theme":themes,"content":content}
+    entries=[]
+    for item in plan["items"]:
+        entry=next((e for e in indexes[item["type"]]["catalog"]["packages"]
+                    if m.key(e["manifest"])==m.key(item) and e["manifest_sha256"]==item["manifest_sha256"]),None)
+        if entry is None:raise m.SelectionChanged("Selected resource no longer listed")
+        entries.append(entry)
+    return entries
+
+def theme_state(con,entry):
+    try:from . import ui_themes
+    except ImportError:import ui_themes
+    manifest=entry["manifest"]
+    ident=manifest["id"]
+    row=con.execute("SELECT package FROM ui_themes WHERE id=?",(ident,)).fetchone()
+    receipt=con.execute("SELECT version,artifact_sha256,package_sha256 FROM marketplace_theme_receipts WHERE id=?",(ident,)).fetchone()
+    if row is None:
+        return "not installed"
+    package=ui_themes.parse(row[0].encode("utf-8"))
+    if (receipt and tuple(receipt)==(manifest["version"],manifest["artifact"]["sha256"],m.digest(m.canonical(package)))
+        and package["version"]==manifest["version"] and package["theme"]["id"]==ident):
+        return "installed"
+    return "local or different version"
+
+def operational_review(con,plan,entries,downloads,modules,jobs):
+    """Read native state without changing anything; unsupported work stays blocked."""
+    plan={**plan,"items":[dict(x) for x in plan["items"]]}
+    if any(e["manifest"]["type"]=="content" and e["manifest"]["acquisition"]["kind"]!="kiwix-zim" for e in entries):
+        return {**plan,"action":None,"reason":"Use native regional estimates for this collection"}
+    archives=[];themes=[]
+    for item,entry in zip(plan["items"],entries):
+        manifest=entry["manifest"]
+        if manifest["type"]=="theme":
+            state=theme_state(con,entry)
+            item["state"]=state
+            themes.append(state)
+        else:
+            a=manifest["acquisition"]
+            archives.append((a["key"],a["size_bytes"],a["sha256"]))
+    if "local or different version" in themes:
+        return {**plan,"action":None,"reason":"A local or different theme version exists; manage it separately"}
+    if any(x not in ("kiwix",) for x in plan["modules"]):
+        return {**plan,"action":None,"reason":"Unsupported collection prerequisite"}
+    status="running"
+    if archives:
+        rows=[r for r in modules if isinstance(r,dict) and r.get("id")=="kiwix"]
+        if len(rows)!=1 or rows[0].get("dependencies")!=[]:
+            return {**plan,"action":None,"reason":"Kiwix prerequisite unavailable or unsupported"}
+        status=rows[0].get("status")
+        if any(isinstance(j,dict) and j.get("module")=="kiwix" and j.get("state") in ("queued","running") for j in jobs):
+            status="job in progress"
+        try:batch=downloads.reviewed_batch(archives)
+        except (ValueError,OSError):
+            # Do not queue a prerequisite if archive admission is blocked.
+            return {**plan,"action":None,"reason":"Inspect local Library storage and archive identities","prerequisite":status}
+        bykey={x["key"]:x for x in batch["items"]}
+        for item,entry in zip(plan["items"],entries):
+            if entry["manifest"]["type"]=="content":
+                item["state"]=bykey[entry["manifest"]["acquisition"]["key"]]["state"]
+        plan["storage"]={k:batch[k] for k in ("new_transfer_bytes","active_reserved_bytes","free_bytes","required_free_bytes","fits")}
+        if not batch["fits"]:
+            return {**plan,"action":None,"reason":"Insufficient or unknown combined storage or queue capacity","prerequisite":status}
+    new_themes=sum(x=="not installed" for x in themes)
+    if new_themes:
+        try:from . import ui_themes
+        except ImportError:import ui_themes
+        if con.execute("SELECT COUNT(*) FROM ui_themes").fetchone()[0]+new_themes>ui_themes.MAX_CUSTOM:
+            return {**plan,"action":None,"reason":"Local theme limit reached"}
+    if status=="not installed":action="install prerequisite"
+    elif status=="stopped":action="start prerequisite"
+    elif status=="running":action="install resources"
+    else:action=None
+    plan.update(action=action,prerequisite=status,
+                reason="" if action else "Wait for Kiwix or inspect Applications")
+    # Review token binds the authorized action and selected local state, but not
+    # fluctuating free bytes. Space and native state are checked again on submit.
+    plan["fingerprint"]=m.digest(m.canonical({"catalog":plan["fingerprint"],"action":action,
+        "prerequisite":status,"items":plan["items"]}))
+    return plan

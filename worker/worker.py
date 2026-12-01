@@ -439,6 +439,14 @@ def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=Fals
             or action not in {"snapshot","core-snapshot","worker-snapshot","content-snapshot"})):
         raise ValueError("Unsupported protected snapshot")
     with db() as conn:
+        if ident=="kiwix" and action in ("install","start"):
+            # A collection confirmation and existing Applications control
+            # share one queue. Never create duplicate active Kiwix startup jobs.
+            conn.execute("BEGIN IMMEDIATE")
+            active=conn.execute("SELECT id,action FROM jobs WHERE module=? AND state IN ('queued','running') ORDER BY id",(ident,)).fetchall()
+            if active:
+                if len(active)==1 and active[0]["action"]==action:return active[0]["id"]
+                raise ValueError("Kiwix already has an active operation")
         if source_job is not None:
             source_action={"verify-snapshot":"snapshot","core-verify-snapshot":"core-snapshot",
                            "worker-verify-snapshot":"worker-snapshot","content-verify":"content-snapshot"}.get(action)
