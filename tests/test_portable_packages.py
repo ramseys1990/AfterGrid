@@ -77,3 +77,21 @@ def test_conflicting_or_incompatible_items(tmp_path,resources):
     bad=tmp_path/"link.zip";bad.symlink_to(path)
     with pytest.raises(OSError):
         with p.verified_archive(bad,"1.0.0"):pass
+
+def test_private_content_manifest_rejected(tmp_path,resources):
+    item=copy.deepcopy(resources[1][0])
+    item["manifest"]["license"]=" Private "
+    with pytest.raises(ValueError,match="Private content"):
+        p.content_item(item["manifest"])
+    with pytest.raises(ValueError,match="Private content"):
+        p.write_archive(io.BytesIO(),[(item,resources[1][1])],"1.0.0",redistribution_confirmed=True)
+    path,index=make(tmp_path,resources)
+    with zipfile.ZipFile(path) as archive:
+        entries={name:archive.read(name) for name in archive.namelist()}
+    index["items"][1]=item
+    entries["manifest.json"]=m.canonical(index)
+    bad=tmp_path/"private.zip"
+    with zipfile.ZipFile(bad,"w") as archive:
+        for name,raw in entries.items():archive.writestr(name,raw)
+    with pytest.raises(ValueError,match="Private content"):
+        with p.verified_archive(bad,"1.0.0"):pass
