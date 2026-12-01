@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import stat
+import subprocess
 import tempfile
 import hmac
 import json
@@ -19,8 +20,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 # Explicit release-owned stateless recovery selection; empty until candidate approval.
@@ -42,7 +44,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, geographic_index, region_presets
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -59,7 +61,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, geographic_index, region_presets
+    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -317,6 +319,112 @@ def create_app(data_dir=None):
     @api.get("/theme-manager.js")
     def theme_manager_script():
         return FileResponse(ROOT / "theme-manager.js", media_type="text/javascript")
+
+    @api.get("/portable")
+    def portable_page():
+        return FileResponse(ROOT / "portable.html")
+
+    @api.get("/portable.js")
+    def portable_script():
+        return FileResponse(ROOT / "portable.js",media_type="text/javascript")
+
+    def portable_ready():
+        try:
+            code,modules=call("/modules")
+            return code==200 and any(x.get("id")=="kiwix" and x.get("status")=="running" and x.get("dependencies")==[] for x in modules)
+        except (WorkerUnavailable,ValueError,TypeError,AttributeError):
+            return False
+
+    @api.get("/api/admin/portable")
+    def portable_status(request: Request):
+        require_admin(request)
+        try:
+            with db() as con:available=portable_local.available(con,downloads)
+            return {"available":available,"staged":portable_staging.status(data)}
+        except (OSError,ValueError,sqlite3.Error,ET.ParseError):
+            raise HTTPException(409,"Portable resource storage unavailable") from None
+
+    class PortableExport(BaseModel):
+        choices: list[dict[str,str]] = Field(min_length=1,max_length=16)
+        confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/portable/export")
+    def portable_export(payload: PortableExport,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not payload.confirmed:raise HTTPException(400,"Confirm redistribution rights")
+        try:
+            with content_admission(data),db() as con:
+                with portable_local.library_lock(downloads):
+                    sources=portable_local.sources(con,downloads,payload.choices)
+                    expected=sum(x["size_bytes"] for x,_ in sources)+portable_packages.INDEX_LIMIT+65536
+                    with portable_staging.stage(data,"export",expected) as out:
+                        portable_packages.write_archive(out,sources,api.version,redistribution_confirmed=True)
+            return {"size_bytes":portable_staging.size(portable_staging.slot(data,"export"))}
+        except (OSError,ValueError,sqlite3.Error,ET.ParseError) as exc:
+            raise HTTPException(409,"Export refused: "+str(exc)[:160]) from None
+
+    @api.get("/api/admin/portable/download")
+    def portable_download(request: Request):
+        require_admin(request)
+        try:stream,size=portable_staging.open_export(data)
+        except (ValueError,OSError):raise HTTPException(404,"No prepared export") from None
+        def blocks():
+            try:
+                while chunk:=stream.read(portable_packages.BLOCK):yield chunk
+            finally:stream.close()
+        return StreamingResponse(blocks(),media_type="application/zip",background=BackgroundTask(stream.close),
+            headers={"Content-Disposition":'attachment; filename="aftergrid-resources.zip"',"Content-Length":str(size)})
+
+    @api.post("/api/admin/portable/upload")
+    async def portable_upload(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            expected=int(request.headers.get("content-length","0"))
+            received=0
+            with portable_staging.stage(data,"import",expected) as out:
+                async for chunk in request.stream():
+                    received+=len(chunk)
+                    if received>expected:raise ValueError("Transfer exceeds declared size")
+                    out.write(chunk)
+                if received!=expected:raise ValueError("Transfer incomplete")
+            return {"size_bytes":received}
+        except (ValueError,OSError) as exc:
+            raise HTTPException(400,"Upload refused: "+str(exc)[:160]) from None
+
+    @api.get("/api/admin/portable/review")
+    def portable_review(request: Request):
+        require_admin(request)
+        try:
+            with content_admission(data),db() as con,portable_packages.verified_archive(portable_staging.slot(data,"import"),api.version) as pack:
+                return portable_local.review(con,downloads,pack,reader_ready=portable_ready())
+        except (ValueError,OSError,sqlite3.Error,ET.ParseError):
+            raise HTTPException(409,"Package or local storage could not be verified; inspect resources or clear upload") from None
+
+    class PortableImport(BaseModel):
+        fingerprint: str = Field(min_length=64,max_length=64)
+        confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/portable/import")
+    def portable_import(payload: PortableImport,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data),db() as con,portable_packages.verified_archive(portable_staging.slot(data,"import"),api.version) as pack:
+                con.execute("BEGIN IMMEDIATE")
+                return portable_local.import_local(con,downloads,pack,reader_ready=portable_ready(),
+                    fingerprint=payload.fingerprint,confirmed=payload.confirmed)
+        except (ValueError,OSError,sqlite3.Error,ET.ParseError,RuntimeError,subprocess.SubprocessError) as exc:
+            raise HTTPException(409,"Import not completed; existing resources preserved. Review before retrying.") from None
+
+    @api.post("/api/admin/portable/clear/{kind}")
+    def portable_clear(kind: str,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:portable_staging.clear(data,kind)
+        except (ValueError,OSError):raise HTTPException(409,"Cannot clear staged transfer") from None
+        return {"cleared":kind}
 
     @api.get("/contribute")
     def contributor_page():
