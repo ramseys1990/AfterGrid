@@ -102,9 +102,9 @@ Development exit: bounded stateless community infrastructure merged with empty a
 Exit: an administrator can review and install a small curated collection without unnecessary duplicate downloads or unapproved changes.
 
 ### M5 — Creation tools (proposed 1.5)
-- [ ] Theme Studio: local palette/token editor with live preview, both modes, contrast/focus checks, safe reset, validated import/export and contributor submission instructions. No custom code.
+- [x] Theme Studio: local palette/token editor with live preview, both modes, contrast/focus checks, safe reset, validated import/export and contributor submission instructions. No custom code.
 - [x] Add data-only content and collection builders, contributor kit and manifest validator; export for reviewed GitHub submission rather than direct publication. Module kit does not grant arbitrary Compose execution.
-- [ ] Verify exported artifacts round-trip through the same validators, invalid inputs are refused, and a representative community contribution can be reviewed and published.
+- [x] Verify exported artifacts round-trip through the same validators, invalid inputs are refused, and a representative community contribution can be reviewed and published.
 Exit: users can create and share validated themes and declarative package metadata; maintainers retain publication control.
 
 ### M6 — Offline distribution (proposed 1.6)
@@ -375,3 +375,7 @@ M4 closed 3/3, master 21/28. [#148](https://github.com/ramseys1990/AfterGrid/pul
 ### M5.2 closed; representative contributor round-trip underway
 
 M5.2 complete; Marketplace master 22/28. #149 exact head `cb903341e858ac5cc2f8a897aef5fde4b233a4da` passed Core 46580095856 and UI 46580095669, merged `bdc448dd3f3b2accc5e1bb53468eec2acff1b5a2`. Marketplace #21 offline contributor kit and documentation passed Source checks 46633798473 and merged `187a8b84995b3befe02a89723b2e5d0e71ce5e5e`. #148 Studio UI passed but native browser smoke failed because the existing import form is now collapsed; corrected test and superseded #148 with #150, preserving the merged builder in shared files. #150 head `18747cb341883c12a140c509c3fc6959812005ad` adds exact Harbor Studio export/local install round-trip, tests pending. Marketplace #22 source-only Harbor submission passed Source checks 46634263358 (exact artifact 806 bytes, SHA-256 `33902895e495d051fca82e6722cb5123e35932eb997c4adcce74dcb297ccbcd5`; manifest SHA-256 `5d4e377e8f361e58cf61b14501c9c28b735efa142a500567b4abdbe4243ac5d2`). Do not list until actual Studio browser export and target-core validation pass; then publish separate immutable revision. M5.1 and M5.3 remain open. No live appliance changes.
+
+### M5 development closed; M6 starts
+
+M5 3/3 complete, master 24/28. #150 exact head `18747cb341883c12a140c509c3fc6959812005ad` passed Core 46634337789 and UI 46634337839 and merged `46f27c4b694f58d3e98160edddcd6c418bff0416`. Actual Studio browser export produced the exact Harbor bytes and validated local install. Marketplace #23 exact head `4677f2c47167f777957eb25ad2f566096db8739e` passed Source checks 46654701588, merged `3a9bfebc64d69fa48194f07d87632e8b985a1365` (theme catalog revision 3). Maintainer-authored representative contribution; no external-submitter approval or physical deployment claimed. M6 development starts; executable candidate gate #141 independent.
