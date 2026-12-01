@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AfterGrid · Portable resources</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/custom-themes.css"><script defer src="/appearance.js"></script><script defer src="/portable.js"></script></head>
+<body class="ag-themes"><header><a href="/">AfterGrid</a><strong>Portable resources</strong></header><main>
+<h1>Transfer offline resources</h1><p>Export selected installed themes and reference archives, then move the ZIP by USB or LAN to another compatible AfterGrid appliance.</p>
+<p id="portable-status" role="status">Checking administrator access…</p>
+<section id="portable-admin" hidden>
+<p>Only transfer resources you have permission to share. This is not a backup: no credentials, household data, app images, maps or routing data are included. Content requires an already running compatible Kiwix reader on the destination.</p>
+<section><h2>Export</h2><form id="portable-export-form">
+<div id="portable-available"></div><p id="portable-selection" role="status"></p>
+<label><input type="checkbox" id="portable-rights"> I have permission to redistribute the selected resources.</label>
+<div class="controls"><button type="submit" id="portable-prepare" disabled>Prepare ZIP</button></div></form>
+<div id="portable-export-staged" hidden><p id="portable-export-size"></p><a href="/api/admin/portable/download" id="portable-download">Download ZIP</a> <button type="button" id="portable-clear-export">Clear prepared transfer</button></div></section>
+<section><h2>Import</h2><p>Only use a package from a trusted person or device. Checksums verify its bytes, not its publisher. Existing resources are not overwritten.</p>
+<form id="portable-upload-form"><label>Select portable ZIP<input id="portable-file" type="file" accept=".zip,application/zip"></label><button type="submit" id="portable-upload" disabled>Upload ZIP</button></form>
+<div id="portable-import-staged" hidden><p id="portable-import-size"></p><div class="controls"><button id="portable-review" type="button">Verify and review</button><button id="portable-clear-import" type="button">Clear uploaded ZIP</button></div></div>
+<section id="portable-plan" hidden><h3>Import review</h3><div id="portable-items"></div><p id="portable-space"></p><button id="portable-confirm" type="button" disabled>Import reviewed resources</button></section></section>
+</section><p><a href="/">Return to portal</a></p></main></body></html>
