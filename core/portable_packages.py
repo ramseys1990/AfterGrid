@@ -41,6 +41,7 @@ def validate_index(value,core_version):
             if item["manifest"] is not None:raise ValueError("Local theme must not claim catalog provenance")
         else:
             manifest=c.validate_manifest(item["manifest"])
+            if manifest["license"].strip().lower()=="private":raise ValueError("Private content cannot be transferred")
             a=manifest["acquisition"]
             compat=manifest["compatibility"]
             if a["kind"]!="kiwix-zim" or not m.version(compat["core_min"])<=version<m.version(compat["core_max_exclusive"]):
@@ -67,6 +68,7 @@ def theme_item(package):
 
 def content_item(manifest):
     c.validate_manifest(manifest)
+    if manifest["license"].strip().lower()=="private":raise ValueError("Private content cannot be transferred")
     a=manifest["acquisition"]
     if a["kind"]!="kiwix-zim":raise ValueError("Only exact Kiwix archives supported")
     return {"type":"content","id":manifest["id"],"version":manifest["version"],

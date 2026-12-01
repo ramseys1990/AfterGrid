@@ -40,7 +40,7 @@ def available(con,manager):
         for entry in cached["index"]["catalog"]["packages"]:
             manifest=entry["manifest"]
             a=manifest["acquisition"]
-            if a["kind"]!="kiwix-zim":continue
+            if a["kind"]!="kiwix-zim" or manifest["license"].strip().lower()=="private":continue
             name=d.safe_name(Path(a["key"]).name);path=manager.content/name
             if path.is_symlink() or not path.is_file() or path.stat().st_size!=a["size_bytes"] or not d.matching_books(manager.content,name):continue
             result.append({"type":"content","id":manifest["id"],"version":manifest["version"],"name":manifest["name"],"size_bytes":a["size_bytes"]})
