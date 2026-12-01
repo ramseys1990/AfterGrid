@@ -144,5 +144,6 @@
    $("portable-admin").hidden=!admin;
    if(!admin){msg("Sign in as administrator outside recovery mode.");return;}
    await refresh();msg("Select installed resources or upload an existing portable ZIP.");
+   if($("portable-reader-section").open)await refreshReader();
  }).catch(e=>msg(e.message));
 })();
