@@ -31,12 +31,12 @@
       if(admin&&!item.builtin)button(card,"Remove theme",async()=>{if(!await confirmPortalAction("Remove this local theme? Browsers using it will fall back on their next refresh. No application data is removed."))return;await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");});
       list.append(card);const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);
     }
-    select.value=data.default;studioOptions();$("theme-admin").hidden=!admin;$("theme-guest").hidden=!!status.admin;
+    select.value=data.default;studioOptions();renderStudio();$("theme-admin").hidden=!admin;$("theme-guest").hidden=!!status.admin;
     window.dispatchEvent(new Event("aftergrid-themes-changed"));
   }
   const tokens=[["bg","Page"],["panel","Cards"],["sidebar","Navigation"],["hero","Highlight"],["text","Text"],["muted","Secondary text"],["accent","Accent / focus"],["onAccent","Button text"],["border","Borders"]];
   const surfaces=["bg","panel","sidebar","hero"];
-  let draft=null,original=null,sourceKey="",lastGenerated="",studioBusy=false,studioGeneration=0;
+  let draft=null,original=null,lastGenerated="",studioBusy=false,studioGeneration=0;
   const studioMessage=value=>$("studio-status").textContent=value;
   const clone=value=>JSON.parse(JSON.stringify(value));
   function studioOptions(){
@@ -129,7 +129,7 @@
       const installed=catalog.packages.find(p=>p.theme.id===key);
       const base=installed?clone(installed):await request("/api/themes/template/"+key);
       if(token!==studioGeneration||!admin)return;
-      original=clone(base);draft=clone(base);sourceKey=key;
+      original=clone(base);draft=clone(base);
       draft.theme.name=base.theme.name.replace(/ copy$/,"")+" custom";
       draft.theme.name=draft.theme.name.slice(0,48);
       draft.theme.id=lastGenerated=suggestedId(draft.theme.name);
@@ -151,12 +151,14 @@
   async function saveStudio(install){
     if(!admin||!draft||studioBusy)return;
     renderStudio();if($(install?"studio-install":"studio-export").disabled)return;
-    if(install&&!await confirmPortalAction("Save this as a new installed theme? Current appearance will stay unchanged."))return;
     const packageCopy=clone(draft);
+    const token=studioGeneration;
     studioBusy=true;renderStudio();
     try{
+      if(install&&!await confirmPortalAction("Save this as a new installed theme? Current appearance will stay unchanged."))return;
+      if(!admin||token!==studioGeneration)return;
       await request("/api/admin/themes/validate",packageCopy);
-      if(!admin)return;
+      if(!admin||token!==studioGeneration)return;
       if(install){
         await request("/api/admin/themes/import",packageCopy);
         await refresh();studioMessage("Theme saved. Select it in Appearance.");
