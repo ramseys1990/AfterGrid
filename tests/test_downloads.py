@@ -209,3 +209,60 @@ def test_reviewed_admission_refuses_unbound_existing_and_insufficient_space(tmp_
     with manager.db() as con:
         row=con.execute("SELECT * FROM downloads").fetchone()
         assert row["size"] is None and row["digest"] is None
+
+
+@pytest.fixture
+def batch_manager(tmp_path,monkeypatch):
+    from core import downloads
+    content=tmp_path/"content";content.mkdir()
+    manager=Downloads(tmp_path,content)
+    with manager.db() as con:
+        con.execute("CREATE TABLE downloads (key TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,state TEXT NOT NULL,size INTEGER,digest TEXT,detail TEXT NOT NULL DEFAULT '',updated INTEGER NOT NULL)")
+    monkeypatch.setattr(downloads,"RESERVE",10)
+    return manager
+
+def test_reviewed_batch_combined_admission_and_replay(batch_manager,monkeypatch):
+    from core import downloads
+    from types import SimpleNamespace
+    manager=batch_manager
+    entries=[(KEY,3,hashlib.sha256(b"abc").hexdigest()),("/zim/wikipedia/other.zim",4,hashlib.sha256(b"defg").hexdigest())]
+    monkeypatch.setattr(downloads.shutil,"disk_usage",lambda _:SimpleNamespace(free=16))
+    plan=manager.reviewed_batch(entries)
+    assert plan["required_free_bytes"]==17 and not plan["fits"]
+    with pytest.raises(ValueError,match="capacity"):manager.reviewed_batch(entries,enqueue=True)
+    assert not manager.list()
+    monkeypatch.setattr(downloads.shutil,"disk_usage",lambda _:SimpleNamespace(free=17))
+    assert manager.reviewed_batch(entries+entries,enqueue=True)["queued"]==[x[0] for x in entries]
+    assert len(manager.list())==2
+    assert manager.reviewed_batch(entries,enqueue=True)["queued"]==[]
+    assert len(manager.list())==2
+
+def test_reviewed_batch_reuses_verified_complete_and_retries_failed(batch_manager):
+    manager=batch_manager
+    first=(KEY,3,hashlib.sha256(b"abc").hexdigest())
+    second=("/zim/wikipedia/other.zim",4,hashlib.sha256(b"defg").hexdigest())
+    manager.reviewed_batch([first,second],enqueue=True)
+    (manager.content/"test.zim").write_bytes(b"abc")
+    (manager.content/"library.xml").write_text('<library><book id="fixture" path="test.zim"/></library>')
+    manager.update(KEY,"complete")
+    manager.update(second[0],"failed")
+    (manager.content/"other.zim.part").write_bytes(b"de")
+    plan=manager.reviewed_batch([first,second])
+    assert [i["state"] for i in plan["items"]]==["recorded complete","retry"]
+    assert plan["new_transfer_bytes"]==2
+    assert manager.reviewed_batch([first,second],enqueue=True)["queued"]==[second[0]]
+    assert (manager.content/"test.zim").read_bytes()==b"abc"
+    assert (manager.content/"other.zim.part").read_bytes()==b"de"
+    (manager.content/"test.zim").write_bytes(b"xyz")
+    with pytest.raises(ValueError,match="checksum differs"):manager.reviewed_batch([first,second],enqueue=True)
+
+def test_reviewed_batch_unknown_active_cost_and_local_collision(batch_manager):
+    manager=batch_manager
+    first=(KEY,3,"a"*64)
+    manager.enqueue("/zim/wikipedia/unbounded.zim")
+    assert manager.reviewed_batch([first])["required_free_bytes"] is None
+    with pytest.raises(ValueError,match="capacity"):manager.reviewed_batch([first],enqueue=True)
+    assert len(manager.list())==1
+    (manager.content/"test.zim").write_bytes(b"abc")
+    with pytest.raises(ValueError,match="without a reviewed receipt"):manager.reviewed_batch([first],enqueue=True)
+    assert (manager.content/"test.zim").read_bytes()==b"abc"
