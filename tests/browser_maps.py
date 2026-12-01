@@ -206,6 +206,7 @@ def browser_maps():
             template["theme"]["id"]="local.ci-theme"
             template["theme"]["name"]="CI test theme"
             import json
+            page.get_by_text("Import an existing theme package",exact=True).click()
             page.locator("#theme-package").fill(json.dumps(template))
             page.locator("#theme-import-form button").click()
             expect(page.locator("#theme-message")).to_contain_text("Theme installed.")
