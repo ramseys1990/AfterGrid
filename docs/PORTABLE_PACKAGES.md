@@ -133,3 +133,18 @@ and architecture and independently verifies all supplied bytes with no WAN.
 The existing Docker save mechanism is reused. This helper does not yet add a
 portal endpoint or start the module. Browser integration and acceptance remain
 open; the real disconnected test now exercises the production package helpers.
+
+### Existing worker lifecycle integration
+
+The reader transfer uses the existing private worker socket, two fixed
+private staging slots and the ordinary serialized module job queue. A
+confirmed import is allowed only when Kiwix is not installed, checks ports,
+authenticates the exact release image, then records a fixed local image-ID
+Compose override and uses existing no-pull/no-build startup and native
+readiness. Normal stop/start and uninstall use the same reviewed selection
+while its release pin matches; no other module is modified. Recovery modes
+retain their separate controls. Temporary transfers can be cleared without
+removing installed resources. No arbitrary worker commands or image references
+are accepted. Source export requires explicit redistribution confirmation.
+The browser proxy and rendered workflow are not yet included in this slice;
+unit and native acceptance remain pending.
