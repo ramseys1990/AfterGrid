@@ -18,8 +18,8 @@ Keep milestones functional, not paperwork-heavy.
 | 1.2 (proposed) | Curated offline content and map packs | M2 development complete, 6/6 (12/28 overall). Two ZIM packs and first map preset published; actual native acquisition, offline reading/map verification, Kopia package recovery and official Geofabrik download/offline Valhalla driving/walking/cycling passed. Provider connectivity remains intermittent; separate physical/release gates open. G1–G6 geographic discovery follow-on planned. [Marketplace plan](MARKETPLACE.md) |
 | 1.3 (proposed) | Reviewed community Compose modules | M3 infrastructure 6/6 complete (18/28 Marketplace total); final extraction #142 merged after Core/UI/policy/native passed. Candidate-specific security and physical LAN release gate separately tracked in [#141](https://github.com/ramseys1990/AfterGrid/issues/141). No production approval. [Marketplace plan](MARKETPLACE.md) |
 | 1.4 (proposed) | Curated collections and shared dependency review | M4 development 3/3 complete; #147 merged after Core/UI/policy and actual published collection native acceptance passed. [Collection plan](CURATED_COLLECTIONS.md). |
-| 1.5 (proposed) | Theme Studio and declarative community creation tools | Post-1.0; M5 in [marketplace plan](MARKETPLACE.md) |
-| 1.6 (proposed) | Verified portable packages and disconnected distribution | Post-1.0; M6 in [marketplace plan](MARKETPLACE.md) |
+| 1.5 (proposed) | Theme Studio and declarative community creation tools | M5 development complete 3/3; #150 and Marketplace #23 merged after checks. [Marketplace plan](MARKETPLACE.md) |
+| 1.6 (proposed) | Verified portable packages and disconnected distribution | M6 development started; [marketplace plan](MARKETPLACE.md) |
 
 Basic data preservation and security start now. Full offline recovery and AI must not block functional module development. Additional candidates: file sharing, documents, power monitoring, weather stations, offline translation, local AI and optional inter-household synchronization.
 
