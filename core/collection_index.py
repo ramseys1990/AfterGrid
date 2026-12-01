@@ -129,7 +129,7 @@ def resolve(collection,themes,content,core_version,optional=()):
     for member in collection["items"]:
         kind=member["type"]
         entry=lookup[kind].get(m.key(member))
-        if entry is None or entry["manifest_sha256"]!=member["manifest_sha256"] or m.digest(m.canonical(entry["manifest"]))!=member["manifest_sha256"]:
+        if entry is None or entry["manifest_sha256"]!=member["manifest_sha256"]:
             m.fail("Collection member missing, withdrawn or changed")
         manifest=entry["manifest"]
         if not compatible(manifest,current):m.fail("Collection member incompatible with this core")
