@@ -13,6 +13,8 @@ def test_scope_and_queue(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         worker.enqueue("kiwix","exec")
     job = worker.enqueue("kiwix","install")
+    assert worker.enqueue("kiwix","install")==job
+    with pytest.raises(ValueError):worker.enqueue("kiwix","start")
     with pytest.raises(sqlite3.IntegrityError):
         worker.enqueue("kiwix","stop")
     monkeypatch.setattr(worker, "run", lambda *a: None)
