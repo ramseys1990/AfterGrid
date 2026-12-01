@@ -483,11 +483,14 @@ def create_app(data_dir=None):
         try:code,conn,response,length=download_reader()
         except WorkerUnavailable:raise HTTPException(503,"Reader transfer worker unavailable") from None
         if code!=200:raise HTTPException(404,"No prepared reader package")
+        def close():
+            try:response.close()
+            finally:conn.close()
         def blocks():
             try:
                 while chunk:=response.read(1024*1024):yield chunk
-            finally:conn.close()
-        return StreamingResponse(blocks(),media_type="application/zip",background=BackgroundTask(conn.close),
+            finally:close()
+        return StreamingResponse(blocks(),media_type="application/zip",background=BackgroundTask(close),
             headers={"Content-Disposition":'attachment; filename="aftergrid-kiwix-reader.zip"',"Content-Length":str(length)})
 
     @api.post("/api/admin/portable-reader/clear/{kind}")
