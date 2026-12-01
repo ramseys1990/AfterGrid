@@ -78,3 +78,7 @@ download sizes verified, partial failure and retry without duplicate completed
 resources, installed resources unchanged, native reading offline. No destructive
 collection uninstall or automatic theme switch. Release/physical checks remain
 separately labeled. Keep the UI compact and usable on mobile.
+
+## Development closeout
+
+M4 development complete. #147 merged `25bc4fbc17443d1521102f9aabfac7f76a4b98b7` after full Core/UI/policy checks, real published collection install, exact archive verification, partial failure and explicit retry, and internal-only network reading and cached review. Missing/stopped Kiwix uses a separate confirmed prerequisite action and a new review after readiness rather than an extra orchestrator. Bad checksum partial requires explicit removal under existing native policy. No physical appliance deployment claimed.
