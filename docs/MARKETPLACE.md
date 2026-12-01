@@ -97,8 +97,8 @@ Development exit: bounded stateless community infrastructure merged with empty a
 
 ### M4 — Curated collections (proposed 1.4)
 - [x] Define versioned collection manifests with exact or bounded compatible references, required/optional items, no scripts and deterministic resolution; reject cycles and conflicts.
-- [ ] Implement collection review with deduplicated dependencies, installed-package reuse, combined space estimates and explicit approval; reuse the existing queue.
-- [ ] Verify partial failure and safe retry, preservation of shared dependencies/data, guest/admin boundaries and disconnected cached browsing.
+- [x] Implement collection review with deduplicated dependencies, installed-package reuse, combined space estimates and explicit approval; reuse the existing queue.
+- [x] Verify partial failure and safe retry, preservation of shared dependencies/data, guest/admin boundaries and disconnected cached browsing.
 Exit: an administrator can review and install a small curated collection without unnecessary duplicate downloads or unapproved changes.
 
 ### M5 — Creation tools (proposed 1.5)
@@ -363,3 +363,7 @@ All five published upstream CyberChef advisories retrieved; 11.6.0 is outside th
 ### M4.1 closed; M4.2 native installation submitted
 
 M4.1 complete, master 19/28. #144 merged `a57010966e2814ae510cbc0926df13d237bb95a8` (Core 46534236825/UI 46534236920 passed), #145 merged `e6e2de1b929e4e5192f36c360c6078445aac3aa1` (Core 46534637634/UI 46534637600 passed), #146 merged `b9fc07d6de4c9ca10102a6c3df103c05a48728b6` (Core 46534873539/UI 46534873634 passed). #147 adds authenticated fresh-fingerprint collection confirmation, existing Kiwix install/start job, explicit review again after readiness, exact archive batch admission and existing theme import. No new orchestrator; no automatic theme activation or LAN sharing. Prior exact head `a526427e1d1fd58ebf086c4b1a3214ab8ec325a9` UI/policy and unit/startup stages passed; full Core not yet confirmed. Native acceptance test `tests/collection_native_smoke.py` runs actual published starter metadata, Kiwix installation, exact downloads and theme, intentional corrupt partial failure, explicit retry retaining completed resource and internal-only Docker network reader/cache verification. Hosted disposable runner only; full acceptance pending. #147 remains unmerged; M4.2 and M4.3 remain open. No live appliance changes.
+
+### M4 development closed
+
+**M4 3/3 complete; Marketplace master 21/28.** #147 exact head `56243bca8ad85f2c0d9e20cc07d17c675760bada` merged `25bc4fbc17443d1521102f9aabfac7f76a4b98b7` after Core [46572475341](https://github.com/ramseys1990/AfterGrid/actions/runs/46572475341), UI 46572475368 and policy/native 46572475347 passed, with no unresolved review threads. Published collection native acceptance and general Compose lifecycle completed successfully. Actual published starter, shared Kiwix prerequisite, exact archives and optional theme, corrupt-partial failure, explicit retry preserving completed archive, and internal-only network cached review/native reader passed on disposable hosted Linux. No live appliance deployment claimed. M5 next. Independent community application release gate #141 remains open.
