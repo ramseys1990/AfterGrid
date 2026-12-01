@@ -1,0 +1,105 @@
+"""Normalize a native Docker save to verified, tag-free image archive bytes.
+
+Never load the incoming archive. Only the release-authenticated config and
+ordered layer bytes may be copied to a newly generated archive. The caller
+owns exclusive private staging and must discard partial output on failure.
+"""
+import gzip
+import hashlib
+import io
+import json
+import re
+import tarfile
+import tempfile
+from contextlib import nullcontext
+from pathlib import PurePosixPath
+
+try:from . import portable_image_identity as identity
+except ImportError:import portable_image_identity as identity
+
+MAX_ARCHIVE=4*1024**3
+MAX_LAYER=2*1024**3
+MAX_MEMBERS=512
+BLOCK=1024**2
+PATH=re.compile(r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+")
+CONFIG_PATH=re.compile(r"(?:blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)")
+LAYER_PATH=re.compile(r"(?:blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}/layer\.tar)")
+
+def valid_path(name):
+    return isinstance(name,str) and len(name)<=256 and PATH.fullmatch(name) and all(
+        part not in (".","..") for part in PurePosixPath(name).parts)
+
+def add(bundle,name,source,size):
+    info=tarfile.TarInfo(name)
+    info.size=size;info.mode=0o600
+    bundle.addfile(info,source)
+
+def add_bytes(bundle,name,raw):
+    add(bundle,name,io.BytesIO(raw),len(raw))
+
+def member_bytes(bundle,members,name,limit):
+    member=members.get(name)
+    if member is None or not member.isfile() or not 0<member.size<=limit:
+        raise ValueError("Missing or oversized image metadata")
+    with bundle.extractfile(member) as source:
+        raw=source.read(limit+1)
+    if len(raw)!=member.size:raise ValueError("Truncated image metadata")
+    return raw
+
+def checked_layer(bundle,member,expected,limit,output):
+    if not member.isfile() or not 0<member.size<=MAX_LAYER:
+        raise ValueError("Invalid saved image layer")
+    h=hashlib.sha256();count=0
+    with bundle.extractfile(member) as source:
+        magic=source.read(2);source.seek(0)
+        with (gzip.GzipFile(fileobj=source) if magic==b"\x1f\x8b" else nullcontext(source)) as decoded:
+            while chunk:=decoded.read(BLOCK):
+                count+=len(chunk)
+                if count>limit:raise ValueError("Uncompressed image exceeds transfer limit")
+                h.update(chunk);output.write(chunk)
+    if not count or "sha256:"+h.hexdigest()!=expected:
+        raise ValueError("Saved image layer identity mismatch")
+    output.seek(0)
+    return count
+
+def normalize(source,output,*,pinned_digest,platform,root_bytes,manifest_bytes,config_bytes):
+    """Verify before copying; on failure the output is NOT an admissible archive."""
+    evidence=identity.verify(pinned_digest,platform,root_bytes,manifest_bytes,config_bytes)
+    source.seek(0,2);length=source.tell();source.seek(0)
+    if not 0<length<=MAX_ARCHIVE:raise ValueError("Saved image archive exceeds transfer limit")
+    try:
+        with tarfile.open(fileobj=source,mode="r:") as incoming:
+            members={}
+            for member in incoming:
+                if len(members)>=MAX_MEMBERS or not valid_path(member.name) or member.name in members:
+                    raise ValueError("Invalid or duplicate saved image member")
+                if not (member.isfile() or member.isdir()) or member.sparse or member.size>MAX_ARCHIVE:
+                    raise ValueError("Unsupported saved image member")
+                members[member.name]=member
+            manifest=json.loads(member_bytes(incoming,members,"manifest.json",identity.MAX_MANIFEST),
+                                object_pairs_hook=identity.unique,parse_constant=identity.invalid_constant)
+            if not isinstance(manifest,list) or len(manifest)!=1 or not isinstance(manifest[0],dict):
+                raise ValueError("Expected one saved image")
+            row=manifest[0]
+            config=row.get("Config");layers=row.get("Layers")
+            if not isinstance(config,str) or not CONFIG_PATH.fullmatch(config) or member_bytes(incoming,members,config,identity.MAX_MANIFEST)!=config_bytes:
+                raise ValueError("Saved image config differs from reviewed registry config")
+            if not isinstance(layers,list) or len(layers)!=len(evidence["diff_ids"]) or any(
+                not isinstance(x,str) or not LAYER_PATH.fullmatch(x) or x not in members for x in layers):
+                raise ValueError("Saved image layer mapping mismatch")
+            # Reconstruct an archive rather than passing attacker-chosen tags,
+            # extra blobs, OCI index metadata or member paths to Docker.
+            names=["layers/"+str(i)+".tar" for i in range(len(layers))]
+            config_name=evidence["image_id"].split(":")[1]+".json"
+            total=0
+            with tarfile.open(fileobj=output,mode="w",format=tarfile.USTAR_FORMAT) as clean:
+                add_bytes(clean,config_name,config_bytes)
+                for name,original,expected in zip(names,layers,evidence["diff_ids"]):
+                    with tempfile.TemporaryFile() as layer:
+                        size=checked_layer(incoming,members[original],expected,min(MAX_LAYER,MAX_ARCHIVE-total),layer)
+                        total+=size
+                        add(clean,name,layer,size)
+                add_bytes(clean,"manifest.json",json.dumps([{"Config":config_name,"RepoTags":None,"Layers":names}],separators=(",",":")).encode())
+            return evidence
+    except (tarfile.TarError,EOFError,OSError,UnicodeError,RecursionError) as exc:
+        raise ValueError("Invalid saved image archive") from exc
