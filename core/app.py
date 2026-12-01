@@ -42,7 +42,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, geographic_index, region_presets
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, geographic_index, region_presets
 except ImportError:
     from worker_client import call, WorkerUnavailable
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -59,7 +59,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content, marketplace_collections, geographic_index, region_presets
+    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, geographic_index, region_presets
 
 ROOT = Path(__file__).parent
 COOKIE = "aftergrid_session"
@@ -317,6 +317,39 @@ def create_app(data_dir=None):
     @api.get("/theme-manager.js")
     def theme_manager_script():
         return FileResponse(ROOT / "theme-manager.js", media_type="text/javascript")
+
+    @api.get("/contribute")
+    def contributor_page():
+        return FileResponse(ROOT / "contribute.html")
+
+    @api.get("/contributor.js")
+    def contributor_script():
+        return FileResponse(ROOT / "contributor.js",media_type="text/javascript")
+
+    @api.post("/api/admin/marketplace/contributor/validate")
+    async def contributor_validate(request: Request):
+        require_admin(request)
+        same_origin(request)
+        raw=bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>contributor.LIMIT:
+                raise HTTPException(413,"Draft exceeds 16 KiB")
+            raw.extend(chunk)
+        try:
+            payload=marketplace.parse(bytes(raw),contributor.LIMIT)
+            if not isinstance(payload,dict):raise ValueError("Invalid contributor draft")
+            with db() as con:
+                content=marketplace_content.cached(con)
+                if payload.get("type")=="content":
+                    return contributor.content_draft(payload,content["index"] if content else None)
+                marketplace.fields(payload,"type metadata choices")
+                if payload["type"]!="collection":raise ValueError("Unsupported contributor draft")
+                themes=marketplace.cached(con)
+                collections=marketplace_collections.cached(con)
+                if not themes or not content:raise ValueError("Refresh Marketplace resource catalogs first")
+                return contributor.collection_draft(payload["metadata"],payload["choices"],themes["index"],content["index"],collections["index"] if collections else None)
+        except (ValueError,TypeError,KeyError,RecursionError,sqlite3.Error) as exc:
+            raise HTTPException(400,"Invalid draft: "+str(exc)[:180]) from None
 
     @api.get("/marketplace-refresh.js")
     def marketplace_refresh_script():
