@@ -46,7 +46,7 @@ def descriptor(value,types=None):
     size=value.get("size")
     if not isinstance(sha,str) or not SHA.fullmatch(sha) or type(size) is not int or not 0<size<=MAX_MANIFEST:
         raise ValueError("Invalid registry descriptor identity")
-    if types is not None and value.get("mediaType") not in types:
+    if types is not None and value.get("mediaType") not in tuple(types):
         raise ValueError("Unsupported registry descriptor type")
     return sha,size
 
@@ -58,13 +58,13 @@ def verify(pinned_digest,platform,root_bytes,manifest_bytes,config_bytes):
     prerequisites for future archive verification, not evidence that any
     supplied layer or Docker archive is safe yet.
     """
-    if platform not in PLATFORMS:raise ValueError("Unsupported platform")
+    if platform not in tuple(PLATFORMS):raise ValueError("Unsupported platform")
     os_name,arch=platform.split("/")
     root=checked_json(root_bytes,pinned_digest)
     if type(root.get("schemaVersion")) is not int or root["schemaVersion"]!=2:
         raise ValueError("Unsupported registry schema")
     selected=pinned_digest
-    if root.get("mediaType") in INDEX_TYPES:
+    if root.get("mediaType") in tuple(INDEX_TYPES):
         entries=root.get("manifests")
         if not isinstance(entries,list) or not 1<=len(entries)<=1000:
             raise ValueError("Invalid registry index")
@@ -74,7 +74,7 @@ def verify(pinned_digest,platform,root_bytes,manifest_bytes,config_bytes):
             target=item.get("platform")
             if isinstance(target,dict) and target.get("os")==os_name and target.get("architecture")==arch:
                 # Reject variants that are not the default supported CPU ABI.
-                if target.get("variant","") not in ({"","v8"} if arch=="arm64" else {""}):
+                if target.get("variant","") not in (("", "v8") if arch=="arm64" else ("",)):
                     continue
                 matches.append(item)
         if len(matches)!=1:raise ValueError("Missing or ambiguous platform")
@@ -82,11 +82,11 @@ def verify(pinned_digest,platform,root_bytes,manifest_bytes,config_bytes):
         if not isinstance(manifest_bytes,bytes) or len(manifest_bytes)!=size:
             raise ValueError("Platform manifest size mismatch")
         manifest=checked_json(manifest_bytes,selected)
-    elif root.get("mediaType") in MANIFEST_TYPES:
+    elif root.get("mediaType") in tuple(MANIFEST_TYPES):
         if manifest_bytes is not None:raise ValueError("Unexpected child manifest")
         manifest=root
     else:raise ValueError("Unsupported registry media type")
-    if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"]!=2 or manifest.get("mediaType") not in MANIFEST_TYPES:
+    if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"]!=2 or manifest.get("mediaType") not in tuple(MANIFEST_TYPES):
         raise ValueError("Unsupported image manifest")
     ident,size=descriptor(manifest.get("config"),CONFIG_TYPES)
     if not isinstance(config_bytes,bytes) or len(config_bytes)!=size:
