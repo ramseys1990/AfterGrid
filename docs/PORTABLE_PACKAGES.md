@@ -76,3 +76,19 @@ not a safe general-purpose image importer for a running appliance. A data
 package cannot authorize executable content. Independently authenticated image
 transfer remains a separate, unverified acceptance requirement. Tests for the
 local-image reuse slice are pending.
+
+### Offline executable identity evidence
+
+The first executable-admission slice is a pure, offline digest-chain validator.
+It starts from the immutable registry digest in the installed reviewed release,
+not an identifier asserted by a portable package. Raw registry index bytes,
+the selected unique platform manifest, and image config bytes are checked in
+sequence against SHA-256 and descriptor sizes. The validated config ID and
+ordered uncompressed layer identities can then anchor the separate archive
+admission step. Only linux/amd64 and linux/arm64 are supported.
+
+This is not an image importer. No Docker load, tag, Compose change or new
+trust source is authorized by these results. The actual archive format, all
+layer bytes, safe local image admission and disconnected installation must
+still be validated before enabling an executable transfer feature. Registry
+evidence must preserve exact raw bytes, rather than reserializing JSON.
