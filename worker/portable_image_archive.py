@@ -12,7 +12,6 @@ import re
 import tarfile
 import tempfile
 from contextlib import nullcontext
-from pathlib import PurePosixPath
 
 try:from . import portable_image_identity as identity
 except ImportError:import portable_image_identity as identity
@@ -25,9 +24,17 @@ PATH=re.compile(r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+")
 CONFIG_PATH=re.compile(r"(?:blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)")
 LAYER_PATH=re.compile(r"(?:blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}/layer\.tar)")
 
+class BoundedHeader(tarfile.TarInfo):
+    # Native image save uses ordinary members. Refuse extension metadata,
+    # which can otherwise allocate memory before member limits are checked.
+    def _proc_member(self,bundle):
+        if self.type not in (tarfile.REGTYPE,tarfile.AREGTYPE,tarfile.DIRTYPE):
+            raise ValueError("Unsupported saved image header")
+        return super()._proc_member(bundle)
+
 def valid_path(name):
     return isinstance(name,str) and len(name)<=256 and PATH.fullmatch(name) and all(
-        part not in (".","..") for part in PurePosixPath(name).parts)
+        part not in (".","..") for part in name.split("/"))
 
 def add(bundle,name,source,size):
     info=tarfile.TarInfo(name)
@@ -68,12 +75,12 @@ def normalize(source,output,*,pinned_digest,platform,root_bytes,manifest_bytes,c
     source.seek(0,2);length=source.tell();source.seek(0)
     if not 0<length<=MAX_ARCHIVE:raise ValueError("Saved image archive exceeds transfer limit")
     try:
-        with tarfile.open(fileobj=source,mode="r:") as incoming:
+        with tarfile.open(fileobj=source,mode="r:",tarinfo=BoundedHeader) as incoming:
             members={}
             for member in incoming:
                 if len(members)>=MAX_MEMBERS or not valid_path(member.name) or member.name in members:
                     raise ValueError("Invalid or duplicate saved image member")
-                if not (member.isfile() or member.isdir()) or member.sparse or member.size>MAX_ARCHIVE:
+                if not (member.isfile() or member.isdir()) or member.sparse or not 0<=member.size<=MAX_ARCHIVE:
                     raise ValueError("Unsupported saved image member")
                 members[member.name]=member
             manifest=json.loads(member_bytes(incoming,members,"manifest.json",identity.MAX_MANIFEST),
