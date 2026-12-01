@@ -106,3 +106,18 @@ Native Docker save/load acceptance is added to the existing disposable fixture
 test. That fixture uses synthetic registry evidence for a locally built test
 image; it does not prove the actual pinned Kiwix registry chain or production
 admission. No runtime import endpoint or loader is enabled in this slice.
+
+### Native admission acceptance
+
+The next slice uses the already-reviewed Kiwix digest as the sole executable
+trust anchor. The fixed admission helper verifies and normalizes the incoming
+archive before loading only its generated tag-free image through Docker.
+It checks the resulting exact image ID, ordered layers, platform and unchanged
+unrelated image inventory/tags. Repeated import verifies the supplied bytes but
+reuses an existing exact local image. No service is started by admission.
+A disposable test acquires the actual registry proof and saves the reviewed
+native image, then transfers the files to an independent Docker daemon
+inside a network-none harness and tests actual reader HTML. The test is not a
+production portal integration. Its results remain pending; no executable
+uploads are enabled by this slice. The browser integration and full physical
+transfer remain separate acceptance requirements.
