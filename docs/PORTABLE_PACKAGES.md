@@ -148,3 +148,23 @@ removing installed resources. No arbitrary worker commands or image references
 are accepted. Source export requires explicit redistribution confirmation.
 The browser proxy and rendered workflow are not yet included in this slice;
 unit and native acceptance remain pending.
+
+### Browser transfer and full acceptance
+
+The optional Kiwix transfer section on Portable Resources prepares a separate
+reader ZIP (explicit upstream redistribution confirmation), downloads or uploads
+that ZIP, then queues verified offline installation through the existing worker.
+No terminal or new account is required. A compatible destination with Kiwix
+already installed needs only the data ZIP. Both temporary files can be cleared
+without deleting installed content. Source reader preparation needs internet
+access to obtain the exact registry evidence; destination import does not.
+
+A real Chromium fixture tests the rendered controls separately from native
+acceptance. The full native test starts a fresh core/worker on an independent
+Docker daemon without WAN access, uploads the real release-pinned reader
+package through the authenticated portal, installs it using the existing
+worker queue, imports actual ZIM and theme bytes, serves the native article,
+stops/restarts the reader, clears staging and verifies unchanged source ZIPs.
+The trusted bootstrap images are separate test fixtures, not part of either
+portable package. No production appliance is modified. All new acceptance
+results remain pending; physical USB/LAN transfer remains separately tracked.
