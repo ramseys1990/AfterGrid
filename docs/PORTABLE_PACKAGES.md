@@ -56,3 +56,23 @@ can be safely carried without rebuilding the native downloader.
 A portable pack is a selected distributable resource set. Kopia and existing
 recovery assets remain the path for private backups and complete appliance
 replacement.
+
+## Native acceptance and reader prerequisites
+
+The #155 native smoke passed Core run 46683184530 and UI run 46683184866;
+merged at `c1ed9aabcf5955fb114068d0b79b12e0ee953b8a`. It used a real pinned
+OpenZIM fixture, native indexing and article serving, independent data stores,
+and a network-none container. This is not two physical appliances or a
+complete disconnected installation.
+
+The next slice allows a normal Kiwix installation to reuse a locally present
+image only when the immutable digest from the installed release's Compose
+configuration resolves locally and matches Docker's recorded repository digest.
+The normal readiness check and no-pull Compose startup are unchanged. Missing
+or unverified images follow the ordinary install path; portable import itself
+never downloads anything. No new archive loader or trust source is introduced.
+The existing private recovery loader requires an empty Docker daemon and is
+not a safe general-purpose image importer for a running appliance. A data
+package cannot authorize executable content. Independently authenticated image
+transfer remains a separate, unverified acceptance requirement. Tests for the
+local-image reuse slice are pending.

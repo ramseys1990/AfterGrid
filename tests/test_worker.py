@@ -1362,3 +1362,51 @@ def test_install_port_conflict_stops_before_pull(tmp_path,monkeypatch):
     assert not calls
     assert worker.jobs()[0]["id"]==job and worker.jobs()[0]["state"]=="failed"
     assert "8087/tcp" in worker.jobs()[0]["stage"]
+
+def test_cached_kiwix_requires_exact_reviewed_digest(monkeypatch,tmp_path):
+    import json
+    from types import SimpleNamespace
+    monkeypatch.setattr(worker,"STATE",tmp_path)
+    monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
+    digest="sha256:"+"a"*64
+    name="ghcr.io/kiwix/kiwix-serve"
+    ref=name+":3.8.2@"+digest
+    config={"services":{"kiwix":{"image":ref}}}
+    monkeypatch.setattr(worker,"compose_read",lambda *a,**kw:json.dumps(config))
+    info={"Id":"sha256:"+"b"*64,"RepoDigests":[name+"@"+digest]}
+    def inspect(args,**kwargs):
+        assert args==["docker","image","inspect","--format","{{json .}}",ref]
+        return SimpleNamespace(stdout=json.dumps(info))
+    monkeypatch.setattr(worker.subprocess,"run",inspect)
+    assert worker.cached_kiwix_image()
+    info["RepoDigests"]=[name+"@sha256:"+"c"*64]
+    assert not worker.cached_kiwix_image()
+    info["RepoDigests"]=[name+"@"+digest]
+    config["services"]["kiwix"]["image"]=name+":3.8.2"
+    assert not worker.cached_kiwix_image()
+    config["services"]["kiwix"]["image"]=ref
+    config["services"]["extra"]={}
+    assert not worker.cached_kiwix_image()
+    del config["services"]["extra"]
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",True)
+    assert not worker.cached_kiwix_image()
+
+
+def test_kiwix_cached_install_skips_pull_but_not_readiness(tmp_path,monkeypatch):
+    from pathlib import Path
+    monkeypatch.setattr(worker,"MODULES",Path(__file__).resolve().parents[1]/"modules")
+    monkeypatch.setattr(worker,"STATE",tmp_path)
+    worker.init()
+    job=worker.enqueue("kiwix","install")
+    monkeypatch.setattr(worker,"check_install_ports",lambda *a:None)
+    monkeypatch.setattr(worker,"cached_kiwix_image",lambda:True)
+    calls=[]
+    monkeypatch.setattr(worker,"run",lambda j,i,*a:calls.append(a))
+    monkeypatch.setattr(worker,"wait_ready",lambda i:calls.append(("ready",)))
+    worker.execute(worker.jobs()[0])
+    row=worker.jobs()[0]
+    assert row["id"]==job and row["state"]=="succeeded"
+    assert row["completed"]==row["total"]==4
+    assert calls==[("config","-q"),("up","-d","--wait","--wait-timeout","90","--pull","never"),("ready",)]
+    assert "no download needed" in row["log"]

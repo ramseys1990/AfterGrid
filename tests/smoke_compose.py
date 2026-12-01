@@ -59,6 +59,7 @@ assert not api("/api/status")["selection_pending"]
 assert api("/api/admin/first-run",{"modules":["homebox","kiwix"]})==batch
 kiwix_job=next(j["id"] for j in api("/api/admin/jobs") if j["id"] in batch["ids"] and j["module"]=="kiwix")
 wait_job(kiwix_job,"kiwix initial install")
+assert "Using exact locally available reviewed Kiwix image; no download needed." in next(j["log"] for j in api("/api/admin/jobs") if j["id"]==kiwix_job)
 assert module()["status"]=="running"
 # Fail early on native form/session compatibility before long module lifecycles.
 notes_setup_path="/api/admin/modules/notes/native-setup"
