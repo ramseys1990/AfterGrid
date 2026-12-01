@@ -133,6 +133,31 @@ def main():
                     def content_fixture(route):
                         if route.request.method=="POST":route.fulfill(status=502,json={"detail":"Fixture offline"})
                         else:route.fulfill(json=content_state)
+                    collection_entry={"manifest":{"id":"community.fixture.collection","type":"collection","name":"Reference starter fixture",
+                        "description":"Shared offline resources","publisher":"Fixture publisher","version":"1.0.0","license":"MIT",
+                        "compatibility":{"core_min":"0.8.0","core_max_exclusive":"2.0.0"},
+                        "items":[{"type":"content","id":"community.fixture.zim","version":"1.0.0","manifest_sha256":"c"*64,"required":True},
+                                 {"type":"theme","id":"community.fixture.theme","version":"1.0.0","manifest_sha256":"d"*64,"required":False}]},
+                        "manifest_sha256":"e"*64}
+                    market_entry["manifest_sha256"]="d"*64
+                    collection_state={"status":"cached","refresh_allowed":True,
+                        "cached":{"index":{"catalog":{"revision":1,"packages":[collection_entry]},"advisory":{"revoked":[]}}}}
+                    def collection_fixture(route):
+                        if route.request.method=="POST":route.fulfill(status=502,json={"detail":"Fixture offline"})
+                        else:route.fulfill(json=collection_state)
+                    review_calls=[]
+                    def collection_review(route):
+                        from urllib.parse import parse_qs
+                        q=parse_qs(urlsplit(route.request.url).query,keep_blank_values=True)
+                        assert route.request.method=="GET" and q["sha256"]==["e"*64]
+                        review_calls.append(q["optional"][0])
+                        items=[{"name":"Knowledge fixture"}]
+                        if review_calls[-1]:items.append({"name":"Expedition fixture"})
+                        route.fulfill(json={"items":items,"modules":["kiwix"],"transfer_bytes":2048 if review_calls[-1] else 1024,
+                                            "fingerprint":"f"*64})
+                    page.route("**/api/admin/marketplace/collections",collection_fixture)
+                    page.route("**/api/admin/marketplace/collections/refresh",collection_fixture)
+                    page.route("**/api/admin/marketplace/collections/review?*",collection_review)
                     page.route("**/api/admin/marketplace/content",content_fixture)
                     page.route("**/api/admin/marketplace/content/refresh",content_fixture)
                     page.route("**/api/admin/marketplace", marketplace_fixture)
@@ -143,6 +168,19 @@ def main():
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
                     assert market_calls == ["GET"]
                     expect(page.locator("#marketplace-list")).to_contain_text("Knowledge fixture")
+                    page.locator("#marketplace-category").select_option("collection")
+                    card=page.locator("#marketplace-list article")
+                    expect(card).to_contain_text("Reference starter fixture")
+                    expect(card).to_contain_text("Knowledge fixture · Required")
+                    expect(card).to_contain_text("Expedition fixture · Optional")
+                    card.get_by_role("button",name="Review collection").click()
+                    expect(card).to_contain_text("Shared applications: kiwix")
+                    assert review_calls==[""]
+                    card.get_by_role("checkbox").check()
+                    card.get_by_role("button",name="Review collection").click()
+                    expect(card.get_by_role("status")).to_contain_text("Expedition fixture")
+                    assert review_calls==["","community.fixture.theme"]
+                    shot("mobile-marketplace-collection-review")
                     page.locator("#marketplace-category").select_option("knowledge")
                     expect(page.locator("#marketplace-list")).not_to_contain_text("Expedition fixture")
                     content_requests=[]

@@ -2,7 +2,7 @@
 (()=>{
   const $=id=>document.getElementById(id);
   const section=$("ag-marketplace"), refresh=$("marketplace-refresh"), result=$("marketplace-list");
-  let admin=false, active=false, restricted=true, generation=0, state=null, contentState=null, nativeDownloads=null, nativeFiles=null, installed=null, applications=[], busy=false, coreVersion=null, confirming=false, previews=new Map();
+  let admin=false, active=false, restricted=true, generation=0, state=null, contentState=null, collectionState=null, nativeDownloads=null, nativeFiles=null, installed=null, applications=[], busy=false, coreVersion=null, confirming=false, previews=new Map();
   const message=text=>$("marketplace-status").textContent=text;
   async function request(path, method="GET", payload){
     const r=await fetch(path,{method,cache:"no-store",...(payload===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})});
@@ -25,6 +25,7 @@
   }
   function label(entry){
     const m=entry.manifest;
+    if(m.type==="collection")return ["available","Review resources"];
     if(m.type==="application"){
       const status=m.status;
       return status==="not installed"?["available","Not installed"]:["running","stopped","starting or unhealthy","degraded"].includes(status)?["installed",status]:["unknown","Application status unavailable"];
@@ -52,7 +53,7 @@
     const current=coreVersion?.replace(/-dev$/,"");
     return compare(current,m.compatibility.core_min)>=0&&compare(current,m.compatibility.core_min)!==null&&compare(current,m.compatibility.core_max_exclusive)===-1;
   }
-  const category=m=>m.type==="theme"?"theme":m.type==="application"?"application":m.category;
+  const category=m=>m.type==="theme"?"theme":m.type==="application"?"application":m.type==="collection"?"collection":m.category;
   const categoryName=m=>({theme:"Theme",application:"Application",knowledge:"Knowledge",education:"Education",maps:"Maps",routing:"Routing"}[category(m)]||"Content");
   function applicationCard(entry,card){
     const m=entry.manifest;
@@ -154,23 +155,64 @@
     }catch(e){if(token===generation&&admin&&active)message("Preview unavailable: "+e.message);}
     finally{if(token===generation&&admin&&active){busy=false;render();}}
   }
+  function collectionCard(entry,card){
+    const m=entry.manifest;
+    card.append(node("small","Collection · Curated catalog"),node("h3",m.name),node("p",m.description));
+    const form=document.createElement("div"),optional=[];
+    for(const item of m.items){
+      const source=item.type==="theme"?state:contentState;
+      const listed=source?.cached?.index.catalog.packages.find(e=>e.manifest.id===item.id&&e.manifest.version===item.version&&e.manifest_sha256===item.manifest_sha256);
+      const name=listed?.manifest.name??item.id;
+      if(item.required)form.append(node("p",name+" · Required"));
+      else{
+        const label=document.createElement("label"),input=document.createElement("input");
+        input.type="checkbox";input.value=item.id;
+        label.append(input,document.createTextNode(" "+name+" · Optional"));
+        form.append(label);optional.push(input);
+      }
+    }
+    const actions=document.createElement("div");actions.className="ag-market-actions";
+    const review=node("button","Review collection");review.type="button";review.dataset.marketLocal="true";
+    review.disabled=!compatible(m)||busy;
+    const panel=document.createElement("div");panel.setAttribute("role","status");
+    review.addEventListener("click",async()=>{
+      if(!admin||!active||busy||review.disabled)return;
+      const token=generation,selected=optional.filter(x=>x.checked).map(x=>x.value);
+      const query=new URLSearchParams({id:m.id,version:m.version,sha256:entry.manifest_sha256,optional:selected.join(",")});
+      review.disabled=true;optional.forEach(input=>input.disabled=true);
+      panel.textContent="Reviewing saved resources…";
+      try{
+        const plan=await request("/api/admin/marketplace/collections/review?"+query);
+        if(token!==generation||!admin||!active||!panel.isConnected)return;
+        const list=document.createElement("ul");
+        for(const item of plan.items)list.append(node("li",item.name));
+        panel.replaceChildren(list,node("p","Shared applications: "+(plan.modules.join(", ")||"None")),
+          node("p",plan.transfer_bytes===null?"Some download sizes need a native estimate.":"Total listed downloads: "+bytes(plan.transfer_bytes)),
+          node("small","Saved review only. Installed status, additional application storage and current online availability must be checked before installation."));
+      }catch(e){if(token===generation&&admin&&active&&panel.isConnected)panel.textContent="Review unavailable: "+e.message;}
+      finally{if(token===generation&&admin&&active&&review.isConnected){review.disabled=false;optional.forEach(input=>input.disabled=false);}}
+    });
+    for(const input of optional)input.addEventListener("change",()=>{panel.replaceChildren();});
+    actions.append(review);card.append(form,actions,panel);
+  }
   function render(){
     result.replaceChildren();
-    const cached=state?.cached,contentCached=contentState?.cached;
+    const cached=state?.cached,contentCached=contentState?.cached,collectionCached=collectionState?.cached;
     refresh.disabled=!admin||restricted||busy||(state?.refresh_allowed===false&&contentState?.refresh_allowed===false);
-    if(!cached&&!contentCached&&!applications.length){
+    if(!cached&&!contentCached&&!collectionCached&&!applications.length){
       $("marketplace-count").textContent="";
       result.append(node("p",state?.status==="invalid"?"Cached catalog is invalid. See administrator recovery guidance.":"No saved catalog. Refresh when internet is available."));
       return;
     }
     const q=$("marketplace-search").value.trim().toLowerCase(), cat=$("marketplace-category").value, filter=$("marketplace-filter").value;
-    const entries=[...(cached?.index.catalog.packages??[]),...(contentCached?.index.catalog.packages??[]),...applications], visible=entries.filter(e=>{
+    const entries=[...(cached?.index.catalog.packages??[]),...(contentCached?.index.catalog.packages??[]),...(collectionCached?.index.catalog.packages??[]),...applications], visible=entries.filter(e=>{
       const m=e.manifest;
       return (!q||[m.name,m.publisher,m.description,m.id].some(x=>x.toLowerCase().includes(q)))&&(!cat||category(m)===cat)&&(!filter||label(e)[0]===filter);
     });
     $("marketplace-count").textContent=visible.length+" of "+entries.length+" listings";
     for(const e of visible){
       const m=e.manifest,card=document.createElement("article");
+      if(m.type==="collection"){collectionCard(e,card);result.append(card);continue;}
       if(m.type==="application"){applicationCard(e,card);result.append(card);continue;}
       if(m.type==="content"){contentCard(e,card);result.append(card);continue;}
       card.append(node("small","Theme · Curated catalog"),node("h3",m.name),node("p",m.description),
@@ -194,7 +236,7 @@
       result.append(card);
     }
     if(!visible.length)result.append(node("p",entries.length?"No matching listings.":"No packages have been published yet."));
-    const revoked=[...(cached?.index.advisory.revoked??[]),...(contentCached?.index.advisory.revoked??[])];
+    const revoked=[...(cached?.index.advisory.revoked??[]),...(contentCached?.index.advisory.revoked??[]),...(collectionCached?.index.advisory.revoked??[])];
     if(revoked.length){
       const advisory=document.createElement("details");
       advisory.append(node("summary","Catalog security notices ("+revoked.length+")"));
@@ -226,7 +268,12 @@
     const token=++generation;busy=true;refresh.disabled=true;
     if(online)message("Refreshing catalog…");
     try{
-      const suffix=online?"/refresh":"",method=online?"POST":"GET";
+      // One coherent refresh when collections are published. Fall back to
+      // existing independent theme/content refresh if collection is unavailable.
+      const collectionResult=await request("/api/admin/marketplace/collections"+(online?"/refresh":""),online?"POST":"GET").then(value=>({value})).catch(()=>({failed:true}));
+      if(token!==generation||!admin||!active)return;
+      const fallback=online&&collectionResult.failed;
+      const suffix=fallback?"/refresh":"",method=fallback?"POST":"GET";
       const [themeResult,contentResult,themes,rows,files,modules]=await Promise.all([
         request("/api/admin/marketplace"+suffix,method).then(value=>({value})).catch(()=>({failed:true})),
         request("/api/admin/marketplace/content"+suffix,method).then(value=>({value})).catch(()=>({failed:true})),
@@ -238,15 +285,17 @@
       if(token!==generation||!admin||!active)return;
       if(themeResult.value)state=themeResult.value;
       if(contentResult.value)contentState=contentResult.value;
+      if(collectionResult.value)collectionState=collectionResult.value;
+      if(online&&collectionResult.failed&&!collectionState)collectionState=await request("/api/admin/marketplace/collections").catch(()=>null);
       // Recover saved data after failed online refresh without issuing another WAN request.
       if(online&&themeResult.failed&&!state)state=await request("/api/admin/marketplace").catch(()=>null);
       if(online&&contentResult.failed&&!contentState)contentState=await request("/api/admin/marketplace/content").catch(()=>null);
       if(token!==generation||!admin||!active)return;
       installed=themes?.packages??null;nativeDownloads=rows;nativeFiles=files;
       applications=(Array.isArray(modules)?modules:[]).filter(m=>m.installable===true&&/^community-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)&&m.community_review&&["version","license","source"].every(k=>typeof m.community_review[k]==="string")).map(m=>({manifest:{id:m.id,type:"application",name:m.name,description:m.description,publisher:"Reviewed community",status:m.status,...m.community_review}}));
-      if(themeResult.failed||contentResult.failed){
+      if(themeResult.failed||contentResult.failed||(online&&collectionResult.failed)){
         message((online?"Refresh failed for one or more catalogs.":"One or more saved catalogs unavailable.")+" Saved listings retained if available.");
-      }else if(state?.cached||contentState?.cached){
+      }else if(state?.cached||contentState?.cached||collectionState?.cached){
         message(online?"Refresh succeeded.":"Saved catalog; current online availability unknown.");
       }else message(applications.length?"Reviewed applications available locally.":"No catalog saved yet.");
     }finally{
@@ -263,7 +312,7 @@
     admin=e.detail.admin;active=e.detail.active;restricted=e.detail.restricted;coreVersion=e.detail.version??null;
     section.hidden=!admin;
     if(!admin||!active){
-      generation++;busy=false;state=null;contentState=null;nativeDownloads=null;nativeFiles=null;installed=null;applications=[];previews.clear();result.replaceChildren();
+      generation++;busy=false;state=null;contentState=null;collectionState=null;nativeDownloads=null;nativeFiles=null;installed=null;applications=[];previews.clear();result.replaceChildren();
       $("marketplace-count").textContent="";message("Catalog not loaded.");refresh.disabled=true;
       return;
     }
