@@ -599,6 +599,37 @@ def main():
                     page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
                     expect(page.locator("#portable-import-staged")).to_be_hidden()
                     assert page.request.get(BASE+"/api/themes").json()["packages"]==[json.loads(raw)]
+                    # Rendered reader controls use a disposable worker response
+                    # fixture; actual worker and native admission are tested separately.
+                    reader_fixture={"export":{"size_bytes":None,"interrupted":False},"import":{"size_bytes":None,"interrupted":False}}
+                    reader_jobs=[]
+                    def reader_upload(route):
+                        reader_fixture["import"]["size_bytes"]=3
+                        route.fulfill(json={"size_bytes":3})
+                    def reader_job(route):
+                        assert route.request.post_data_json=={"action":"import","confirmed":True}
+                        reader_jobs.append({"id":1,"module":"kiwix","action":"portable-reader-import","state":"succeeded","stage":"Complete"})
+                        route.fulfill(status=202,json={"id":1})
+                    page.route("**/api/admin/portable-reader",lambda route:route.fulfill(json=reader_fixture))
+                    page.route("**/api/admin/portable-reader/upload",reader_upload)
+                    page.route("**/api/admin/portable-reader/jobs",reader_job)
+                    page.route("**/api/admin/jobs",lambda route:route.fulfill(json=reader_jobs))
+                    page.locator("#portable-reader-section summary").click()
+                    expect(page.locator("#reader-transfer-controls")).to_be_visible()
+                    expect(page.locator("#reader-prepare")).to_be_disabled()
+                    page.locator("#reader-rights").check()
+                    expect(page.locator("#reader-prepare")).to_be_enabled()
+                    page.locator("#reader-file").set_input_files({"name":"reader.zip","mimeType":"application/zip","buffer":b"zip"})
+                    page.locator("#reader-upload").click()
+                    expect(page.locator("#reader-install")).to_be_enabled()
+                    page.locator("#reader-install").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#reader-transfer-status")).to_contain_text("Kiwix is ready")
+                    shot("desktop-portable-reader")
+                    page.set_viewport_size({"width":390,"height":844})
+                    shot("mobile-portable-reader")
+                    for path in ("**/api/admin/portable-reader","**/api/admin/portable-reader/upload","**/api/admin/portable-reader/jobs","**/api/admin/jobs"):
+                        page.unroute(path)
                     page.set_viewport_size({"width":390,"height":844})
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-list article",has_text="Harbor")).to_be_visible()
