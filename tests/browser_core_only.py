@@ -455,6 +455,31 @@ def main():
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
                     # Custom appearance must survive unrelated preference changes.
                     import json
+                    page.goto(BASE+"/contribute")
+                    expect(page.locator("#contributor-admin")).to_be_visible()
+                    form=page.locator("#contributor-form")
+                    for name,value in {"id":"community.fixture.browser-draft","name":"Browser draft","description":"Local export only",
+                        "publisher":"Fixture","license":"CC BY-SA 4.0","source_url":"https://example.invalid/fixture",
+                        "attribution":"Fixture attribution","key":"/zim/wikipedia/browser.zim","size":"1024",
+                        "date":"2026-01-01","sha256":"a"*64}.items():
+                        form.locator('[name="'+name+'"]').fill(value)
+                    form.locator('button[type="submit"]').click()
+                    expect(page.locator("#contributor-export")).to_be_enabled()
+                    expect(page.locator("#contributor-path")).to_have_text("content/community.fixture.browser-draft/1.0.0/manifest.json")
+                    shot("mobile-contributor")
+                    with page.expect_download() as exported:
+                        page.locator("#contributor-export").click()
+                    raw=Path(exported.value.path()).read_bytes()
+                    from hashlib import sha256
+                    assert json.loads(raw)["acquisition"]["key"]=="/zim/wikipedia/browser.zim"
+                    expect(page.locator("#contributor-digest")).to_contain_text(sha256(raw).hexdigest())
+                    form.locator('[name="sha256"]').fill("invalid")
+                    expect(page.locator("#contributor-export")).to_be_disabled()
+                    form.locator('button[type="submit"]').click()
+                    expect(page.locator("#contributor-status")).to_contain_text("Invalid draft")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    shot("desktop-contributor")
+                    page.set_viewport_size({"width":390,"height":844})
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-admin")).to_be_visible(timeout=20000)
                     package=page.request.get(BASE+"/api/themes/template/overwatch").json()
