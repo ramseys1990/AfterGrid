@@ -2769,8 +2769,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 portable_reader_available()
                 if self.path=="/portable-reader":
                     return self.send_json(200,portable_reader.status(STATE))
-                with READER_TRANSFER_LOCK:
-                    stream,length=portable_reader.open_slot(STATE,"export")
+                try:
+                    with READER_TRANSFER_LOCK:
+                        stream,length=portable_reader.open_slot(STATE,"export")
+                except (OSError,ValueError):return self.send_json(404,{"detail":"No prepared reader transfer"})
                 with stream:
                     self.send_response(200)
                     self.send_header("Content-Type","application/zip")
