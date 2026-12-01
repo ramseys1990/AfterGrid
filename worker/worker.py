@@ -2486,6 +2486,29 @@ def check_install_ports(ident):
         raise PublishedPortConflict("Host port already published by another Docker workload: "+ports)
 
 
+def cached_kiwix_image():
+    """Only use the installed release's immutable reader reference, never a tag or uploaded manifest."""
+    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
+        return False
+    try:
+        if kiwix_rollback_override() is not None:
+            return False
+        config=json.loads(compose_read("kiwix","config","--format","json",timeout=20))
+        if set(config["services"])!={"kiwix"}:
+            return False
+        ref=config["services"]["kiwix"]["image"]
+        match=re.fullmatch(r"(ghcr\.io/kiwix/kiwix-serve)(?::[A-Za-z0-9_.-]+)?@(sha256:[a-f0-9]{64})",ref)
+        if not match:
+            return False
+        raw=subprocess.run(["docker","image","inspect","--format","{{json .}}",ref],
+                           capture_output=True,text=True,timeout=8,check=True).stdout
+        info=json.loads(raw)
+        return bool(re.fullmatch(r"sha256:[a-f0-9]{64}",info["Id"]) and
+                    match[1]+"@"+match[2] in info["RepoDigests"])
+    except (OSError,subprocess.SubprocessError,ValueError,TypeError,KeyError,AttributeError):
+        return False
+
+
 def stages(action):
     validate = ("Validate Compose", ("config", "-q"))
     pull = ("Download images", ("pull",))
@@ -2621,6 +2644,8 @@ def execute(row):
                 switch_attempted=True
             if argv is None:
                 wait_ready(ident)
+            elif action=="install" and ident=="kiwix" and argv==("pull",) and cached_kiwix_image():
+                log(job, "Using exact locally available reviewed Kiwix image; no download needed.\n")
             else:
                 run(job, ident, *argv)
             change(job, completed=index+1)
