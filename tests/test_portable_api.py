@@ -67,3 +67,46 @@ def test_staging_interruption_and_storage(tmp_path,monkeypatch):
     assert s.status(tmp_path)["import"]["size_bytes"]==4
     s.clear(tmp_path,"import")
     assert s.status(tmp_path)["import"]["size_bytes"] is None
+
+def test_portable_export_privacy_and_private_recovery_boundary(tmp_path,monkeypatch):
+    import copy
+    import sqlite3
+    import zipfile
+    from fastapi.testclient import TestClient
+    from core.app import create_app
+    from core.downloads import Downloads
+    from core.backup_export import export_database, clear_export
+    monkeypatch.setattr(Downloads,"loop",lambda self:None)
+    monkeypatch.setattr(s,"RESERVE",0)
+    data=tmp_path/"source";data.mkdir()
+    (data/"setup-token").write_text("token")
+    origin={"Origin":"http://testserver"}
+    base="/api/admin/portable"
+    public=copy.deepcopy(TEMPLATES["overwatch"])
+    private=copy.deepcopy(public)
+    private["theme"]["id"]="local.private-fixture"
+    private["theme"]["name"]="Private household fixture"
+    private["license"]="Private"
+    with TestClient(create_app(data)) as client:
+        assert client.post("/api/setup",headers=origin,json={"username":"admin","password":"disposable secret password","token":"token","server_name":"Private household"}).status_code==201
+        for pkg in (public,private):
+            assert client.post("/api/admin/themes/import",headers=origin,json=pkg).status_code==201
+        assert [x["id"] for x in client.get(base).json()["available"]]==[public["theme"]["id"]]
+        def choice(pkg):
+            return {"type":"theme","id":pkg["theme"]["id"],"version":pkg["version"]}
+        assert client.post(base+"/export",headers=origin,json={"choices":[choice(private)],"confirmed":True}).status_code==409
+        assert client.post(base+"/export",headers=origin,json={"choices":[choice(public)],"confirmed":True}).status_code==200
+        raw=client.get(base+"/download").content
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            assert len(archive.namelist())==2
+            assert set(archive.namelist())=={"manifest.json",p.entry_path(p.theme_item(public)[0])}
+            assert all(b"Private household" not in archive.read(name) for name in archive.namelist())
+        folder=export_database(data,1)
+        try:
+            assert set(x.name for x in folder.iterdir())=={"job-id","core.sqlite3","content-metadata.json"}
+            with sqlite3.connect(folder/"core.sqlite3") as con:
+                packages=[json.loads(r[0]) for r in con.execute("SELECT package FROM ui_themes ORDER BY id")]
+                assert len(packages)==2 and public in packages and private in packages
+                assert con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]==0
+        finally:clear_export(data,1)
+        assert s.slot(data,"export").read_bytes()==raw

@@ -26,8 +26,10 @@ def prepare(folder,fixture,ref):
     print("Actual registry-pinned Kiwix config and native saved image staged.")
 
 def target(folder,ref):
-    import socket
-    assert {name for _,name in socket.if_nameindex()}=={"lo"},"Outer harness must have no WAN"
+    # The nested Docker daemon creates its own bridge interfaces. Require
+    # no external default route or external connectivity, not only loopback.
+    from recovery_disconnected_smoke import assert_disconnected
+    assert_disconnected()
     assert not admission.image_ids()
     assert admission.docker("ps","-aq")==""
     with tempfile.TemporaryDirectory(prefix="portable-image-target-") as tmp:
