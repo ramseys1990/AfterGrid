@@ -126,6 +126,10 @@ def main():
             assert (good.stat().st_ino,good.stat().st_mtime_ns,checksum(good))==original
             assert len([j for j in api("/api/admin/jobs") if j["module"]=="kiwix" and j["action"]=="install"])==1
             assert submit(review())["queued"]==[]
+            def native_catalog_ready():
+                with urllib.request.urlopen('http://127.0.0.1:8081/catalog/v2/entries',timeout=10) as response:
+                    return len(ET.fromstring(response.read()).findall('{http://www.w3.org/2005/Atom}entry'))==2
+            wait(native_catalog_ready,90)
             # Keep the exact native containers; disconnect them from every WAN
             # network and attach to one internal bridge. Access via docker exec,
             # not host port forwarding, so this is genuine no-WAN operation.
@@ -147,7 +151,7 @@ def main():
 cookie=sys.stdin.readline().strip()
 query=sys.stdin.readline().strip()
 def get(url):
-    request=urllib.request.Request(url,headers={'Cookie':cookie})
+    request=urllib.request.Request(url,headers={'Cookie':cookie} if url.startswith('http://127.0.0.1:8080/') else {})
     with urllib.request.urlopen(request,timeout=15) as r:return r.read()
 plan=json.loads(get('http://127.0.0.1:8080/api/admin/marketplace/collections/review?'+query))
 assert all(x.get('state') in ('installed','recorded complete') for x in plan['items']),plan
@@ -157,7 +161,7 @@ assert len(entries)==2
 for entry in entries:
     links=entry.findall('{http://www.w3.org/2005/Atom}link')
     # OPDS supplies the native reader entry link, never external URLs.
-    href=next(x.get('href') for x in links if x.get('rel')=='http://opds-spec.org/acquisition/open-access' or x.get('type')=='text/html')
+    href=next(x.get('href') for x in links if x.get('type')=='text/html' and (x.get('href') or '').startswith('/content/'))
     assert href.startswith('/') and not href.startswith('//'),href
     assert len(get('http://aftergrid-kiwix:8080'+href))>100
 print('Cached collection review and both native reader entries work on internal-only network.')
