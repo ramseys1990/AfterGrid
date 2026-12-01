@@ -48,6 +48,11 @@ jobs:
           fixture="$RUNNER_TEMP/aftergrid-guided-fixture.zim"
           curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/openzim/zim-testing-suite/2edf72096208e60c82b6ebbe313baa552cc6af52/data/withns/wikibooks_be_all_nopic_2017-02.zim -o "$fixture"
           test "$(git hash-object "$fixture")" = 6706e9b279753c759ea77c8bd0250ce950bc819c
+          # Real portable transfer uses the existing pinned fixture and core image.
+          docker run --rm --pull never --network none --read-only --tmpfs /tmp:rw,size=1g --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$fixture,dst=/fixture.zim,readonly" \
+            --mount "type=bind,src=$PWD/tests/portable_native_smoke.py,dst=/portable_native_smoke.py,readonly" \
+            --entrypoint python aftergrid-core-core /portable_native_smoke.py /fixture.zim
           pull_reviewed() {
             local attempt
             for attempt in 1 2 3; do
