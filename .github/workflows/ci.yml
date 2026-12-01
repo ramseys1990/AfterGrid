@@ -73,7 +73,7 @@ jobs:
           fi
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 AFTERGRID_ACCEPTANCE_COMMIT="$GITHUB_SHA" python3 tests/recovery_guided_smoke.py "$fixture" "${export_args[@]}"
       - name: Actual disconnected Kiwix image prerequisite acceptance
-        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm6/native-image-admission' && github.event.pull_request.head.repo.full_name == github.repository)
+        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm6/native-image-admission' || github.head_ref == 'm6/reader-prerequisite-package') && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 15
         shell: bash
         run: |
