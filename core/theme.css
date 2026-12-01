@@ -31,3 +31,10 @@
 #ag-action-confirmation::backdrop{background:rgba(0,0,0,.64)}
 #ag-action-confirmation .controls{display:flex;flex-wrap:wrap;gap:.5rem}
 #ag-action-confirmation button{min-height:44px}
+
+#contributor-resources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}
+#contributor-resources article{min-width:0;padding:10px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);background:var(--ag-bg)}
+#contributor-resources label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+#contributor-resources input[type=checkbox]{width:18px;height:18px;flex:none;margin:0}
+#contributor-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}
+#contributor-path,#contributor-digest{overflow-wrap:anywhere}
