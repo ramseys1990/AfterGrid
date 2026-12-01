@@ -5,12 +5,22 @@
 <h1>Transfer offline resources</h1><p>Export selected installed themes and reference archives, then move the ZIP by USB or LAN to another compatible AfterGrid appliance.</p>
 <p id="portable-status" role="status">Checking administrator access…</p>
 <section id="portable-admin" hidden>
-<p>Only transfer resources you have permission to share. This is not a backup: no credentials, household data, app images, maps or routing data are included. Content requires an already running compatible Kiwix reader on the destination.</p>
+<p>Only transfer resources you have permission to share. This is not a backup: no credentials, household data, app images, maps or routing data are included in the resource ZIP. If Kiwix is missing on the destination, transfer its application separately below.</p>
 <section><h2>Export</h2><form id="portable-export-form">
 <div id="portable-available"></div><p id="portable-selection" role="status"></p>
 <label><input type="checkbox" id="portable-rights"> I have permission to redistribute the selected resources.</label>
 <div class="controls"><button type="submit" id="portable-prepare" disabled>Prepare ZIP</button></div></form>
 <div id="portable-export-staged" hidden><p id="portable-export-size"></p><a href="/api/admin/portable/download" id="portable-download">Download ZIP</a> <button type="button" id="portable-clear-export">Clear prepared transfer</button></div></section>
+<details id="portable-reader-section"><summary>Transfer Kiwix application (optional)</summary>
+<p>Use this only when the destination does not have Kiwix installed. Prepare the reader ZIP on a compatible internet-connected appliance, then move it with your resource ZIP. Import verifies the reviewed image locally and installs Kiwix without downloading anything.</p>
+<p id="reader-transfer-status" role="status">Open to check reader transfer availability.</p>
+<div id="reader-transfer-controls" hidden>
+<form id="reader-export-form"><label><input type="checkbox" id="reader-rights"> I have permission to redistribute the Kiwix image and meet its upstream license obligations.</label>
+<button type="submit" id="reader-prepare" disabled>Prepare Kiwix ZIP</button></form>
+<div id="reader-export-staged" hidden><a id="reader-download" href="/api/admin/portable-reader/download">Download Kiwix ZIP</a> <button type="button" id="reader-clear-export">Clear temporary ZIP</button></div>
+<form id="reader-upload-form"><label>Select Kiwix ZIP<input id="reader-file" type="file" accept=".zip,application/zip"></label><button type="submit" id="reader-upload" disabled>Upload Kiwix ZIP</button></form>
+<div id="reader-import-staged" hidden><p id="reader-import-size"></p><button id="reader-install" type="button" disabled>Verify and install Kiwix</button> <button type="button" id="reader-clear-import">Clear temporary ZIP</button></div>
+</div></details>
 <section><h2>Import</h2><p>Only use a package from a trusted person or device. Checksums verify its bytes, not its publisher. Existing resources are not overwritten.</p>
 <form id="portable-upload-form"><label>Select portable ZIP<input id="portable-file" type="file" accept=".zip,application/zip"></label><button type="submit" id="portable-upload" disabled>Upload ZIP</button></form>
 <div id="portable-import-staged" hidden><p id="portable-import-size"></p><div class="controls"><button id="portable-review" type="button">Verify and review</button><button id="portable-clear-import" type="button">Clear uploaded ZIP</button></div></div>
