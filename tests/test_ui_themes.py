@@ -100,3 +100,25 @@ def test_admin_theme_lifecycle_and_core_export(tmp_path):
         assert client.post("/api/login",json=creds,headers=origin).status_code==200
         assert client.post("/api/admin/themes/remove",json={"theme":ident},headers=origin).status_code==200
         assert client.get("/api/themes").json()=={"packages":[],"default":"overwatch"}
+
+
+def test_studio_validation_has_no_side_effects(tmp_path):
+    from fastapi.testclient import TestClient
+    from core.app import create_app
+    origin={"Origin":"http://testserver"}
+    (tmp_path/"setup-token").write_text("token")
+    package=copy.deepcopy(TEMPLATES["overwatch"])
+    package["theme"]["id"]="local.studio-test"
+    path="/api/admin/themes/validate"
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(path,json=package,headers=origin).status_code==401
+        assert client.post("/api/setup",json={"username":"admin","password":"disposable test password","token":"token","server_name":"Test"},headers=origin).status_code==201
+        assert client.post(path,json=package).status_code==403
+        assert client.post(path,content=b" "*16385,headers=origin).status_code==413
+        bad=copy.deepcopy(package)
+        bad["theme"]["dark"]["text"]=bad["theme"]["dark"]["bg"]
+        assert client.post(path,json=bad,headers=origin).status_code==400
+        assert client.post(path,json=package,headers=origin).json()=={"valid":True,"id":"local.studio-test"}
+        assert client.get("/api/themes").json()=={"packages":[],"default":"overwatch"}
+        assert client.post("/api/admin/themes/import",json=package,headers=origin).status_code==201
+        assert client.get("/api/themes").json()=={"packages":[package],"default":"overwatch"}

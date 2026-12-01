@@ -482,6 +482,83 @@ def main():
                     page.set_viewport_size({"width":390,"height":844})
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-admin")).to_be_visible(timeout=20000)
+                    # Studio is local-only, previews both modes, and refuses invalid contrast.
+                    page.locator("#studio-template").select_option("overwatch")
+                    page.locator("#studio-load").click()
+                    expect(page.locator("#studio-form")).to_be_visible()
+                    page.locator("#studio-name").fill("Studio roundtrip")
+                    expect(page.locator("#studio-id")).to_have_value("local.studio-roundtrip")
+                    expect(page.locator("#studio-preview svg")).to_have_count(2)
+                    expect(page.locator("#studio-contrast")).to_contain_text("Accent focus contrast")
+                    page.locator('#studio-colors input[data-token="text"]').evaluate("(e)=>{e.value='#101713';e.dispatchEvent(new Event('input',{bubbles:true}));}")
+                    expect(page.locator("#studio-install")).to_be_disabled()
+                    expect(page.locator("#studio-export")).to_be_disabled()
+                    page.locator("#studio-reset").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#studio-install")).to_be_enabled()
+                    page.locator("#studio-mode").select_option("light")
+                    expect(page.locator('#studio-colors input[data-token="bg"]')).to_have_value("#e9ede5")
+                    page.locator("#studio-radius").fill("9")
+                    expect(page.locator("#studio-radius-value")).to_have_text("9 px")
+                    shot("mobile-theme-studio")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    shot("desktop-theme-studio")
+                    page.set_viewport_size({"width":390,"height":844})
+                    with page.expect_download() as exported:
+                        page.locator("#studio-export").click()
+                    draft=json.loads(Path(exported.value.path()).read_text())
+                    assert draft["theme"]["id"]=="local.studio-roundtrip" and draft["theme"]["radius"]==9
+                    assert page.request.get(BASE+"/api/themes").json()["packages"]==[]
+                    page.locator("#studio-install").click()
+                    dialog=page.get_by_role("dialog",name="Confirm action")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert page.request.get(BASE+"/api/themes").json()["packages"]==[]
+                    page.locator("#studio-install").click()
+                    dialog.get_by_role("button",name="Continue").click()
+                    expect(page.locator("#studio-status")).to_contain_text("Theme saved")
+                    assert page.request.get(BASE+"/api/themes").json()=={"packages":[draft],"default":"overwatch"}
+                    expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
+                    page.locator("#theme-list article",has_text="Studio roundtrip").get_by_role("button",name="Remove theme").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#theme-message")).to_have_text("Theme removed.")
+                    # Reproduce the representative publisher submission from real Studio controls.
+                    page.locator("#studio-template").select_option("essential")
+                    page.locator("#studio-load").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#studio-name")).to_have_value("Essential custom")
+                    page.locator("#studio-name").fill("Harbor")
+                    page.locator("#studio-author").fill("AfterGrid")
+                    page.locator("#studio-description").fill("Calm maritime teal palettes with clear, high-contrast surfaces.")
+                    page.locator("#studio-radius").fill("10")
+                    page.locator("#studio-form").get_by_text("Package details",exact=True).click()
+                    page.locator("#studio-id").fill("community.aftergrid.harbor")
+                    colors={
+                        "light":{"bg":"#EEF5F6","panel":"#FFFFFF","sidebar":"#DDEDEF","text":"#183438","muted":"#3E5D61","accent":"#17636B","onAccent":"#FFFFFF","border":"#78969B","hero":"#D5E9EB"},
+                        "dark":{"bg":"#101C21","panel":"#1C2E35","sidebar":"#14262D","text":"#E5F2F3","muted":"#A9C2C5","accent":"#8FDAD5","onAccent":"#123237","border":"#536F75","hero":"#25444A"},
+                    }
+                    for mode,palette in colors.items():
+                        page.locator("#studio-mode").select_option(mode)
+                        for token,value in palette.items():
+                            page.locator('#studio-colors input[data-token="'+token+'"]').evaluate(
+                                "(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}",value)
+                    expect(page.locator("#studio-contrast")).to_contain_text("Text contrast 5.50:1")
+                    with page.expect_download() as harbor:
+                        page.locator("#studio-export").click()
+                    raw=Path(harbor.value.path()).read_bytes()
+                    assert len(raw)==806 and sha256(raw).hexdigest()=="33902895e495d051fca82e6722cb5123e35932eb997c4adcce74dcb297ccbcd5"
+                    assert json.loads(raw)["theme"]["id"]=="community.aftergrid.harbor"
+                    shot("mobile-harbor-theme-studio")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    shot("desktop-harbor-theme-studio")
+                    page.set_viewport_size({"width":390,"height":844})
+                    page.locator("#studio-install").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#studio-status")).to_contain_text("Theme saved")
+                    assert page.request.get(BASE+"/api/themes").json()=={"packages":[json.loads(raw)],"default":"overwatch"}
+                    page.locator("#theme-list article",has_text="Harbor").get_by_role("button",name="Remove theme").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#theme-message")).to_have_text("Theme removed.")
+                    page.get_by_text("Import an existing theme package",exact=True).click()
                     package=page.request.get(BASE+"/api/themes/template/overwatch").json()
                     package["theme"]["id"]="local.motion-regression"
                     package["theme"]["name"]="Motion regression"
