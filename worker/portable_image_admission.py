@@ -65,8 +65,8 @@ def admit(source,stage,*,reviewed_ref,root_bytes,manifest_bytes,config_bytes,con
     proof=identity.verify(pin,platform,root_bytes,manifest_bytes,config_bytes)
     ident=proof["image_id"]
     # Verify every supplied layer even when the destination already has the image.
-    # Bound disk use for normalization plus the daemon's separate image storage.
-    if shutil.disk_usage(stage).free<3*archive.MAX_ARCHIVE+RESERVE:
+    # Reserve bounded local normalization space; Docker checks its own storage.
+    if shutil.disk_usage(stage).free<archive.MAX_ARCHIVE+archive.MAX_LAYER+RESERVE:
         raise ValueError("Insufficient space for bounded image verification")
     with tempfile.TemporaryDirectory(prefix="verified-image-",dir=stage) as tmp:
         normalized=Path(tmp)/"image.tar"
