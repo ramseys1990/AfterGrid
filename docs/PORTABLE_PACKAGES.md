@@ -92,3 +92,17 @@ trust source is authorized by these results. The actual archive format, all
 layer bytes, safe local image admission and disconnected installation must
 still be validated before enabling an executable transfer feature. Registry
 evidence must preserve exact raw bytes, rather than reserializing JSON.
+
+### Native archive normalization
+
+The next review slice verifies a single native Docker save against the
+release-authenticated config and ordered uncompressed layer digests. It reads
+only bounded regular tar members; no filesystem extraction, arbitrary image
+tags or incoming OCI index are passed to Docker. A fresh tag-free archive
+contains only the exact config, verified uncompressed layers and generated
+manifest. Compressed gzip layers are decoded under size limits. The caller
+must own exclusive private staging and discard partial output on failure.
+Native Docker save/load acceptance is added to the existing disposable fixture
+test. That fixture uses synthetic registry evidence for a locally built test
+image; it does not prove the actual pinned Kiwix registry chain or production
+admission. No runtime import endpoint or loader is enabled in this slice.

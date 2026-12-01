@@ -26,6 +26,10 @@ jobs:
           docker image rm aftergrid-ci-archive-fixture
           docker image load -i "$tmp/images.tar"
           docker image inspect "$(cat "$tmp/id")" --format '{{.Id}}' | grep -Fx "$(cat "$tmp/id")"
+          python tests/portable_image_native_fixture.py "$tmp"
+          docker image rm "$(cat "$tmp/id")"
+          docker image load -i "$tmp/normalized.tar"
+          docker image inspect "$(cat "$tmp/id")" --format '{{.Id}}' | grep -Fx "$(cat "$tmp/id")"
       - run: bash -n install.sh && for file in modules/routing/*.sh; do sh -n "$file"; done; sh -n modules/tak/start.sh
       - run: node --check core/app.js && node --check core/maps.js && node --check core/region.js && node --check core/communications.js && node --check core/appearance.js
       - run: node --test tests/appearance.test.js
