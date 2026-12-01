@@ -103,7 +103,7 @@ Exit: an administrator can review and install a small curated collection without
 
 ### M5 — Creation tools (proposed 1.5)
 - [ ] Theme Studio: local palette/token editor with live preview, both modes, contrast/focus checks, safe reset, validated import/export and contributor submission instructions. No custom code.
-- [ ] Add data-only content and collection builders, contributor kit and manifest validator; export for reviewed GitHub submission rather than direct publication. Module kit does not grant arbitrary Compose execution.
+- [x] Add data-only content and collection builders, contributor kit and manifest validator; export for reviewed GitHub submission rather than direct publication. Module kit does not grant arbitrary Compose execution.
 - [ ] Verify exported artifacts round-trip through the same validators, invalid inputs are refused, and a representative community contribution can be reviewed and published.
 Exit: users can create and share validated themes and declarative package metadata; maintainers retain publication control.
 
@@ -371,3 +371,7 @@ M4.1 complete, master 19/28. #144 merged `a57010966e2814ae510cbc0926df13d237bb95
 ### M5 development started — Theme Studio
 
 M4 closed 3/3, master 21/28. [#148](https://github.com/ramseys1990/AfterGrid/pull/148) implements local Theme Studio in existing Appearance manager, with built-in/installed copy, both mode palettes and nine fixed tokens, corner radius, isolated SVG preview, text and focus contrast reporting, reset, validated export and explicitly confirmed new-theme import. No overwrite, active/default switch or executable content; no new service. Strict existing parser reused by admin/same-origin no-write validation endpoint. Browser desktop/mobile and API tests submitted; head `09bb26e21af17727f10928862bc70ad6a2783393`, results pending. M5.1 not closed before verification. M5.2 will use data-only existing content/collection validators, exact cached catalog references, no arbitrary source download or publication, and export for reviewed contribution. M5.3 round-trip and representative publication remain outstanding. No live appliance changes.
+
+### M5.2 closed; representative contributor round-trip underway
+
+M5.2 complete; Marketplace master 22/28. #149 exact head `cb903341e858ac5cc2f8a897aef5fde4b233a4da` passed Core 46580095856 and UI 46580095669, merged `bdc448dd3f3b2accc5e1bb53468eec2acff1b5a2`. Marketplace #21 offline contributor kit and documentation passed Source checks 46633798473 and merged `187a8b84995b3befe02a89723b2e5d0e71ce5e5e`. #148 Studio UI passed but native browser smoke failed because the existing import form is now collapsed; corrected test and superseded #148 with #150, preserving the merged builder in shared files. #150 head `18747cb341883c12a140c509c3fc6959812005ad` adds exact Harbor Studio export/local install round-trip, tests pending. Marketplace #22 source-only Harbor submission passed Source checks 46634263358 (exact artifact 806 bytes, SHA-256 `33902895e495d051fca82e6722cb5123e35932eb997c4adcce74dcb297ccbcd5`; manifest SHA-256 `5d4e377e8f361e58cf61b14501c9c28b735efa142a500567b4abdbe4243ac5d2`). Do not list until actual Studio browser export and target-core validation pass; then publish separate immutable revision. M5.1 and M5.3 remain open. No live appliance changes.
