@@ -90,6 +90,8 @@ def select(state,ref,proof):
     atomic_json(folder/"selection.json",{"format":1,"reference":ref,"proof":proof})
 
 def selection(state,modules,*,check_image=False):
+    folder=Path(state)/"portable-reader"
+    if not folder.exists() and not folder.is_symlink():return None
     folder=directory(state)
     path=folder/"selection.json"
     if size(path) is None:return None
