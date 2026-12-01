@@ -25,9 +25,9 @@ from contextlib import contextmanager
 from pathlib import Path
 import platform
 try:
-    from . import community_policy
+    from . import community_policy, portable_reader
 except ImportError:
-    import community_policy
+    import community_policy, portable_reader
 
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
@@ -52,6 +52,8 @@ RETENTION_FLAGS={"keepLatest":"--keep-latest","keepHourly":"--keep-hourly","keep
 SECRET_LOCK = threading.Lock()
 REGISTRY_LOCK = threading.Lock()
 CORE_UPDATE_LOCK = threading.Lock()
+READER_TRANSFER_LOCK = threading.Lock()
+READER_TRANSFER_ACTIONS={"portable-reader-export","portable-reader-import"}
 
 
 def core_update_request(operation, body=None):
@@ -275,6 +277,14 @@ def command(ident, *args):
                 if "--pull" not in args or args[args.index("--pull")+1]!="never":
                     raise ValueError("Rollback hold requires no pull")
                 if "--no-build" not in args:args=(*args,"--no-build")
+        elif not RECOVERY_CORE_ONLY and args and args[0] not in {"pull","build"}:
+            selected=portable_reader.selection(STATE,MODULES,check_image=args[0]=="up")
+            if selected:
+                cmd.extend(("--file",str(selected[0])))
+                if args[0]=="up":
+                    if "--pull" not in args or args[args.index("--pull")+1]!="never":
+                        raise ValueError("Portable reader requires no-pull startup")
+                    if "--no-build" not in args:args=(*args,"--no-build")
     return [*cmd,*args]
 
 def module_secrets(ident, create=False):
@@ -2551,10 +2561,69 @@ def protected_snapshot_requested(job):
     with db() as conn:
         return conn.execute("SELECT 1 FROM protected_snapshots WHERE job=?",(job,)).fetchone() is not None
 
+def portable_reader_available():
+    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:raise ValueError("Reader transfer unavailable in recovery mode")
+    portable_reader.reference(MODULES)
+
+def reader_transfer_idle():
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM jobs WHERE module='kiwix' AND action IN ('portable-reader-export','portable-reader-import') AND state IN ('queued','running')").fetchone():
+            raise ValueError("Reader transfer job active")
+
+def enqueue_reader_transfer(body):
+    portable_reader_available()
+    if not isinstance(body,dict) or set(body)!={"action","confirmed"} or body["confirmed"] is not True or body["action"] not in ("export","import"):
+        raise ValueError("Confirm the selected reader transfer")
+    action=body["action"]
+    with READER_TRANSFER_LOCK:
+        reader_transfer_idle()
+        if action=="import":
+            if portable_reader.size(portable_reader.slot(STATE,"import")) is None:raise ValueError("Upload a reader package first")
+            kiwix_lifecycle_admission("kiwix","install")
+        else:
+            if any(portable_reader.status(STATE)["export"].values()):raise ValueError("Clear the existing reader export first")
+        with db() as conn:
+            row=conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES ('kiwix',?,'queued','Queued',?)",
+                             ("portable-reader-"+action,int(time.time())))
+            return row.lastrowid
+
+def reader_transfer_job(job,action):
+    portable_reader_available()
+    with READER_TRANSFER_LOCK:
+        ref=portable_reader.reference(MODULES)
+        if action=="portable-reader-export":
+            change(job,state="running",total=1,completed=0,stage="Prepare verified reader package")
+            with portable_reader.stage(STATE,"export",portable_reader.package.LIMIT) as out:
+                portable_reader.package.export_package(out,portable_reader.directory(STATE),reviewed_ref=ref,confirmed=True)
+            change(job,state="succeeded",stage="Complete",completed=1)
+            return
+        kiwix_lifecycle_admission("kiwix","install")
+        # No replacement of an existing reader or application data.
+        if state("kiwix")!="not installed":
+            raise ValueError("Reader already installed; remove its containers first if replacement is needed")
+        change(job,state="running",total=4,completed=0,stage="Check local application ports")
+        check_install_ports("kiwix")
+        change(job,completed=1,stage="Verify and import exact reader image")
+        proof=portable_reader.package.import_package(portable_reader.slot(STATE,"import"),portable_reader.directory(STATE),
+                                                      reviewed_ref=ref,confirmed=True)
+        if portable_reader.reference(MODULES)!=ref:raise ValueError("Reviewed release changed")
+        portable_reader.select(STATE,ref,proof)
+        change(job,completed=2,stage="Start local reader without downloads")
+        run(job,"kiwix","config","-q")
+        run(job,"kiwix","up","-d","--wait","--wait-timeout","90","--pull","never","--no-build")
+        change(job,completed=3,stage="Check native reader readiness")
+        wait_ready("kiwix")
+        change(job,state="succeeded",stage="Complete",completed=4)
+
+
 def execute(row):
     job, ident, action = row["id"], row["module"], row["action"]
     switch_attempted=False
     try:
+        if action in READER_TRANSFER_ACTIONS:
+            if ident!="kiwix":raise ValueError("Unsupported reader transfer")
+            reader_transfer_job(job,action)
+            return
         if action=="resolve-rollback":
             if ident!="kiwix":raise ValueError("Unsupported rollback resolution")
             resolve_reader_hold(job)
@@ -2644,7 +2713,7 @@ def execute(row):
                 switch_attempted=True
             if argv is None:
                 wait_ready(ident)
-            elif action=="install" and ident=="kiwix" and argv==("pull",) and cached_kiwix_image():
+            elif action=="install" and ident=="kiwix" and argv==("pull",) and (portable_reader.selection(STATE,MODULES,check_image=True) or cached_kiwix_image()):
                 log(job, "Using exact locally available reviewed Kiwix image; no download needed.\n")
             else:
                 run(job, ident, *argv)
@@ -2695,6 +2764,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path in {"/portable-reader","/portable-reader/download"}:
+            try:
+                portable_reader_available()
+                if self.path=="/portable-reader":
+                    return self.send_json(200,portable_reader.status(STATE))
+                with READER_TRANSFER_LOCK:
+                    stream,length=portable_reader.open_slot(STATE,"export")
+                with stream:
+                    self.send_response(200)
+                    self.send_header("Content-Type","application/zip")
+                    self.send_header("Content-Length",str(length))
+                    self.end_headers()
+                    while chunk:=stream.read(1024*1024):self.wfile.write(chunk)
+                return
+            except (OSError,ValueError,TypeError):
+                if self.path=="/portable-reader":return self.send_json(409,{"detail":"Reader transfer unavailable"})
+                return
         if self.path == "/core-update/status":
             try:return self.send_json(200,core_update_request("status"))
             except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
@@ -2757,6 +2843,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_json(404, {"detail": "Unknown endpoint"})
 
     def do_POST(self):
+        if self.path.startswith("/portable-reader/"):
+            try:
+                portable_reader_available()
+                if self.path=="/portable-reader/upload":
+                    expected=int(self.headers.get("Content-Length","0"))
+                    if self.headers.get("Transfer-Encoding") or not 0<expected<=portable_reader.package.LIMIT:
+                        raise ValueError("Invalid reader package size")
+                    self.connection.settimeout(60)
+                    with READER_TRANSFER_LOCK:
+                        reader_transfer_idle()
+                        with portable_reader.stage(STATE,"import",expected) as out:
+                            remaining=expected
+                            while remaining:
+                                chunk=self.rfile.read(min(1024*1024,remaining))
+                                if not chunk:raise ValueError("Interrupted reader upload")
+                                out.write(chunk);remaining-=len(chunk)
+                    return self.send_json(200,{"size_bytes":expected})
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<length<=2048:raise ValueError("Invalid request size")
+                body=json.loads(self.rfile.read(length))
+                if self.path=="/portable-reader/jobs":
+                    return self.send_json(202,{"id":enqueue_reader_transfer(body)})
+                if self.path in ("/portable-reader/clear/import","/portable-reader/clear/export") and body=={}:
+                    with READER_TRANSFER_LOCK:
+                        reader_transfer_idle()
+                        portable_reader.clear(STATE,self.path.rsplit("/",1)[-1])
+                    return self.send_json(200,{"ok":True})
+                return self.send_json(404,{"detail":"Unknown reader transfer action"})
+            except sqlite3.IntegrityError:return self.send_json(409,{"detail":"Reader operation active"})
+            except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+                return self.send_json(409,{"detail":"Reader transfer refused; check storage and active jobs"})
         if RECOVERY_CORE_ONLY:
             return self.send_json(409,{"detail":"Core-only recovery disables module actions"})
         if self.path not in {"/core-update/prepare","/core-update/apply","/jobs", "/jobs/batch", "/registry-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
