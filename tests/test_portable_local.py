@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from core import portable_local as local, portable_packages as p, marketplace_content as mc, downloads as d
 from test_portable_packages import resources, make
-from test_collection_index import index_for
+from test_collection_index import index_for, sample
 
 @pytest.fixture
 def target(tmp_path,monkeypatch):
