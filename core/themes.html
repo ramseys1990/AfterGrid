@@ -7,7 +7,26 @@
 <section><h2>Available themes</h2><div id="theme-list"></div></section>
 <section id="theme-admin" hidden><h2>Installation default</h2><p>For browsers without a saved choice. Reset returns to Overwatch dark.</p>
 <form id="theme-default-form"><label>Default theme<select id="theme-default"></select></label><button>Save installation default</button></form>
-<h2>Import a theme package</h2><p>JSON v1 · Light and dark palettes · 16 KiB per theme · 16 custom themes max. No CSS, scripts, HTML, remote assets or archives.</p>
-<label>Choose JSON file<input id="theme-file" type="file" accept=".json,application/json"></label><form id="theme-import-form"><label>Or paste JSON<textarea id="theme-package" rows="12" maxlength="16384" required spellcheck="false"></textarea></label><button>Validate and install</button></form><p>Export a palette, edit its ID and colors, then import. Local only.</p></section>
+<section id="theme-studio" aria-labelledby="studio-heading">
+<h2 id="studio-heading">Theme Studio</h2><p>Create your own appearance from a starting palette. Preview changes before saving a new theme.</p>
+<div class="ag-studio-start"><label>Starting palette<select id="studio-template"><option value="">Choose a palette</option></select></label><button id="studio-load" type="button">Start editing</button></div>
+<form id="studio-form" hidden>
+<div class="ag-studio-fields">
+<label>Theme name<input id="studio-name" required maxlength="48"></label>
+<label>Creator<input id="studio-author" required maxlength="100"></label>
+<label>License<select id="studio-license"><option>MIT</option><option>CC0-1.0</option><option>CC-BY-4.0</option><option>CC-BY-SA-4.0</option><option value="Private">Private (local use)</option></select></label>
+<label>Corner rounding<input id="studio-radius" type="range" min="0" max="16" step="1"><output id="studio-radius-value"></output></label>
+</div>
+<label>Description (optional)<input id="studio-description" maxlength="160"></label>
+<div class="ag-studio-fields"><label>Editing palette<select id="studio-mode"><option value="dark">Dark</option><option value="light">Light</option></select></label><button id="studio-reset" type="button">Reset colors</button></div>
+<div id="studio-colors" class="ag-studio-colors"></div>
+<div id="studio-preview" class="ag-studio-preview" aria-label="Light and dark theme previews"></div>
+<p id="studio-contrast" role="status"></p>
+<details><summary>Package details</summary><label>Unique theme ID<input id="studio-id" maxlength="64" required pattern="(local|community)\\.[a-z0-9]+([.-][a-z0-9]+)*"></label><label>Version<input id="studio-version" required maxlength="20" value="1.0.0"></label><p>Choose a new ID for a copy. Export JSON to share or submit for review; it does not publish automatically.</p><a href="https://github.com/ramseys1990/AfterGrid-Marketplace" target="_blank" rel="noopener noreferrer">Contributor instructions (internet)</a></details>
+<div class="ag-studio-actions"><button id="studio-export" type="button" disabled>Export JSON</button><button id="studio-install" type="submit" disabled>Save as new theme</button></div>
+<p id="studio-status" role="status"></p>
+</form></section>
+<details><summary>Import an existing theme package</summary><p>JSON v1 · Light and dark palettes · 16 KiB per theme · 16 custom themes max. No CSS, scripts, HTML, remote assets or archives.</p>
+<label>Choose JSON file<input id="theme-file" type="file" accept=".json,application/json"></label><form id="theme-import-form"><label>Or paste JSON<textarea id="theme-package" rows="12" maxlength="16384" required spellcheck="false"></textarea></label><button>Validate and install</button></form><p>Use Theme Studio to create a new palette without editing JSON.</p></details></section>
 <p id="theme-guest"><a href="/">Return to the portal to sign in as administrator</a></p>
 </main></body></html>
