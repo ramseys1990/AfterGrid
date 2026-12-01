@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import stat
+import subprocess
 import tempfile
 import hmac
 import json
@@ -21,6 +22,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 # Explicit release-owned stateless recovery selection; empty until candidate approval.
@@ -371,7 +373,7 @@ def create_app(data_dir=None):
             try:
                 while chunk:=stream.read(portable_packages.BLOCK):yield chunk
             finally:stream.close()
-        return StreamingResponse(blocks(),media_type="application/zip",
+        return StreamingResponse(blocks(),media_type="application/zip",background=BackgroundTask(stream.close),
             headers={"Content-Disposition":'attachment; filename="aftergrid-resources.zip"',"Content-Length":str(size)})
 
     @api.post("/api/admin/portable/upload")
@@ -413,7 +415,7 @@ def create_app(data_dir=None):
                 con.execute("BEGIN IMMEDIATE")
                 return portable_local.import_local(con,downloads,pack,reader_ready=portable_ready(),
                     fingerprint=payload.fingerprint,confirmed=payload.confirmed)
-        except (ValueError,OSError,sqlite3.Error,ET.ParseError,RuntimeError) as exc:
+        except (ValueError,OSError,sqlite3.Error,ET.ParseError,RuntimeError,subprocess.SubprocessError) as exc:
             raise HTTPException(409,"Import not completed; existing resources preserved. Review before retrying.") from None
 
     @api.post("/api/admin/portable/clear/{kind}")
