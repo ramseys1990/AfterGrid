@@ -2287,8 +2287,18 @@ def create_app(data_dir=None):
         except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
         if code!=200 or not isinstance(local,dict):
             raise HTTPException(503,"Local module version information unavailable")
-        try:return module_releases.discover(ident,local)
+        try:result=module_releases.discover(ident,local)
         except ValueError:raise HTTPException(503,"Cannot check upstream releases right now") from None
+        # A newer published release is advisory. Check the fixed image
+        # naming convention through the worker; failure preserves notes.
+        if result["comparison"]=="newer":
+            result["image_review"]={"status":"unavailable","compatibility_review_required":True,"activation_enabled":False}
+            try:
+                code,image=call("/native-release-image-check",{"module":ident,"version":result["latest_version"]},timeout=45)
+                if code==200 and isinstance(image,dict) and image.get("activation_enabled") is False and image.get("compatibility_review_required") is True:
+                    result["image_review"]=image
+            except WorkerUnavailable:pass
+        return result
 
     @api.get("/api/admin/modules/{ident}/update-eligibility")
     def module_update_eligibility(ident: str,request: Request):
