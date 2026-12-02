@@ -125,7 +125,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$old"
           git archive --format=tar --prefix="AfterGrid-$old/" "$old" | gzip -n > "$tmp/old.tar.gz"
           git archive --format=tar --prefix="AfterGrid-$target/" "$target" | gzip -n > "$tmp/target.tar.gz"
-          sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 tests/legacy_bridge_native_smoke.py "$tmp/old.tar.gz" "$tmp/target.tar.gz" "$target"
+          sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 tests/legacy_bridge_native_smoke.py "$tmp/old.tar.gz" "$tmp/target.tar.gz" "$target" "$RUNNER_TEMP/aftergrid-guided-fixture.zim"
       - name: Actual disconnected Kiwix image prerequisite acceptance
         if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm6/reader-browser-workflow' && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 15
