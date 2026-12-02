@@ -427,7 +427,19 @@ def main():
                     expect(page.locator("#core-update-installed")).to_have_text("1.0.0")
                     expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
                     assert page.locator("#core-update-release").input_value()==release
+                    page.route("**/api/admin/core-update/discover",lambda route:route.fulfill(json={
+                        "installed_version":"1.0.0","latest_version":"1.2.0","comparison":"newer",
+                        "notes":"<b>Plain text release notes</b>","notes_truncated":False,
+                        "release_url":"https://github.com/ramseys1990/AfterGrid/releases/tag/v1.2.0"}))
+                    page.locator("#core-update-discover").click()
+                    expect(page.locator("#core-release-status")).to_contain_text("Not yet approved")
+                    expect(page.locator("#core-release-status")).to_contain_text("1.2.0")
+                    page.locator("#core-release-notes summary").click()
+                    expect(page.locator("#core-release-notes-text")).to_have_text("<b>Plain text release notes</b>")
+                    expect(page.locator("#core-release-notes-text b")).to_have_count(0)
+                    expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
                     shot("mobile-versioned-core-update")
+                    page.unroute("**/api/admin/core-update/discover")
                     prepare = page.locator("#core-update-prepare")
                     dialog = page.get_by_role("dialog", name="Prepare reviewed update")
                     cancel = dialog.get_by_role("button", name="Cancel")

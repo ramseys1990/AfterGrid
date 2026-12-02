@@ -369,3 +369,18 @@ compatibility and lifecycle review.
 
 The old v1.0.0 tag remains untouched. No new version is selected or released
 by adding this workflow. No release draft has been dispatched yet.
+
+### Published release discovery
+
+The System > Core updates screen now has an explicit Check for updates action.
+The core queries only the fixed public AfterGrid GitHub latest-release API,
+using the existing bounded no-proxy/no-redirect transport. It accepts only
+published stable vX.Y.Z tags and compares numeric version components (a stable
+version sorts after the same -dev version). Notes are bounded plain text,
+with a fixed GitHub release link. Network failure is unavailable, not an
+up-to-date result. No polling, persistent cache, new service, executable
+authorization, asset download or update occurs. The existing local Refresh
+status action remains usable offline. Recovery and maintenance deny online
+discovery. Published releases and locally reviewed install options remain
+distinct; future exact-release admission and successive-update validation
+are separate follow-ons.
