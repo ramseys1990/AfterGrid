@@ -62,13 +62,13 @@ def core_update_request(operation, body=None):
         from . import core_update_tools as update
     except ImportError:
         import core_update_tools as update
-    releases=update.browser_releases()
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or ROOT!=str(update.ROOT) or not releases:
+    if operation not in {"status","discover","prepare","apply"}:raise ValueError("Unknown update operation")
+    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or ROOT!=str(update.ROOT) or update.PRODUCTION_EXECUTION_ENABLED is not True:
         if operation=="status":return {"activation_enabled":False,"releases":[],"candidate":None,"outcome":None}
+        if operation=="discover":return {"activation_enabled":False,"approved_version":None}
         raise ValueError("Core updates are not released")
-    if operation not in {"status","prepare","apply"}:raise ValueError("Unknown update operation")
     if operation=="prepare":
-        if not isinstance(body,dict) or set(body)!={"commit"} or body["commit"] not in releases:
+        if not isinstance(body,dict) or set(body)!={"commit"} or not isinstance(body["commit"],str) or not update.COMMIT.fullmatch(body["commit"]):
             raise ValueError("Choose an approved release")
         argument=body["commit"]
     elif operation=="apply":
@@ -76,7 +76,7 @@ def core_update_request(operation, body=None):
             raise ValueError("Confirm the exact candidate")
         argument=body["candidate_sha256"]
     else:
-        if body is not None:raise ValueError("Invalid status request")
+        if body is not None:raise ValueError("Invalid status or discovery request")
         argument=None
     with CORE_UPDATE_LOCK:
         ids=update.assets.docker("ps","--no-trunc","-q","--filter","label=com.docker.compose.project=aftergrid-core","--filter","label=com.docker.compose.service=worker").splitlines()
@@ -88,6 +88,8 @@ def core_update_request(operation, body=None):
         common=["run","--pull","never","--read-only","--cap-drop","ALL","--cap-add","DAC_OVERRIDE",
                 "--security-opt","no-new-privileges","--mount","type=bind,src="+ROOT+",dst="+ROOT+",readonly",
                 "--mount","type=bind,src="+str(update.STAGING)+",dst="+str(update.STAGING)+(",readonly" if operation=="status" else "")]
+        if operation=="discover":
+            return json.loads(update.assets.docker(*common,"--rm","--network","bridge","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-discover",timeout=60))
         if operation=="status":
             result=json.loads(update.assets.docker(*common,"--rm","--network","none","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-status",timeout=15))
             # Inspect only our fixed executor names, never other workloads.
@@ -97,6 +99,13 @@ def core_update_request(operation, body=None):
                     state=json.loads(update.assets.docker("inspect","--format","{{json .State}}","aftergrid-reviewed-"+name))
                     result[name+"_state"]="running" if state.get("Running") else "failed" if state.get("ExitCode")!=0 else "finished"
             return result
+        if operation=="prepare":
+            # Read the private offer via the same offline helper before starting
+            # a fixed-name executor. A fabricated commit must not consume it.
+            status_args=common[:-1]+[common[-1]+",readonly"]
+            offered=json.loads(update.assets.docker(*status_args,"--rm","--network","none","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-status",timeout=15))
+            if offered.get("activation_enabled") is not True or argument not in offered.get("releases",[]) or offered.get("candidate"):
+                raise ValueError("Choose an approved release; no candidate may already exist")
         # Names are deliberately single-use until an operator reviews the prior
         # receipt. No arbitrary cleanup or repeated launch after a timeout.
         argv=common+["--detach","--name","aftergrid-reviewed-"+operation,"--network","bridge" if operation=="prepare" else "none",
@@ -2878,13 +2887,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(409,{"detail":"Reader transfer refused; check storage and active jobs"})
         if RECOVERY_CORE_ONLY:
             return self.send_json(409,{"detail":"Core-only recovery disables module actions"})
-        if self.path not in {"/core-update/prepare","/core-update/apply","/jobs", "/jobs/batch", "/registry-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
+        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/jobs", "/jobs/batch", "/registry-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
             return self.send_json(404, {"detail": "Unknown endpoint"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 2048:
                 raise ValueError("Invalid request length")
             body = json.loads(self.rfile.read(size))
+            if self.path=="/core-update/discover":
+                if body!={}:raise ValueError("Unexpected release discovery parameters")
+                try:return self.send_json(200,core_update_request("discover"))
+                except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
+                    return self.send_json(503,{"detail":"Reviewed release check unavailable"})
             if self.path in {"/core-update/prepare","/core-update/apply"}:
                 try:return self.send_json(202,core_update_request(self.path.rsplit("/",1)[-1],body))
                 except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):

@@ -405,6 +405,114 @@ baseline, and rechecked before trial and promotion. Tests cover the API,
 worker admission and rendered choice; actual native skip-path promotion and
 rollback acceptance must pass before production release activation.
 
+### Future-release approval: fixed publisher, separate reviewed record
+
+A normal installed updater must not require its executable to contain every
+future release's commit hash. Reuse the official GitHub repository as the
+publisher trust boundary: a separate reviewed change to
+`releases/core-update.json` selects one stable release, or null when none is
+approved. No extra service, user-managed key, arbitrary URL or automatic
+execution is introduced. The record is deliberately empty.
+
+The read-only resolver binds the document to the exact current main commit,
+checks a strictly newer version, resolves the lightweight tag to the exact
+approved release commit, and checks the published, non-prerelease GitHub
+release's unique uploaded source asset size and SHA-256 against that record.
+The source digest remains independently required. Network failure is unknown,
+not an eligible update. A release tag, draft or notes alone never authorize
+execution. The repository maintainers and GitHub HTTPS are trusted; this
+does not independently protect against compromise of that publisher.
+
+After exact release validation, review a separate PR setting the approved
+version, commit, archive SHA-256 and source SHA-256 from the prepared release
+evidence. Do not approve or repoint a previously published mutable tag.
+The next executable slice must download only the exact reviewed archive,
+verify full bytes and source digest before build, compare unchanged Compose
+and module definitions, and persist a private immutable candidate approval
+for the disconnected executor. Recheck the online approval before preparation;
+keep installed local status and execution offline-capable. Successive updates,
+cleanup, rollback and optional backup acceptance remain release gates.
+The resolver is not wired to activation in this slice. Production execution
+and the original compiled-in approval policy remain disabled.
+
+### Exact approved archive preparation
+
+The next internal preparation primitive downloads the actual published
+`aftergrid-source.tar.gz` asset rather than relying on GitHub regenerating a
+commit archive with identical compression bytes. The download uses only the
+fixed official repository path and allows at most one HTTPS redirect to
+GitHub's release-assets CDN. It streams with exact approved byte count and
+SHA-256, removes incomplete output, and refuses to overwrite an existing file.
+
+The installed version and official approval are checked again immediately
+before candidate preparation. Archive extraction checks the exact commit,
+stable source version, and approved source-tree digest **before** building
+either image. The candidate plan durably records the exact resolved approval
+inside the private root-owned staging directory; offline production scope can
+recheck its version, commit and digests without contacting GitHub. This trust
+boundary relies on local root isolation and the reviewed publisher; it is not
+a separately signed release.
+
+The function is gated and is not yet reachable from the browser. The default
+approval remains null and production execution remains disabled. Existing
+Compose/module configuration constraints, previous-image retention, trial,
+optional Kopia choice, local checkpoint and rollback safeguards are unchanged.
+The next slice must wire explicit online discovery to the worker's fixed
+preparation request, preserve offline status/activation, and handle successful
+terminal cleanup safely for consecutive updates. No native published-release
+build or live installation is claimed here.
+
+### Browser-approved release selection
+
+The explicit core release check also asks the existing worker to check the
+reviewed GitHub approval. The fixed helper has network access only for this
+check, no Docker socket, a read-only installation mount and private staging.
+It replaces its cached offer only after validating the exact release. Failed
+checks invalidate the offer, not an already prepared candidate. Local status
+reads that private cache without network access; it omits releases that are
+not newer than the installed version. Approval status unavailable is distinct
+from a release that is published but not approved.
+
+The browser selects the semantic version; only the exact commit is sent.
+The worker verifies that the commit is offered before starting the fixed
+preparation helper. Preparation independently rechecks the entire approval
+against GitHub before download and before build, verifies the exact bytes and
+source, retains previous images, and publishes the private candidate receipt.
+Offline execution retains its independent maintenance, backup-choice,
+checkpoint, trial and rollback gates. Existing compiled approvals remain
+supported during the transition. Neither an arbitrary commit nor a cached
+offer alone authorizes execution.
+
+Production remains disabled and the release approval file remains null.
+This slice connects discovery to the existing controls; native browser
+installation, guided orchestration, terminal cleanup and consecutive upgrade
+acceptance remain outstanding. No live appliance changes or actual release
+publication are implied.
+
+### Guided core installation
+
+Choose a version, select **Install update**, and choose **Back up first
+(recommended)**, **Skip backup and install**, or **Cancel**. The choice is
+made before preparation; nothing is downloaded or backed up until confirmed.
+The existing browser workflow checks the exact selected release, starts
+preparation once, waits for the matching candidate receipt, and creates and
+verifies protected Kopia backups only when requested. It submits the same
+exact candidate and either the sealed inventory digest or the explicit skip
+flag. Internal stopped-state checkpoints and prior-image retention are still
+mandatory rollback safeguards, not independent disaster-recovery backups.
+
+No separate daemon, scheduler or durable browser task is introduced. Keep
+the browser open during preparation and optional backup; if interrupted,
+inspect status and explicitly continue from a prepared candidate or a sealed
+capture. A failed or interrupted requested backup never silently falls back
+to skipping. A changed candidate, lost authorization, unexpected maintenance
+state or ambiguous installation submission stops the flow; do not retry a
+possibly accepted mutation. Existing maintenance completion stays explicit.
+The server retains authoritative admission and rollback checks. Browser
+regressions exercise cancellation, guided skip and failed backup refusal;
+native successive update and rollback acceptance is still required before
+enabling production execution.
+
 ## Shared core and native application update experience
 
 Operator-approved direction: version and release notes first, advanced Docker

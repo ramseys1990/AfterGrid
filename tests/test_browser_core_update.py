@@ -27,6 +27,7 @@ def test_only_exact_reviewed_release_is_offered(monkeypatch):
         "f"*40:{**row("1.3.0"),"archive_sha256":"bad"},
         "1"*40:row("1.4.0"),"2"*40:row("1.4.0")})
     assert update.browser_releases()==["b"*40,"a"*40]
+    monkeypatch.setattr(update,"browser_approval",lambda:None)
     monkeypatch.setattr(update,"browser_candidate",lambda:(_ for _ in ()).throw(FileNotFoundError()))
     status=update.browser_status()
     assert status["release_versions"]=={"b"*40:"1.10.0","a"*40:"1.2.0"}
@@ -36,6 +37,7 @@ def test_only_exact_reviewed_release_is_offered(monkeypatch):
 def test_worker_refuses_path_url_or_extra_fields_before_docker(monkeypatch):
     # The worker uses the packaged tool module; patch that exact import.
     from worker import core_update_tools as tools
+    monkeypatch.setattr(tools,"PRODUCTION_EXECUTION_ENABLED",True)
     monkeypatch.setattr(tools,"browser_releases",lambda:["a"*40])
     monkeypatch.setattr(worker,"ROOT",str(tools.ROOT))
     monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
@@ -52,3 +54,53 @@ def test_browser_apply_refuses_stale_confirmation(monkeypatch):
     monkeypatch.setattr(update,"execute_reviewed_update",lambda *a,**k:pytest.fail("Unexpected execution"))
     with pytest.raises(ValueError,match="Confirmed candidate changed"):
         update.browser_apply("b"*64)
+
+
+def test_dynamic_offer_cache_is_explicit_and_status_is_offline(tmp_path,monkeypatch):
+    root=tmp_path/"installed";(root/"core").mkdir(parents=True)
+    (root/"core/VERSION").write_text("1.0.0\n")
+    staging=tmp_path/"staging";staging.mkdir(mode=0o700)
+    record={"version":"1.1.0","commit":"a"*40,"archive_sha256":"b"*64,
+            "source_sha256":"c"*64,"asset_id":42,"size":123,"approval_commit":"d"*40}
+    monkeypatch.setattr(update,"ROOT",root)
+    monkeypatch.setattr(update,"STAGING",staging)
+    monkeypatch.setattr(update,"browser_staging",lambda:staging)
+    monkeypatch.setattr(update,"PRODUCTION_EXECUTION_ENABLED",True)
+    monkeypatch.setattr(update,"browser_candidate",lambda:(_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(update.release_approval,"resolve",lambda version:record)
+    assert update.browser_discover()=={"activation_enabled":True,"approved_version":"1.1.0"}
+    assert (staging/"browser-approval.json").stat().st_mode & 0o777==0o600
+    monkeypatch.setattr(update.release_approval,"resolve",lambda *a:pytest.fail("Status attempted network access"))
+    status=update.browser_status()
+    assert status["release_versions"]=={"a"*40:"1.1.0"} and status["activation_enabled"]
+    (root/"core/VERSION").write_text("1.1.0\n")
+    assert update.browser_status()["releases"]==[]
+    (root/"core/VERSION").write_text("1.0.0\n")
+    def fail(*a):raise ValueError("Unavailable")
+    monkeypatch.setattr(update.release_approval,"resolve",fail)
+    with pytest.raises(ValueError,match="Unavailable"):update.browser_discover()
+    assert not (staging/"browser-approval.json").exists()
+    assert not update.browser_status()["activation_enabled"]
+
+
+def test_dynamic_prepare_uses_exact_cached_offer(tmp_path,monkeypatch):
+    record={"version":"1.1.0","commit":"a"*40,"archive_sha256":"b"*64,
+            "source_sha256":"c"*64,"asset_id":42,"size":123,"approval_commit":"d"*40}
+    candidate=tmp_path/("a"*40+"-"+"e"*12);candidate.mkdir()
+    (candidate/"candidate.json").write_text("{}")
+    monkeypatch.setattr(update,"browser_staging",lambda:tmp_path)
+    monkeypatch.setattr(update,"browser_offer_records",lambda:{"a"*40:record})
+    events=[]
+    def prepare(commit,expected_record):
+        assert commit=="a"*40 and expected_record==record
+        events.append("prepare")
+        return candidate
+    monkeypatch.setattr(update,"prepare_published_release",prepare)
+    monkeypatch.setattr(update,"production_scope",lambda *a:events.append("scope"))
+    monkeypatch.setattr(update,"retain_previous",lambda *a:events.append("retain"))
+    update.browser_prepare("a"*40)
+    assert events==["prepare","scope","retain"]
+    receipt=update.read_json_private(tmp_path/"browser-candidate.json")
+    assert receipt["candidate"]==candidate.name
+    assert receipt["candidate_sha256"]==update.assets.sha256_file(candidate/"candidate.json")
+    with pytest.raises(ValueError,match="Existing candidate"):update.browser_prepare("a"*40)
