@@ -248,3 +248,14 @@ def test_exclusive_skip_claim_restarts_only_original_core(tmp_path,monkeypatch,s
         assert json.loads(marker.read_text())==({**capture,"owner":"9"*64} if scenario=="marker-changed" else capture)
     assert running and commands==["stop-core","start-same-core"]
     assert not list(marker.parent.glob(".legacy-skip-*"))
+
+
+def test_public_bridge_requires_release_gate(monkeypatch):
+    monkeypatch.setattr(bridge.update,"PRODUCTION_EXECUTION_ENABLED",False)
+    def no_call(*args,**kwargs):
+        pytest.fail("Unexpected portal request before release")
+    with pytest.raises(ValueError,match="not released"):
+        bridge.apply_reviewed(no_call,None,None,None,None,None,backup_mode="skip",confirmed=True)
+    for mode,confirmed in (("backup",False),(None,True),("skip",1)):
+        with pytest.raises(ValueError,match="Explicit migration"):
+            bridge.apply_reviewed(no_call,None,None,None,None,None,backup_mode=mode,confirmed=confirmed)
