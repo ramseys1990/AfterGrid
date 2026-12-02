@@ -488,3 +488,27 @@ This slice connects discovery to the existing controls; native browser
 installation, guided orchestration, terminal cleanup and consecutive upgrade
 acceptance remain outstanding. No live appliance changes or actual release
 publication are implied.
+
+### Guided core installation
+
+Choose a version, select **Install update**, and choose **Back up first
+(recommended)**, **Skip backup and install**, or **Cancel**. The choice is
+made before preparation; nothing is downloaded or backed up until confirmed.
+The existing browser workflow checks the exact selected release, starts
+preparation once, waits for the matching candidate receipt, and creates and
+verifies protected Kopia backups only when requested. It submits the same
+exact candidate and either the sealed inventory digest or the explicit skip
+flag. Internal stopped-state checkpoints and prior-image retention are still
+mandatory rollback safeguards, not independent disaster-recovery backups.
+
+No separate daemon, scheduler or durable browser task is introduced. Keep
+the browser open during preparation and optional backup; if interrupted,
+inspect status and explicitly continue from a prepared candidate or a sealed
+capture. A failed or interrupted requested backup never silently falls back
+to skipping. A changed candidate, lost authorization, unexpected maintenance
+state or ambiguous installation submission stops the flow; do not retry a
+possibly accepted mutation. Existing maintenance completion stays explicit.
+The server retains authoritative admission and rollback checks. Browser
+regressions exercise cancellation, guided skip and failed backup refusal;
+native successive update and rollback acceptance is still required before
+enabling production execution.
