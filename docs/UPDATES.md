@@ -434,3 +434,30 @@ keep installed local status and execution offline-capable. Successive updates,
 cleanup, rollback and optional backup acceptance remain release gates.
 The resolver is not wired to activation in this slice. Production execution
 and the original compiled-in approval policy remain disabled.
+
+### Exact approved archive preparation
+
+The next internal preparation primitive downloads the actual published
+`aftergrid-source.tar.gz` asset rather than relying on GitHub regenerating a
+commit archive with identical compression bytes. The download uses only the
+fixed official repository path and allows at most one HTTPS redirect to
+GitHub's release-assets CDN. It streams with exact approved byte count and
+SHA-256, removes incomplete output, and refuses to overwrite an existing file.
+
+The installed version and official approval are checked again immediately
+before candidate preparation. Archive extraction checks the exact commit,
+stable source version, and approved source-tree digest **before** building
+either image. The candidate plan durably records the exact resolved approval
+inside the private root-owned staging directory; offline production scope can
+recheck its version, commit and digests without contacting GitHub. This trust
+boundary relies on local root isolation and the reviewed publisher; it is not
+a separately signed release.
+
+The function is gated and is not yet reachable from the browser. The default
+approval remains null and production execution remains disabled. Existing
+Compose/module configuration constraints, previous-image retention, trial,
+optional Kopia choice, local checkpoint and rollback safeguards are unchanged.
+The next slice must wire explicit online discovery to the worker's fixed
+preparation request, preserve offline status/activation, and handle successful
+terminal cleanup safely for consecutive updates. No native published-release
+build or live installation is claimed here.
