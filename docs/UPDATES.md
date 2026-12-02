@@ -728,3 +728,23 @@ approval and runtime version/rollback acceptance remain separate. MicroTAK
 has no reviewed candidate image convention in this slice.
 
 Core run 46940359242 (job 143672934963) passed 664 tests and full guided recovery/lifecycle acceptance; Production UI run 46940359212 passed. Earlier community native test failed downloading CyberChef from GHCR (EOF). Actual Jellyfin public runtime version retrieval is advisory and fails closed; no native module activation is authorized.
+
+### Historical bootstrap admission hardening
+
+The historical source is now pinned independently to the complete build-context
+SHA-256 observed in native acceptance, not merely a matching operator-supplied
+archive. The routing transition checks file identity and bytes while ignoring
+incidental access-time changes. The next disposable acceptance exercises both
+backup choices: a real historical protected Kopia capture, isolated verification,
+seal and HTTP claim on the successful retry; explicit skip on the rollback
+attempt. The private skip primitive requires a core-only historical capture,
+unchanged worker job baseline and exact prepared/retained candidate. It stops
+only the identified historical core container before comparing and atomically
+replacing its maintenance marker, checks for overlapping writable core-data
+binds, and restarts the same container before checking existing activation
+evidence. A requested backup failure never falls back to skip. Kiwix and
+Kopia remain independent; the fixture verifies their container identities.
+The primitive is restricted to the exclusive disposable fixture. Public
+preflight remains read-only; production bootstrap, release approval and
+operator-facing activation are still gated. Native results for the expanded
+acceptance are pending.

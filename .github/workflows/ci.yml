@@ -13,7 +13,7 @@ jobs:
       - run: pip install -r core/requirements-dev.txt
       - run: python -m pytest -q
       - name: Historical v1.0.0 bridge source preflight
-        if: github.head_ref == 'updates/legacy-bridge-preflight' || github.ref == 'refs/heads/updates/legacy-bridge-preflight'
+        if: startsWith(github.head_ref, 'updates/legacy-bridge-') || startsWith(github.head_ref, 'updates/legacy-bootstrap-') || startsWith(github.ref, 'refs/heads/updates/legacy-bridge-') || startsWith(github.ref, 'refs/heads/updates/legacy-bootstrap-')
         shell: bash
         run: |
           set -euo pipefail
@@ -113,7 +113,7 @@ jobs:
           fi
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 AFTERGRID_ACCEPTANCE_COMMIT="$GITHUB_SHA" python3 tests/recovery_guided_smoke.py "$fixture" "${export_args[@]}"
       - name: Native historical bridge rollback and promotion
-        if: github.head_ref == 'updates/legacy-bridge-preflight' || github.ref == 'refs/heads/updates/legacy-bridge-preflight'
+        if: startsWith(github.head_ref, 'updates/legacy-bridge-') || startsWith(github.head_ref, 'updates/legacy-bootstrap-') || startsWith(github.ref, 'refs/heads/updates/legacy-bridge-') || startsWith(github.ref, 'refs/heads/updates/legacy-bootstrap-')
         timeout-minutes: 25
         shell: bash
         run: |
