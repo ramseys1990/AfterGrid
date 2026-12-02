@@ -65,6 +65,9 @@ except ImportError:
     import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
 
 ROOT = Path(__file__).parent
+APP_VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})(?:-dev)?", APP_VERSION):
+    raise RuntimeError("Invalid AfterGrid source version")
 COOKIE = "aftergrid_session"
 TTL = 12 * 60 * 60
 CATALOG = [
@@ -221,7 +224,7 @@ def create_app(data_dir=None):
             maps.close()
             downloads.close()
 
-    api = FastAPI(title="AfterGrid", version="0.8.26-dev", lifespan=lifespan,
+    api = FastAPI(title="AfterGrid", version=APP_VERSION, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
 
     api.mount("/map-assets", StaticFiles(directory=ROOT / "map-assets", check_dir=False), name="map-assets")
