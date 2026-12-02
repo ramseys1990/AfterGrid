@@ -1,8 +1,9 @@
 """Exclusive CI only: boot exact historical source, migrate, rollback, retry.
 
 No production release approval or public migration command. The historical
-portal lacks skip admission; a fixture-only claim is used after its real
-maintenance endpoint accepts the idle appliance.
+portal lacks skip admission; the rollback attempt uses a fixture-only skip
+claim. The successful retry uses the actual historical protected Kopia and
+claim endpoints, with the same native transaction.
 """
 import hashlib
 import json
@@ -82,8 +83,8 @@ def main(old_archive,target_archive,target_commit,fixture):
         def run(*args,timeout=300):
             return subprocess.run([*cmd,*args],check=True,capture_output=True,timeout=timeout)
         marker=root/"data/core/recovery-maintenance.json"
-        def identity():
-            cid=assets.docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-kiwix")
+        def identity(ident):
+            cid=assets.docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-"+ident)
             assert update.SHA.fullmatch(cid)
             return cid,assets.docker("container","inspect","--format","{{.State.StartedAt}}",cid)
         try:
@@ -103,11 +104,14 @@ def main(old_archive,target_archive,target_commit,fixture):
                 if time.monotonic()>deadline:raise RuntimeError("Reader did not index fixture")
                 time.sleep(1)
             entries=sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())
+            post_job(browser,"/api/admin/modules/kopia/start")
+            call(browser,"/api/admin/kopia/credentials",{})
+            post_job(browser,"/api/admin/kopia/initialize",{"confirmed":True})
             prior=update.live_core(root)
-            app=identity()
+            apps={ident:identity(ident) for ident in ("kiwix","kopia")}
             assert call(browser,"/api/status")["version"]=="0.8.26-dev"
             def observe():
-                assert identity()==app
+                assert {ident:identity(ident) for ident in apps}==apps
                 assert sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())==entries
                 assert assets.sha256_file(zim)==fixture_sha
                 assert assets.sha256_file(graph)==graph_hash
@@ -131,9 +135,28 @@ def main(old_archive,target_archive,target_commit,fixture):
                 assert not any(row["state"] in {"queued","running"} for row in jobs)
                 baseline=max((row["id"] for row in jobs),default=0)
                 assert capture["baseline_job"]==baseline
-                update.journal(marker,{"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
-                    "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(time.time())})
-                os.chown(marker,10001,10001)
+                if fail:
+                    # Historical portal cannot admit an explicit skip. This
+                    # remains fixture-only until the operator bootstrap exists.
+                    update.journal(marker,{"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
+                        "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(time.time())})
+                    os.chown(marker,10001,10001)
+                else:
+                    # Exercise the historical portal's supported protected
+                    # backup path rather than synthesizing a sealed inventory.
+                    # A failed capture aborts the attempt; never fall back to skip.
+                    for key in ("core","worker"):
+                        post_job(browser,"/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
+                        post_job(browser,"/api/admin/backups/"+key+"/verify-snapshot",{"confirmed":True})
+                    post_job(browser,"/api/admin/backups/recovery-manifest",{"confirmed":True})
+                    seal=call(browser,"/api/admin/recovery-maintenance/seal",{"confirmed":True})
+                    proof=update.check_backups(root,candidate)
+                    assert proof["inventory_sha256"]==seal["inventory_sha256"]
+                    call(browser,"/api/admin/core-update/claim",{"confirmed":True,"candidate_sha256":digest,
+                        "inventory_sha256":seal["inventory_sha256"]})
+                    claim=update.read_json_private(marker,8192)
+                    assert claim["phase"]=="updating" and claim["inventory_sha256"]==seal["inventory_sha256"]
+                    baseline=claim["manifest_job"]
                 stopped=threading.Event()
                 failures=[]
                 def watch():
@@ -173,12 +196,13 @@ def main(old_archive,target_archive,target_commit,fixture):
                     observer.join(timeout=20)
                 assert not observer.is_alive() and not failures,failures
                 observe()
-                print("Historical native bridge "+("rollback and routing restoration" if fail else "promotion")+" passed; Kiwix and retained fixture bytes unchanged.",flush=True)
+                print("Historical native bridge "+("rollback and routing restoration (fixture skip)" if fail else "promotion (real protected Kopia claim)")+" passed; Kiwix, Kopia and retained fixture bytes unchanged.",flush=True)
         finally:
             # Only the named fixture's projects in an initially empty daemon.
             try:
-                for cid in assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-kiwix").splitlines():
-                    assets.docker("rm","-f",cid)
+                for ident in ("kiwix","kopia"):
+                    for cid in assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-"+ident).splitlines():
+                        assets.docker("rm","-f",cid)
                 run("down","-v",timeout=120)
             finally:
                 for name,image in runner_images.items():
