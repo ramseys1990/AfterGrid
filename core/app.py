@@ -45,7 +45,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases
 except ImportError:
     from worker_client import call, WorkerUnavailable, READER_LIMIT, upload_reader, download_reader
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -1990,6 +1990,15 @@ def create_app(data_dir=None):
                 "inventory_sha256":active.get("inventory_sha256") if active and phase=="sealed" else None,
                 "affected_services":["core","worker"],"optional_applications_stopped":False,
                 "message":"Reviewed core update status" if info["activation_enabled"] else "Core update activation is not released; no changes can be initiated from this dashboard."}
+
+    @api.post("/api/admin/core-update/discover")
+    def discover_core_update(request: Request):
+        require_admin(request)
+        same_origin(request)
+        if recovery_core_only or recovery_offline:
+            raise HTTPException(409,"Release discovery unavailable during recovery")
+        try:return core_releases.discover(api.version)
+        except ValueError:raise HTTPException(503,"Cannot check GitHub releases right now") from None
 
     class CoreUpdatePreparation(RepositoryConfirmation):
         commit: str = Field(pattern=r"^[a-f0-9]{40}$")
