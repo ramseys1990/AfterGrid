@@ -404,3 +404,33 @@ The skip claim is separately recorded, bound to the candidate and worker job
 baseline, and rechecked before trial and promotion. Tests cover the API,
 worker admission and rendered choice; actual native skip-path promotion and
 rollback acceptance must pass before production release activation.
+
+### Future-release approval: fixed publisher, separate reviewed record
+
+A normal installed updater must not require its executable to contain every
+future release's commit hash. Reuse the official GitHub repository as the
+publisher trust boundary: a separate reviewed change to
+`releases/core-update.json` selects one stable release, or null when none is
+approved. No extra service, user-managed key, arbitrary URL or automatic
+execution is introduced. The record is deliberately empty.
+
+The read-only resolver binds the document to the exact current main commit,
+checks a strictly newer version, resolves the lightweight tag to the exact
+approved release commit, and checks the published, non-prerelease GitHub
+release's unique uploaded source asset size and SHA-256 against that record.
+The source digest remains independently required. Network failure is unknown,
+not an eligible update. A release tag, draft or notes alone never authorize
+execution. The repository maintainers and GitHub HTTPS are trusted; this
+does not independently protect against compromise of that publisher.
+
+After exact release validation, review a separate PR setting the approved
+version, commit, archive SHA-256 and source SHA-256 from the prepared release
+evidence. Do not approve or repoint a previously published mutable tag.
+The next executable slice must download only the exact reviewed archive,
+verify full bytes and source digest before build, compare unchanged Compose
+and module definitions, and persist a private immutable candidate approval
+for the disconnected executor. Recheck the online approval before preparation;
+keep installed local status and execution offline-capable. Successive updates,
+cleanup, rollback and optional backup acceptance remain release gates.
+The resolver is not wired to activation in this slice. Production execution
+and the original compiled-in approval policy remain disabled.
