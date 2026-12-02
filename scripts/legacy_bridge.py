@@ -1,9 +1,7 @@
-"""Read-only admission report for the one-time historical v1.0.0 bridge.
+"""One-time historical v1.0.0 bridge; preflight is read-only by default.
 
-The public CLI performs no Docker commands, installed-file writes, release
-approval, or activation. The private fixed-file transition is for acceptance
-and requires an exclusive maintenance caller. Independently review both
-immutable archive checksums.
+Application requires the normal release gate, published approval, exact
+archives and authenticated maintenance. Reuse the existing core transaction.
 """
 import argparse
 import hashlib
@@ -142,8 +140,8 @@ def _skip_claim_value(capture,plan,digest,baseline,now,*,confirmed,backup_mode):
             "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":now}
 
 
-def _claim_legacy_skip(root,historical,candidate,*,confirmed,backup_mode):
-    """Disposable acceptance only: replace the old capturing marker safely.
+def _claim_legacy_skip(root,historical,candidate,*,confirmed,backup_mode,production=False):
+    """Replace the old capturing marker under exact transaction scope.
 
     The old portal has no skip endpoint and capturing permits release or
     backup requests. Stop only the known core container before the marker
@@ -151,7 +149,7 @@ def _claim_legacy_skip(root,historical,candidate,*,confirmed,backup_mode):
     Never use this to convert a requested backup failure into a skip.
     """
     import time
-    root,candidate=update.disposable_trial_scope(root,candidate)
+    root,candidate=update.transaction_scope(root,candidate,production)
     if confirmed is not True or backup_mode!="skip":
         raise ValueError("Explicit skip-backup choice required")
     review_sources(root,historical,candidate/"source",routing_migrated=True)
@@ -242,6 +240,97 @@ def preflight(installed,old_archive,old_sha256,target_archive,target_commit,targ
                 "target_archive_sha256":target_sha256}
 
 
+
+def apply_reviewed(call,old_archive,old_sha256,target_archive,target_commit,target_sha256,*,backup_mode,confirmed):
+    """One host-owned migration; exclude other administrators and external writers.
+
+    Ambiguous failures retain maintenance and journals for inspection. Do not
+    retry automatically or convert a failed backup into a skip.
+    """
+    import recover
+    if confirmed is not True or backup_mode not in {"backup","skip"}:
+        raise ValueError("Explicit migration and backup choice required")
+    if update.PRODUCTION_EXECUTION_ENABLED is not True:
+        raise ValueError("Production core updates are not released")
+    if os.geteuid()!=0 or Path("/etc/pve").exists() or update.shutil.which("pveversion"):
+        raise ValueError("Use the installed Linux guest, not the hypervisor")
+    root=update.assets.real_directory(update.ROOT)
+    if update.installed_release_version(root)!="0.8.26-dev":
+        raise ValueError("Expected the historical installation")
+    if (root/".install-pending").exists() or (root/"recovery-install-plan.json").exists():
+        raise ValueError("Complete installation or recovery first")
+    staging=update.browser_staging()
+    if root==staging or root in staging.parents or staging in root.parents:
+        raise ValueError("Private external staging required")
+    receipt=staging/"browser-candidate.json"
+    if receipt.exists() or receipt.is_symlink():
+        raise ValueError("Existing candidate requires inspection")
+    record=update.release_approval.resolve("0.8.26-dev")
+    if record is None or record["commit"]!=target_commit or record["archive_sha256"]!=target_sha256:
+        raise ValueError("Target is not the published approved release")
+    update.release_approval.validate_resolved(record)
+    status=call("/api/status")
+    if (not status.get("admin") or status.get("version")!="0.8.26-dev" or status.get("selection_pending")
+        or status.get("recovery_core_only") or status.get("recovery_offline") or status.get("recovery_maintenance")):
+        raise ValueError("Normal authenticated idle historical appliance required")
+    if backup_mode=="backup" and call("/api/admin/kopia/status").get("connection")!="connected":
+        raise ValueError("Connect Kopia before choosing backup")
+    with tempfile.TemporaryDirectory(prefix="legacy-review-",dir=staging) as temp:
+        historical,target=(Path(temp)/name for name in ("historical","target"))
+        update.extract_candidate(Path(old_archive),historical,HISTORICAL_COMMIT,old_sha256)
+        update.extract_candidate(Path(target_archive),target,target_commit,target_sha256)
+        review=review_sources(root,historical,target)
+        if review["target_source_sha256"]!=record["source_sha256"] or review["target_version"]!=record["version"]:
+            raise ValueError("Target source differs from approved release")
+        prior=update.live_core(root)
+        if update.release_approval.resolve("0.8.26-dev")!=record:
+            raise ValueError("Release approval changed")
+        retained=staging/("legacy-historical-"+HISTORICAL_COMMIT)
+        if retained.exists() or retained.is_symlink():
+            if update.candidate_source_digest(retained)!=HISTORICAL_SOURCE_SHA256:
+                raise ValueError("Retained historical source differs")
+        else:
+            update.shutil.copytree(historical,retained)
+            update.sync_directory(staging)
+        call("/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
+        if update.live_core(root)!=prior:
+            raise ValueError("Historical core changed during admission")
+        _transition_routing_script(root,historical,target,forward=True)
+        candidate=update.prepare(root,staging,Path(target_archive),target_commit,target_sha256,
+                                 expected_version=record["version"],future_approval=record)
+        update.production_scope(root,candidate)
+        update.retain_previous(root,candidate)
+        digest=update.assets.sha256_file(candidate/"candidate.json")
+        update.write_private_json(receipt,{"candidate":candidate.name,"candidate_sha256":digest})
+        update.sync_directory(staging)
+        if backup_mode=="backup":
+            # Reuse the existing exact-job capture; use protected snapshots.
+            def protected_call(path,payload=None):
+                for key in ("core","worker"):
+                    if path=="/api/admin/backups/"+key+"/snapshot" and payload is not None:
+                        return call("/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
+                return call(path,payload)
+            inventory=recover.capture_inventory(protected_call,[])
+            seal=call("/api/admin/recovery-maintenance/seal",{"confirmed":True})
+            if seal.get("inventory_sha256")!=recover.canonical_inventory_digest(inventory):
+                raise ValueError("Sealed capture differs from verified inventory")
+            update.check_backups(root,candidate)
+            call("/api/admin/core-update/claim",{"confirmed":True,"candidate_sha256":digest,
+                 "inventory_sha256":seal["inventory_sha256"]})
+        else:
+            _claim_legacy_skip(root,historical,candidate,confirmed=True,backup_mode="skip",production=True)
+        if update.release_approval.resolve("0.8.26-dev")!=record:
+            raise ValueError("Release approval changed; keep maintenance held")
+        result=update.execute_reviewed_update(root,candidate,digest)
+        update.browser_cleanup(digest)
+        if result["outcome"]=="rolled_back":
+            _transition_routing_script(root,historical,target,forward=False)
+        elif result["outcome"]!="promoted":
+            raise ValueError("Unexpected bridge outcome")
+        call("/api/admin/recovery-maintenance/release",{"confirmed":True})
+        return result
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root",type=Path,required=True)
@@ -250,6 +339,31 @@ if __name__=="__main__":
     parser.add_argument("--target-archive",type=Path,required=True)
     parser.add_argument("--target-commit",required=True)
     parser.add_argument("--target-sha256",required=True)
+    parser.add_argument("--apply-reviewed",action="store_true",help="One-time release-gated migration")
+    parser.add_argument("--backup-mode",choices=("backup","skip"))
+    parser.add_argument("--portal-url",default="http://127.0.0.1:8080")
+    parser.add_argument("--origin")
+    parser.add_argument("--username",default="admin")
     args=parser.parse_args()
-    print(json.dumps(preflight(args.root,args.historical_archive,args.historical_sha256,
-                               args.target_archive,args.target_commit,args.target_sha256),sort_keys=True))
+    if not args.apply_reviewed:
+        print(json.dumps(preflight(args.root,args.historical_archive,args.historical_sha256,
+                                   args.target_archive,args.target_commit,args.target_sha256),sort_keys=True))
+    else:
+        if args.root!=update.ROOT or not args.backup_mode:
+            parser.error("Use the normal installation root and choose backup or skip explicitly")
+        if update.PRODUCTION_EXECUTION_ENABLED is not True:
+            parser.error("Production core updates are not released")
+        if os.geteuid()!=0 or Path("/etc/pve").exists() or update.shutil.which("pveversion"):
+            parser.error("Run as root on the installed Linux guest")
+        if input("Migrate the historical AfterGrid installation ("+args.backup_mode+" backup choice)? Type UPDATE: ")!="UPDATE":
+            parser.exit(1,"No changes made.\n")
+        import getpass
+        import recover
+        call=recover.capture_client(args.portal_url,args.origin)
+        call("/api/login",{"username":args.username,"password":getpass.getpass("AfterGrid administrator password: ")})
+        try:
+            result=apply_reviewed(call,args.historical_archive,args.historical_sha256,args.target_archive,
+                                  args.target_commit,args.target_sha256,backup_mode=args.backup_mode,confirmed=True)
+        except Exception:
+            parser.exit(1,"Migration not confirmed. Inspect maintenance and retained update evidence before any retry.\n")
+        print(json.dumps(result,sort_keys=True))
