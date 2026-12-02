@@ -17,6 +17,8 @@ def prepared(tmp_path, monkeypatch):
     root.mkdir()
     staging.mkdir(mode=0o700)
     candidate.mkdir(mode=0o700)
+    (candidate/"source/core").mkdir(parents=True)
+    (candidate/"source/core/VERSION").write_text("1.2.0\n")
     plan={"format":1,"activated":False,"root":str(root),"commit":commit,
           "archive_sha256":"c"*64,"source_sha256":"d"*64,
           "candidate":{"core":{},"worker":{}}}
@@ -50,6 +52,10 @@ def test_release_policy_and_exact_scope(prepared,monkeypatch):
     if root.stat().st_uid!=0:
         pytest.skip("Production scope requires root ownership")
     assert update.production_scope(root,candidate)==(root,candidate)
+    (candidate/"source/core/VERSION").write_text("1.3.0\n")
+    with pytest.raises(ValueError,match="source version differs"):
+        update.production_scope(root,candidate)
+    (candidate/"source/core/VERSION").write_text("1.2.0\n")
     monkeypatch.setattr(update,"APPROVED_CORE_RELEASES",{})
     with pytest.raises(ValueError,match="not approved"):
         update.production_scope(root,candidate)
