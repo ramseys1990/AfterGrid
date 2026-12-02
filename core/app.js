@@ -51,9 +51,9 @@ function revealResource(target){
   const id=resourceTarget(target);
   if(portalSelection==="resources"&&id)selectResource(id);
 }
-const systemSections=[["core","Core updates"],["apps","App updates"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
+const systemSections=[["core","Updates"],["apps","App health"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
 const activitySections=[["install","Installation"],["jobs","Recent jobs"],["all","All"]];
-let systemSelection="health",activitySelection="jobs";
+let systemSelection="core",activitySelection="jobs";
 function syncMaintenanceViews(){
   const active=portalSelection==="system"&&!!status?.admin,activity=portalSelection==="activity"&&!!status?.admin;
   for(const [nav,visible,sections,selection,attr,select] of [
@@ -268,7 +268,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];$("ag-favorites").replaceChildren();selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="core";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];$("ag-favorites").replaceChildren();selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -298,7 +298,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -319,6 +319,7 @@ async function renderModules(){
     const modules=await api("/api/modules");
     if(roleAtRequest!==!!status?.admin)return;
     portalModules=modules.map(m=>({id:m.id,name:m.name,status:m.status,admin_only:m.admin_only,accessible:launchable(m)}));
+  renderModuleUpdateDashboard(modules);
     if(status.admin && status.selection_pending)renderWizard(modules);
     const openDetails=new Set([...$("catalog").querySelectorAll("article[id] details[open]")].map(d=>d.closest("article").id+"|"+d.querySelector("summary")?.textContent));
     const focusedFavorite=$("catalog").contains(document.activeElement)?document.activeElement.dataset.agFavorite:null;
@@ -483,7 +484,13 @@ async function renderModules(){
           }catch(e){if(status?.admin&&card.isConnected)registryInfo.textContent=e.message;}
           finally{registry.disabled=false;}
         });
-        versions.append(summary,check,info,registry,registryInfo);
+        const upstream=document.createElement("button");upstream.type="button";upstream.textContent="Check for updates";
+        const releaseInfo=document.createElement("div");
+        upstream.addEventListener("click",()=>checkModuleRelease(mod.id,upstream,releaseInfo,card));
+        const imageDetails=document.createElement("details"),imageHeading=document.createElement("summary");
+        imageHeading.textContent="Advanced image information";imageDetails.append(imageHeading,check,info,registry,registryInfo);
+        summary.textContent="Application updates";
+        versions.append(summary,upstream,releaseInfo,imageDetails);
         if(mod.id==="kiwix"){
           const eligibility=document.createElement("div"),localButton=document.createElement("button"),onlineButton=document.createElement("button");
           localButton.type=onlineButton.type="button";
@@ -615,6 +622,87 @@ async function renderModules(){
     syncCatalogFilters(status?.admin?modules:modules.filter(launchable));syncApplicationView();applyCatalogFilters();
     if(focusedFavorite)$("app-"+focusedFavorite)?.querySelector("[data-ag-favorite]")?.focus({preventScroll:true});
 }
+const releaseModuleIds=new Set(["kiwix","homebox","grocy","media","kolibri","meshmonitor","kopia","maps","routing","notes","tak"]);
+let moduleUpdateSignature="",moduleUpdateGeneration=0;
+function renderReleaseHistory(result,root,scope){
+  const changes=Array.isArray(result.changes)?result.changes.filter(row=>row.version!==result.latest_version):[];
+  if(!changes.length&&(!result.history_status||["not_needed","available"].includes(result.history_status)))return;
+  const section=document.createElement("div"),heading=document.createElement("h4");
+  heading.textContent="Earlier releases since "+scope;section.append(heading);
+  if(result.history_status!=="available"){
+    const note=document.createElement("p");
+    note.textContent="Release history may be incomplete. See the upstream release page for more details.";
+    section.append(note);
+  }
+  for(const change of changes){
+    const title=document.createElement("h5"),body=document.createElement("div");
+    title.textContent=change.version;
+    body.className="ag-release-notes";
+    body.textContent=change.notes||"No release notes were supplied.";
+    if(change.truncated)body.textContent+="\nAdditional notes on GitHub.";
+    section.append(title,body);
+  }
+  root.append(section);
+}
+function renderModuleRelease(result,root){
+  root.replaceChildren();
+  const line=value=>{const p=document.createElement("p");p.textContent=value;root.append(p);};
+  line("Configured version: "+result.configured_version);
+  line(result.installed_matches_reference?"Installed image matches the local configured reference.":"Installed version is not confirmed by the local image.");
+  line("Latest upstream release: "+result.latest_version);
+  line(result.comparison==="newer"?"Newer upstream release published. AfterGrid compatibility and image availability must be reviewed before installation."
+    :result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
+  const notes=document.createElement("details"),heading=document.createElement("summary"),body=document.createElement("div");
+  heading.textContent="What's new";body.className="ag-release-notes";
+  body.textContent=result.notes||"No release notes were supplied.";
+  if(result.notes_truncated)body.textContent+="\n\nAdditional notes on GitHub.";
+  const link=document.createElement("a");link.href=result.release_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Full upstream release notes";
+  notes.append(heading,body);
+  renderReleaseHistory(result,notes,"configured version");
+  notes.append(link);root.append(notes);
+}
+async function checkModuleRelease(id,button,root,owner){
+  if(!status?.admin||button.disabled||!releaseModuleIds.has(id))return;
+  button.disabled=true;root.textContent="Checking upstream releases…";
+  try{
+    const result=await api("/api/admin/modules/"+id+"/release-check",{});
+    if(status?.admin&&owner.isConnected)renderModuleRelease(result,root);
+  }catch(e){if(status?.admin&&owner.isConnected)root.textContent="Unable to check upstream releases. Your installed application is unchanged.";}
+  finally{button.disabled=false;}
+}
+function renderModuleUpdateDashboard(modules){
+  const root=$("module-update-list"),all=$("module-update-check-all");
+  const installed=status?.admin?modules.filter(m=>m.status!=="not installed"&&releaseModuleIds.has(m.id)):[];
+  const signature=JSON.stringify(installed.map(m=>[m.id,m.name,m.status]));
+  if(signature===moduleUpdateSignature&&status?.admin)return;
+  moduleUpdateSignature=signature;moduleUpdateGeneration++;
+  root.replaceChildren();all.disabled=!installed.length;
+  $("module-update-message").textContent=installed.length?"":"No installed applications with reviewed release sources.";
+  for(const mod of installed){
+    const row=document.createElement("article"),name=document.createElement("h4"),controls=document.createElement("div"),
+          check=document.createElement("button"),details=document.createElement("button"),info=document.createElement("div");
+    row.dataset.releaseModule=mod.id;name.textContent=mod.name;controls.className="controls";
+    check.type=details.type="button";check.textContent="Check for updates";check.dataset.releaseCheck=mod.id;
+    details.textContent="Manage app";details.addEventListener("click",()=>openApplication(mod.id));
+    check.addEventListener("click",()=>checkModuleRelease(mod.id,check,info,row));
+    info.dataset.releaseInfo=mod.id;info.setAttribute("role","status");info.textContent="Not checked.";
+    controls.append(check,details);row.append(name,controls,info);root.append(row);
+  }
+}
+$("module-update-check-all").addEventListener("click",async()=>{
+  const button=$("module-update-check-all"),root=$("module-update-list"),message=$("module-update-message");
+  if(!status?.admin||button.disabled)return;
+  const generation=moduleUpdateGeneration;
+  const rows=[...root.querySelectorAll("[data-release-module]")];button.disabled=true;
+  try{
+    for(let i=0;i<rows.length;i++){
+      if(!status?.admin||generation!==moduleUpdateGeneration)return;
+      const row=rows[i];message.textContent="Checking applications "+(i+1)+" of "+rows.length+"…";
+      await checkModuleRelease(row.dataset.releaseModule,row.querySelector("[data-release-check]"),row.querySelector("[data-release-info]"),row);
+    }
+    if(status?.admin&&generation===moduleUpdateGeneration)message.textContent="Release checks finished. Review each result.";
+  }finally{if(generation===moduleUpdateGeneration)button.disabled=!rows.length;}
+});
 let reviewedUpdate=null,coreUpdateBusy=false,coreUpdateChoice=null;
 const coreStableVersion=/^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
 async function refreshCoreUpdate(){
@@ -681,6 +769,7 @@ $("core-update-discover").addEventListener("click",async()=>{
       :r.comparison==="current"?"You are on the latest published version."
       :"Your installed version is newer than the latest published release.";
     $("core-release-notes-text").textContent=r.notes+(r.notes_truncated?"\n\nAdditional notes on GitHub.":"");
+    renderReleaseHistory(r,$("core-release-notes-text"),"installed version");
     $("core-release-link").href=r.release_url;
     details.hidden=false;
     await refreshCoreUpdate();
