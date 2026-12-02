@@ -1,0 +1,168 @@
+"""Exclusive CI only: boot exact historical source, migrate, rollback, retry.
+
+No production release approval or public migration command. The historical
+portal lacks skip admission; a fixture-only claim is used after its real
+maintenance endpoint accepts the idle appliance.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import urllib.request
+
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from scripts import legacy_bridge as bridge
+import core_update as update
+import recovery_assets as assets
+from recovery_core_smoke import BASE,call,client
+from recovery_guided_smoke import post_job
+
+VERSION="1.1.0"
+
+
+def main(old_archive,target_archive,target_commit):
+    if os.geteuid()!=0 or os.environ.get("AFTERGRID_DISPOSABLE_RECOVERY_TEST")!="1":
+        raise RuntimeError("Exclusive disposable CI only")
+    if assets.docker("ps","-aq"):raise RuntimeError("Expected empty Docker host")
+    for kind in ("network","volume"):
+        if any(x.startswith("aftergrid-") for x in assets.docker(kind,"ls","--format","{{.Name}}").splitlines()):
+            raise RuntimeError("Existing AfterGrid resources")
+    with tempfile.TemporaryDirectory(prefix="aftergrid-guided-ci-") as tmp:
+        tmp=Path(tmp)
+        historical,target,root=(tmp/name for name in ("historical","target","original"))
+        for archive,dest,commit in ((old_archive,historical,bridge.HISTORICAL_COMMIT),
+                                    (target_archive,target,target_commit)):
+            update.extract_candidate(archive,dest,commit,assets.sha256_file(archive))
+        # A synthetic version and identity are strictly fixture-local.
+        (target/"core/VERSION").write_text(VERSION+"\n")
+        commit=hashlib.sha1((target_commit+":legacy-native:"+VERSION).encode()).hexdigest()
+        archive=tmp/"target-fixture.tar.gz"
+        with tarfile.open(archive,"w:gz") as tar:
+            for name in ("compose.yaml","core","worker","modules"):
+                tar.add(target/name,arcname="AfterGrid-"+commit+"/"+name)
+        shutil.copytree(historical,root)
+        (root/".env").write_text("AFTERGRID_BIND=127.0.0.1\nAFTERGRID_PORT=8080\nAFTERGRID_ORIGIN="+BASE+"\nAFTERGRID_ROOT="+str(root)+"\n")
+        for name in ("data/core","content/kiwix","content/maps","content/routing","content/media"):
+            path=root/name
+            path.mkdir(parents=True)
+            path.chmod(0o700 if name=="data/core" else 0o755)
+            os.chown(path,10001,10001)
+        shutil.copyfile(root/"modules/kiwix/library.xml",root/"content/kiwix/library.xml")
+        os.chown(root/"content/kiwix/library.xml",10001,10001)
+        token=secrets.token_hex(24)
+        setup=root/"data/core/setup-token"
+        setup.write_text(token)
+        setup.chmod(0o600)
+        os.chown(setup,10001,10001)
+        graph=root/"content/routing/retained-fixture.gph"
+        graph.write_bytes(b"Retained graph fixture, not a native routing graph")
+        graph_hash=assets.sha256_file(graph)
+        creds={"username":"admin","password":secrets.token_hex(24)}
+        cmd=["docker","compose","--project-name","aftergrid-core","--project-directory",str(root),
+             "--file",str(root/"compose.yaml"),"--env-file",str(root/".env")]
+        def run(*args,timeout=300):
+            return subprocess.run([*cmd,*args],check=True,capture_output=True,timeout=timeout)
+        marker=root/"data/core/recovery-maintenance.json"
+        def identity():
+            cid=assets.docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-kiwix")
+            assert update.SHA.fullmatch(cid)
+            return cid,assets.docker("container","inspect","--format","{{.State.StartedAt}}",cid)
+        try:
+            # Build the historical images from the exact immutable Git tree,
+            # not the current checkout or a simulated old version.
+            assert bridge.review_sources(root,historical,target)["source_compatible_for_reviewed_bridge"]
+            run("build","core","worker",timeout=600)
+            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","120")
+            browser=client()
+            call(browser,"/api/setup",{**creds,"token":token,"server_name":"Historical bridge fixture"},201)
+            call(browser,"/api/admin/first-run",{"modules":[]},202)
+            call(browser,"/api/admin/households",{"name":"Retained household"})
+            post_job(browser,"/api/admin/modules/kiwix/start")
+            prior=update.live_core(root)
+            app=identity()
+            assert call(browser,"/api/status")["version"]=="0.8.26-dev"
+            def observe():
+                assert identity()==app
+                with urllib.request.urlopen("http://127.0.0.1:8081/catalog/v2/entries",timeout=10) as res:
+                    assert res.status==200
+                assert assets.sha256_file(graph)==graph_hash
+            def probe(candidate,plan,override=None):
+                update.probe_reviewed_update(root,candidate,plan["candidate"],override)
+                assert call(browser,"/api/status")["version"]==VERSION
+                assert call(browser,"/api/households")["households"][0]["name"]=="Retained household"
+                observe()
+            for fail in (True,False):
+                assert call(browser,"/api/status")["version"]=="0.8.26-dev"
+                call(browser,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
+                assert bridge._transition_routing_script(root,historical,target,forward=True)["routing_migrated"]
+                candidate=update.prepare(root,tmp,archive,commit,assets.sha256_file(archive),expected_version=VERSION)
+                update.retain_previous(root,candidate)
+                plan=update.read_json_private(candidate/"candidate.json")
+                assert all(plan["previous"][name]["image"]==prior[name]["image"] for name in prior)
+                digest=assets.sha256_file(candidate/"candidate.json")
+                capture=update.read_json_private(marker,8192)
+                assert capture["phase"]=="capturing" and capture["modules"]==[]
+                jobs=call(browser,"/api/admin/jobs")
+                assert not any(row["state"] in {"queued","running"} for row in jobs)
+                baseline=max((row["id"] for row in jobs),default=0)
+                assert capture["baseline_job"]==baseline
+                update.journal(marker,{"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
+                    "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(__import__("time").time())})
+                os.chown(marker,10001,10001)
+                stopped=threading.Event()
+                failures=[]
+                def watch():
+                    while not stopped.is_set():
+                        try:observe()
+                        except Exception as exc:
+                            failures.append(exc)
+                            return
+                        stopped.wait(0.25)
+                observer=threading.Thread(target=watch,daemon=True)
+                observer.start()
+                try:
+                    trial=update.candidate_trial(root,candidate,lambda:probe(candidate,plan,candidate/"trial-compose.json"))
+                    assert trial["trial_verified"] and trial["phase"]=="returned_to_previous"
+                    def canonical_probe():
+                        probe(candidate,plan)
+                        if fail:raise RuntimeError("Intentional legacy bridge promotion failure")
+                    try:promotion=update.promote_disposable(root,candidate,canonical_probe)
+                    except RuntimeError as exc:
+                        if not fail or str(exc)!="Intentional legacy bridge promotion failure":raise
+                        promotion=update.read_json_private(candidate/"promotion.json")
+                    assert promotion["phase"]==("rolled_back" if fail else "promoted")
+                    assert update.finish_disposable_promotion(root,candidate)["maintenance_phase"]=="sealed"
+                    if fail:
+                        assert all(update.live_core(root)[name]["image"]==prior[name]["image"] for name in prior)
+                        assert not bridge._transition_routing_script(root,historical,target,forward=False)["routing_migrated"]
+                        assert update.candidate_source_digest(root)==update.candidate_source_digest(historical)
+                    else:
+                        assert update.candidate_source_digest(root)==update.candidate_source_digest(target)
+                        assert update.source_version(root)==VERSION
+                    call(browser,"/api/admin/recovery-maintenance/release",{"confirmed":True})
+                    assert call(browser,"/api/admin/core-update/status")["phase"]=="idle"
+                    assert call(browser,"/api/households")["households"][0]["name"]=="Retained household"
+                    assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
+                finally:
+                    stopped.set()
+                    observer.join(timeout=20)
+                assert not observer.is_alive() and not failures,failures
+                observe()
+                print("Historical native bridge "+("rollback and routing restoration" if fail else "promotion")+" passed; Kiwix and retained fixture bytes unchanged.",flush=True)
+        finally:
+            # Only the named fixture's projects in an initially empty daemon.
+            for cid in assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-kiwix").splitlines():
+                assets.docker("rm","-f",cid)
+            subprocess.run([*cmd,"down","-v"],capture_output=True,timeout=120)
+
+
+if __name__=="__main__":
+    main(Path(sys.argv[1]).resolve(strict=True),Path(sys.argv[2]).resolve(strict=True),sys.argv[3])
