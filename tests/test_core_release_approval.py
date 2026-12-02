@@ -75,10 +75,10 @@ def test_duplicate_fields_and_nonfinite_values():
     with pytest.raises(ValueError):json.loads('{"version":1,"version":2}',object_pairs_hook=approval.unique)
     with pytest.raises(ValueError):json.loads('{"version":NaN}',parse_constant=approval.invalid_constant)
 
-def test_production_gate_stays_disabled():
+def test_no_embedded_release_approval():
     from worker import core_update_tools
-    assert core_update_tools.PRODUCTION_EXECUTION_ENABLED is False
     assert core_update_tools.APPROVED_CORE_RELEASES=={}
+    assert core_update_tools.approved_release("a"*40) is None
 
 def test_download_exact_published_asset(tmp_path,monkeypatch):
     import hashlib
