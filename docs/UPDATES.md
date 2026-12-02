@@ -678,8 +678,7 @@ builds. The public command remains read-only. The one-time branch CI fixture
 exercises the actual historical Git source forward and backward, checks
 normal updater scope after migration and verifies retained fixture graph bytes.
 Unit coverage adds an injected replace failure and refusal of restoration
-after unrelated source changes. These checks await execution; they are not
-a running legacy appliance migration or native core rollback test.
+after unrelated source changes. Exact historical preflight and reversible transition passed in Core run 46940330439.
 
 The dedicated `tests/legacy_bridge_native_smoke.py` fixture builds actual
 historical core/worker images from the fixed Git tree, starts Kiwix and
@@ -694,5 +693,19 @@ are retained fixture graph bytes. The historical portal lacks skip-backup
 admission, so CI supplies the exact skip marker after checking its real
 maintenance and worker job baseline. No native Valhalla graph, actual
 browser dispatch or public legacy migration command is exercised. The
-fixture restores the normal CI image tags afterwards. Results are pending;
-production execution remains disabled.
+fixture restores the normal CI image tags afterwards. Core run 46940330439 (job 143672835444) passed the actual historical rollback and promotion, with populated Kiwix catalog, exact ZIM bytes and retained routing fixture bytes. The later unrelated DokuWiki lifecycle form submit timed out; this was not a bridge failure. Production execution remains disabled.
+
+### Installed worker dispatch acceptance (U6)
+
+A separate exclusive disposable fixture now builds source copies with a
+fixture-only enabled release gate, private root/staging paths and local
+publisher metadata/archive transport. The real administrator HTTP endpoints
+perform discovery, candidate preparation, optional verified Kopia capture,
+exact apply admission, detached worker executor dispatch and maintenance
+release/cleanup twice. No fixture-created maintenance marker or executor
+stand-in is used. It checks runtime and installed source versions, retained
+household state, unchanged Kiwix/Kopia container IDs and start times, and
+Kiwix populated catalog and exact ZIM bytes. The second update checks that no backup jobs were
+created. The regular source and release gate remain unchanged. It runs via
+the existing guided CI entry point on non-export runs. Native Core run 46940177190 (job 143672293457) passed both sequences, with and without new Kopia backup; PR #184 merged as 4e31cb81. The the fixture substitutes publisher transport and exercises the HTTP
+path, not browser DOM clicks or real GitHub release publication.
