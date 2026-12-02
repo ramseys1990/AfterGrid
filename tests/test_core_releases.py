@@ -42,3 +42,34 @@ def test_notes_bounded_and_network_failure(monkeypatch):
     def offline(*a):raise HTTPError(releases.LATEST,404,"Not found",None,None)
     monkeypatch.setattr(releases.marketplace,"fetch",offline)
     with pytest.raises(ValueError,match="unavailable"):releases.discover("1.0.0")
+
+def test_release_history_numeric_range_and_prerelease_exclusion(monkeypatch):
+    rows=[row(tag_name="v1.9.0",body="earlier"),row(tag_name="v1.10.0",body="latest"),
+          row(tag_name="v1.8.0",body="installed"),row(tag_name="v1.9.1-rc1",prerelease=True),
+          row(tag_name="v1.7.0"),row(tag_name="v2.0.0")]
+    monkeypatch.setattr(releases.marketplace,"fetch",lambda *a:json.dumps(rows).encode())
+    result=releases.release_history(releases.BASE,releases.version_key("1.8.0"),
+        releases.version_key("1.10.0"),releases.core_tag)
+    assert result["history_status"]=="available"
+    assert [change["version"] for change in result["changes"]]==["1.10.0","1.9.0"]
+
+
+@pytest.mark.parametrize("rows",[[row()],[row(),row(tag_name="v1.8.0")]*10,
+    [row(body="x"*20000),row(tag_name="v1.8.0")]])
+def test_release_history_never_overstates_coverage(monkeypatch,rows):
+    monkeypatch.setattr(releases.marketplace,"fetch",lambda *a:json.dumps(rows).encode())
+    result=releases.release_history(releases.BASE,releases.version_key("1.8.0"),
+        releases.version_key("1.10.0"),releases.core_tag)
+    assert result["history_status"]=="partial"
+    assert sum(len(change["notes"]) for change in result["changes"])<=releases.NOTES_LIMIT
+
+
+def test_history_failure_preserves_latest_release(monkeypatch):
+    def fetch(url,limit):
+        if url==releases.LATEST:return json.dumps(row()).encode()
+        raise OSError("history unavailable")
+    monkeypatch.setattr(releases.marketplace,"fetch",fetch)
+    result=releases.discover("1.8.0")
+    assert result["latest_version"]=="1.10.0"
+    assert result["history_status"]=="unavailable"
+    assert result["changes"]==[] and result["notes"]
