@@ -79,3 +79,49 @@ def test_production_gate_stays_disabled():
     from worker import core_update_tools
     assert core_update_tools.PRODUCTION_EXECUTION_ENABLED is False
     assert core_update_tools.APPROVED_CORE_RELEASES=={}
+
+def test_download_exact_published_asset(tmp_path,monkeypatch):
+    import hashlib
+    import io
+    content=b"approved archive bytes"
+    record={**RECORD,"asset_id":1234,"size":len(content),"approval_commit":MAIN,
+            "archive_sha256":hashlib.sha256(content).hexdigest()}
+    class Response(io.BytesIO):
+        status=200
+        headers={"Content-Length":str(len(content))}
+        def geturl(self):return "https://release-assets.githubusercontent.com/fixture?token=example"
+    class Opener:
+        def open(self,req,timeout):
+            assert req.full_url==approval.asset_url(record)
+            return Response(content)
+    monkeypatch.setattr(approval,"build_opener",lambda *a:Opener())
+    dest=tmp_path/"source.tar.gz"
+    assert approval.download_archive(record,dest)==dest and dest.read_bytes()==content
+    with pytest.raises(FileExistsError):approval.download_archive(record,dest)
+    assert dest.read_bytes()==content
+    dest.unlink()
+    with pytest.raises(ValueError,match="integrity"):
+        approval.download_archive({**record,"archive_sha256":"e"*64},dest)
+    assert not dest.exists()
+
+
+@pytest.mark.parametrize("url",["https://example.invalid/file",
+    "http://release-assets.githubusercontent.com/file",
+    "https://release-assets.githubusercontent.com.evil.invalid/file",
+    "https://release-assets.githubusercontent.com@evil.invalid/file"])
+def test_archive_redirect_rejects_non_cdn(url):
+    from urllib.request import Request
+    origin=approval.asset_url({**RECORD,"asset_id":1234,"size":123,"approval_commit":MAIN})
+    handler=approval.AssetRedirect(origin)
+    with pytest.raises(ValueError,match="redirect"):
+        handler.redirect_request(Request(origin),None,302,"Found",{},url)
+
+
+def test_archive_redirect_cannot_chain():
+    from urllib.request import Request
+    origin=approval.asset_url({**RECORD,"asset_id":1234,"size":123,"approval_commit":MAIN})
+    handler=approval.AssetRedirect(origin)
+    target="https://release-assets.githubusercontent.com/file?token=example"
+    assert handler.redirect_request(Request(origin),None,302,"Found",{},target).full_url==target
+    with pytest.raises(ValueError,match="redirect"):
+        handler.redirect_request(Request(target),None,302,"Found",{},target)
