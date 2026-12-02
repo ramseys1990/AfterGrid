@@ -132,3 +132,82 @@ def resolve(installed):
         return {**record,**archive,"approval_commit":main}
     except (OSError,TransportError,UnicodeError,RecursionError,ValueError) as exc:
         raise ValueError("Core release approval unavailable: "+str(exc)) from exc
+
+def validate_resolved(record):
+    if not isinstance(record,dict) or set(record)!={"version","commit","archive_sha256","source_sha256",
+                                                     "asset_id","size","approval_commit"}:
+        raise ValueError("Invalid resolved release identity")
+    approval_record({"format":1,"release":{k:record[k] for k in
+        ("version","commit","archive_sha256","source_sha256")}})
+    if (not matches(record["approval_commit"],COMMIT) or
+        type(record["asset_id"]) is not int or not 0<record["asset_id"]<2**63 or
+        type(record["size"]) is not int or not 0<record["size"]<=ARCHIVE_LIMIT):
+        raise ValueError("Invalid resolved archive identity")
+    return record
+
+
+def asset_url(record):
+    validate_resolved(record)
+    return "https://github.com/"+REPOSITORY+"/releases/download/v"+record["version"]+"/aftergrid-source.tar.gz"
+
+
+def is_asset_host(url):
+    from urllib.parse import urlsplit
+    try:
+        value=urlsplit(url)
+        return (value.scheme=="https" and value.netloc=="release-assets.githubusercontent.com"
+                and value.path.startswith("/") and not value.fragment)
+    except ValueError:return False
+
+
+class AssetRedirect(HTTPRedirectHandler):
+    """Allow GitHub's one signed release asset CDN redirect only."""
+    def __init__(self,origin):
+        self.origin=origin
+        self.used=False
+
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        if self.used or req.full_url!=self.origin or not is_asset_host(newurl):
+            raise ValueError("Unexpected release archive redirect")
+        self.used=True
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+
+def download_archive(record,destination):
+    """Stream the actual published asset and reject any byte mismatch."""
+    import hashlib
+    from pathlib import Path
+    origin=asset_url(record)
+    destination=Path(destination)
+    client=build_opener(ProxyHandler({}),AssetRedirect(origin))
+    req=Request(origin,headers={"Accept":"application/octet-stream","Accept-Encoding":"identity",
+                                "User-Agent":"AfterGrid-release-approval"})
+    deadline=time.monotonic()+120
+    created=False
+    try:
+        with client.open(req,timeout=10) as response:
+            if (response.status!=200 or not (response.geturl()==origin or is_asset_host(response.geturl()))
+                or response.headers.get("Content-Encoding","identity")!="identity"):
+                raise ValueError("Unexpected archive response")
+            length=response.headers.get("Content-Length")
+            if length is not None and (not length.isdecimal() or int(length)!=record["size"]):
+                raise ValueError("Published archive size differs from approval")
+            digest=hashlib.sha256()
+            size=0
+            with destination.open("xb") as out:
+                created=True
+                destination.chmod(0o600)
+                while True:
+                    if time.monotonic()>deadline:raise ValueError("Release archive download timed out")
+                    chunk=response.read1(min(1024*1024,record["size"]+1-size))
+                    if not chunk:break
+                    size+=len(chunk)
+                    if size>record["size"]:raise ValueError("Release archive exceeds approved size")
+                    digest.update(chunk)
+                    out.write(chunk)
+                if time.monotonic()>deadline or size!=record["size"] or digest.hexdigest()!=record["archive_sha256"]:
+                    raise ValueError("Release archive integrity mismatch")
+        return destination
+    except (OSError,TransportError,ValueError):
+        if created:destination.unlink(missing_ok=True)
+        raise
