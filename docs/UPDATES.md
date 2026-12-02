@@ -748,3 +748,31 @@ The primitive is restricted to the exclusive disposable fixture. Public
 preflight remains read-only; production bootstrap, release approval and
 operator-facing activation are still gated. Native results for the expanded
 acceptance are pending.
+
+### Historical bootstrap — host command acceptance
+
+PR #186 native Core run 46952593617 passed both the exclusive historical
+skip claim with rollback and the real protected Kopia claim with promotion.
+The next slice makes the existing bridge a single explicit host operation
+for historical installations only. It authenticates via the existing
+recovery client, checks the published approved target and exact source,
+retains historical source outside the installation, uses the existing
+maintenance and protected capture endpoints (or explicit skip), and invokes
+the normal core transaction and terminal receipt cleanup. On verified
+rollback it restores the exact historical routing script before releasing
+maintenance. Ambiguous failures retain the hold and local artifacts; no
+automatic retry or fallback from a requested backup. The CLI is read-only
+by default. `--apply-reviewed` is release-gated and is not yet a supported
+production command. The native fixture now calls the same host operation
+with synthetic publisher approval and a fixture-only enabled gate. Results
+pending. Do not run on an existing appliance yet.
+
+### First real database-backed module candidate
+
+Grocy ls352 to ls353 compatibility passed in run 46960042956 (#187). The
+actual publisher images were tested with cold copied state; authenticated
+account, location fixture and SQLite integrity survived. The exact previous
+image restarted on the untouched original data, not the candidate's migrated
+copy. This is compatibility evidence, not yet a guided application update
+or a Kopia restore test. Keep the shipped Compose definition unchanged until
+the reviewed manual update flow works. Defer further candidate expansion.
