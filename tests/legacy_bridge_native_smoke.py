@@ -1,9 +1,10 @@
 """Exclusive CI only: boot exact historical source, migrate, rollback, retry.
 
 No production release approval or public migration command. The historical
-portal lacks skip admission; the rollback attempt uses a fixture-only skip
-claim. The successful retry uses the actual historical protected Kopia and
-claim endpoints, with the same native transaction.
+portal lacks skip admission; the rollback attempt uses the private
+historical skip admission primitive, which briefly stops only the exact
+core container. The successful retry uses the historical Kopia and claim
+endpoints, with the same native transaction.
 """
 import hashlib
 import json
@@ -136,11 +137,10 @@ def main(old_archive,target_archive,target_commit,fixture):
                 baseline=max((row["id"] for row in jobs),default=0)
                 assert capture["baseline_job"]==baseline
                 if fail:
-                    # Historical portal cannot admit an explicit skip. This
-                    # remains fixture-only until the operator bootstrap exists.
-                    update.journal(marker,{"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
-                        "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(time.time())})
-                    os.chown(marker,10001,10001)
+                    # An explicit skip is never inferred from backup failure.
+                    proof=bridge._claim_legacy_skip(root,historical,candidate,confirmed=True,backup_mode="skip")
+                    assert proof["backup_evidence"]=={"backup_evidence_checked":False,"backup_mode":"skip"}
+                    observe()
                 else:
                     # Exercise the historical portal's supported protected
                     # backup path rather than synthesizing a sealed inventory.
@@ -196,7 +196,7 @@ def main(old_archive,target_archive,target_commit,fixture):
                     observer.join(timeout=20)
                 assert not observer.is_alive() and not failures,failures
                 observe()
-                print("Historical native bridge "+("rollback and routing restoration (fixture skip)" if fail else "promotion (real protected Kopia claim)")+" passed; Kiwix, Kopia and retained fixture bytes unchanged.",flush=True)
+                print("Historical native bridge "+("rollback and routing restoration (exclusive skip admission)" if fail else "promotion (real protected Kopia claim)")+" passed; Kiwix, Kopia and retained fixture bytes unchanged.",flush=True)
         finally:
             # Only the named fixture's projects in an initially empty daemon.
             try:
