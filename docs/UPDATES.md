@@ -512,3 +512,20 @@ The server retains authoritative admission and rollback checks. Browser
 regressions exercise cancellation, guided skip and failed backup refusal;
 native successive update and rollback acceptance is still required before
 enabling production execution.
+
+### Successive native upgrade acceptance
+
+The existing exclusive disposable guided recovery fixture now builds two
+distinct candidate versions from its reviewed build context, promotes them
+in sequence, verifies runtime and installed source versions after recreation,
+and observes Kiwix and Kopia container identity and reader availability
+throughout. The first upgrade uses real protected snapshots and isolated
+verification. The second uses the exact skip-backup maintenance marker and
+requires the unchanged worker job baseline plus native local checkpoint
+and promotion evidence. Prior interrupted rollback tests remain in place.
+
+The skip marker is constructed by the disposable fixture, not a production
+browser request. Browser admission, guided choices and terminal executor
+cleanup have separate regression coverage. This test does not publish
+synthetic versions or turn on production execution. The native run must pass
+before claiming the successive version transition verified.
