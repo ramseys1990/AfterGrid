@@ -6,6 +6,8 @@ The caller must independently review both immutable archive checksums.
 import argparse
 import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 import sys
 import tempfile
@@ -29,14 +31,22 @@ def regular(path):
         raise ValueError("Expected regular source or configuration file")
 
 
-def review_sources(installed,historical,target):
+def review_sources(installed,historical,target,*,routing_migrated=False):
     """Compare verified archive trees; refuse every unreviewed difference."""
     installed,historical,target=map(update.assets.real_directory,(installed,historical,target))
     for root in (installed,historical,target):
         regular(root/"compose.yaml")
     regular(installed/".env")
     old_digest=update.candidate_source_digest(historical)
-    if update.candidate_source_digest(installed)!=old_digest:
+    if routing_migrated:
+        # After the one-file transition (or core rollback), the old core
+        # and worker must still match exactly and only modules match target.
+        for name,reference in (("core",historical),("worker",historical),("modules",target)):
+            if update.tree_hashes(installed/name)!=update.tree_hashes(reference/name):
+                raise ValueError("Installed source differs from the reviewed bridge state")
+        if (installed/"compose.yaml").read_bytes()!=(historical/"compose.yaml").read_bytes():
+            raise ValueError("Historical Compose identity changed")
+    elif update.candidate_source_digest(installed)!=old_digest:
         raise ValueError("Installed source differs from the reviewed historical release")
     if (installed/"core/VERSION").exists() or (installed/"core/VERSION").is_symlink():
         raise ValueError("Expected historical release without a version file")
@@ -58,6 +68,49 @@ def review_sources(installed,historical,target):
                 "previous_sha256":old[ROUTING_SCRIPT]["sha256"],"target_sha256":new[ROUTING_SCRIPT]["sha256"]},
             "source_compatible_for_reviewed_bridge":True,"activation_authorized":False}
 
+
+
+def _transition_routing_script(installed,historical,target,*,forward):
+    """Internal fixed-file primitive, not a standalone installation action.
+
+    Caller must hold exclusive maintenance with no running graph build and
+    retain both reviewed archives outside the installation. Restoration is
+    allowed only after the old core/worker source is confirmed. The public
+    CLI remains read-only until the complete native bridge is accepted.
+    """
+    if type(forward) is not bool:raise ValueError("Explicit transition direction required")
+    installed,historical,target=map(update.assets.real_directory,(installed,historical,target))
+    review_sources(installed,historical,target,routing_migrated=not forward)
+    path=installed/"modules"/ROUTING_SCRIPT
+    reference=(target if forward else historical)/"modules"/ROUTING_SCRIPT
+    parent=update.assets.real_directory(path.parent)
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode):raise ValueError("Expected regular routing script")
+    expected=NEW_BLOB if forward else OLD_BLOB
+    raw=reference.read_bytes()
+    if hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()!=expected:
+        raise ValueError("Reviewed routing bytes changed")
+    fd,tmp=tempfile.mkstemp(prefix=".aftergrid-routing-",dir=parent)
+    try:
+        with os.fdopen(fd,"wb") as out:
+            current=os.fstat(out.fileno())
+            if (current.st_uid,current.st_gid)!=(info.st_uid,info.st_gid):
+                os.fchown(out.fileno(),info.st_uid,info.st_gid)
+            os.fchmod(out.fileno(),stat.S_IMODE(info.st_mode))
+            out.write(raw)
+            out.flush()
+            os.fsync(out.fileno())
+        # The temporary file sits inside modules and would change the full
+        # tree digest. Compare the exact old file again before replacement;
+        # the caller's exclusive maintenance protects the remaining tree.
+        if path.lstat()!=info or git_blob(path)!=(OLD_BLOB if forward else NEW_BLOB):
+            raise ValueError("Installed routing script changed during transition")
+        os.replace(tmp,path)
+        update.sync_directory(parent)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    result=review_sources(installed,historical,target,routing_migrated=forward)
+    return {**result,"routing_migrated":forward}
 
 def preflight(installed,old_archive,old_sha256,target_archive,target_commit,target_sha256):
     """Extract only reviewed build contexts privately; leave installation untouched."""
