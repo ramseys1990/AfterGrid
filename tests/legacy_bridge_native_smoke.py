@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import urllib.request
 
 sys.dont_write_bytecode=True
@@ -35,6 +36,12 @@ def main(old_archive,target_archive,target_commit):
     for kind in ("network","volume"):
         if any(x.startswith("aftergrid-") for x in assets.docker(kind,"ls","--format","{{.Name}}").splitlines()):
             raise RuntimeError("Existing AfterGrid resources")
+    # CI has already built the normal current images. Restore those two
+    # exact tags after this fixture; the later lifecycle smoke uses them.
+    runner_images={name:assets.docker("image","inspect","--format","{{.Id}}","aftergrid-core-"+name)
+                   for name in ("core","worker")}
+    if not all(update.IMAGE.fullmatch(image) for image in runner_images.values()):
+        raise RuntimeError("Expected current runner images")
     with tempfile.TemporaryDirectory(prefix="aftergrid-guided-ci-") as tmp:
         tmp=Path(tmp)
         historical,target,root=(tmp/name for name in ("historical","target","original"))
@@ -115,7 +122,7 @@ def main(old_archive,target_archive,target_commit):
                 baseline=max((row["id"] for row in jobs),default=0)
                 assert capture["baseline_job"]==baseline
                 update.journal(marker,{"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
-                    "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(__import__("time").time())})
+                    "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(time.time())})
                 os.chown(marker,10001,10001)
                 stopped=threading.Event()
                 failures=[]
@@ -159,9 +166,14 @@ def main(old_archive,target_archive,target_commit):
                 print("Historical native bridge "+("rollback and routing restoration" if fail else "promotion")+" passed; Kiwix and retained fixture bytes unchanged.",flush=True)
         finally:
             # Only the named fixture's projects in an initially empty daemon.
-            for cid in assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-kiwix").splitlines():
-                assets.docker("rm","-f",cid)
-            subprocess.run([*cmd,"down","-v"],capture_output=True,timeout=120)
+            try:
+                for cid in assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-kiwix").splitlines():
+                    assets.docker("rm","-f",cid)
+                run("down","-v",timeout=120)
+            finally:
+                for name,image in runner_images.items():
+                    assets.docker("image","tag",image,"aftergrid-core-"+name)
+                    update.image_ref_matches("aftergrid-core-"+name,image)
 
 
 if __name__=="__main__":
