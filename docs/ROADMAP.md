@@ -876,14 +876,20 @@ This accepts the live authenticated LAN editor, populated managed restore and na
 
 ## Core updater release workflow refinement
 
-Operator priority (2026-12-01): normal users choose X.Y.Z releases, not commit hashes. Existing GitHub v1.0.0 is historical and its portal reports 0.8.26-dev; do not retag or rewrite it. Keep the fixed core/worker-only lifecycle and protected backup/rollback checks.
+Operator priority (2026-12-01): users choose X.Y.Z releases, not commit hashes. Existing GitHub v1.0.0 is historical and its portal reports 0.8.26-dev; do not retag or rewrite it. Keep the fixed core/worker-only lifecycle. Ask before each update whether to back up using Kopia; skipping must not require Kopia or skip the internal local rollback checkpoints.
 
-- [ ] U1 — Semantic release selection, runtime version source and exact version-to-commit/digest binding (#167 submitted).
-- [ ] U2 — Repeatable GitHub stable release preparation with notes and exact source evidence; draft only, explicit publication (#168 submitted).
-- [ ] U3 — Explicit fixed GitHub stable release discovery, numeric installed comparison and readable notes; unknown network status is not "up to date" (#169 submitted).
-- [ ] U4 — Future-release admission: review the existing GitHub publisher trust boundary and require exact version, commit and archive/source integrity before a new release can become eligible without changing the installed executable for each release. Do not authorize arbitrary tags, URLs or remote Compose; keep production disabled until demonstrated.
-- [ ] U5 — One guided administrator update action using existing preparation, protected backups, verified isolated trial and promotion/rollback; no unattended execution or blind retry.
-- [ ] U6 — Disposable successive stable upgrades, no-op/downgrade refusal, offline check failure and rollback; preserve optional applications and data. Document any separately required configuration/module migration before a release.
-- [ ] U7 — Prepare and publish the next stable release only after exact-head evidence and scope review; live appliance activation remains separately gated.
+- [x] U1 — Semantic release selection, runtime version source and exact version-to-commit/digest binding (#167 merged).
+- [x] U2 — Repeatable GitHub stable release preparation with notes and exact source evidence; draft only, explicit publication (#168 merged). Actual stable draft/publication remains U7.
+- [x] U3 — Explicit fixed GitHub stable release discovery, numeric installed comparison and readable notes; unknown network status is not "up to date" (#169 merged).
+- [x] U4 — Future-release approval resolution, exact archive preparation and browser selection using the existing reviewed GitHub publisher, version, commit and archive/source integrity (#175–177 merged; automated regression coverage). No arbitrary tags, URLs or Compose; production remains disabled.
+- [x] U5 — One guided administrator action, optional Kopia backup, existing exact candidate admission, local checkpoints, trial and promotion/rollback (#171 and #178 merged; browser regression checks passed). No unattended execution, silent backup bypass or blind retry.
+- [ ] U6 — Disposable successive stable upgrades, no-op/downgrade refusal, offline check failure and rollback; preserve optional applications and data. Native fixture #180 merged: Core run 46882842468 verified 0.8.26-dev → 0.8.27 with real Kopia backup, then 0.8.27 → 0.8.28 without a new backup; existing interrupted restore/rollback passed, Kiwix and Kopia remained available. These are synthetic disposable versions and the skip claim is fixture-created. Terminal cleanup (#179) merged as 2c2c520e; exact head defe106d passed Core, Production UI and Community module policy (runs 46899776533, 46899776784, 46899776641). Native combined cleanup acceptance remains outstanding. Combined actual production browser release selection, preparation, application, cleanup and second update are not yet native-validated.
+- [ ] U7 — Prepare and publish the next stable release only after exact-head evidence and scope review; live appliance activation remains separately gated. Historical v1.0.0 to current main comparison shows a changed `modules/routing/build.sh`; the current core-only updater refuses any module tree change. Existing installations require an explicit compatible bootstrap/migration route; do not weaken the scope check to make the release pass. No next stable version assigned or release published.
 
-This refinement is independent of the deferred physical Marketplace gate. The U-series is a development checklist, not a release schedule. No new production approval or live update is implied.
+### Native application update refinement
+
+- [x] MU1 — Fixed upstream version discovery, official changelogs, central System > Updates list and cumulative intervening notes (#172 includes #173 and #174; merged as 1944697b after exact head 08a9dfb passed Core, Production UI and Community module policy, runs 46899926343, 46899926559, 46899926597). Latest release and configured image identity are advisory, not compatibility approval.
+- [ ] MU2 — Exact reviewed upstream image availability and per-module update compatibility, including migration scope and native version reporting.
+- [ ] MU3 — Unified guided application updates with explicit optional backup where supported, native migration/recovery boundaries, and applicable rollback acceptance. Never claim generic automatic rollback for applications with unverified schema migration behavior.
+
+This refinement is independent of the deferred physical Marketplace gate. Checkmarks denote merged implementation with the stated evidence, not released production execution. U6 and U7 remain open; production execution is disabled and no remote release is approved.
