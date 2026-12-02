@@ -649,6 +649,10 @@ function renderModuleRelease(result,root){
   const line=value=>{const p=document.createElement("p");p.textContent=value;root.append(p);};
   line("Configured version: "+result.configured_version);
   line(result.installed_matches_reference?"Installed image matches the local configured reference.":"Installed version is not confirmed by the local image.");
+  if(result.runtime_version?.status==="observed"){
+    line("Running application version: "+result.runtime_version.version);
+    if(result.runtime_version.matches_configured===false)line("Running version differs from the configured version. Review before updating.");
+  }else if(result.runtime_version?.status==="unavailable")line("Running application version could not be verified.");
   line("Latest upstream release: "+result.latest_version);
   if(result.comparison==="newer"){
     const review=result.image_review;
