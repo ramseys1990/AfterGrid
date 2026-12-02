@@ -421,9 +421,13 @@ def main():
                         route.fulfill(status=202, json={"accepted": True})
                     page.route("**/api/admin/core-update/prepare", record_prepare)
                     page.route("**/api/admin/core-update/status", lambda route: route.fulfill(json={
-                        "activation_enabled": True, "releases": [release], "phase": "idle"
+                        "activation_enabled": True, "releases": [release], "release_versions": {release:"1.1.0"}, "installed_version":"1.0.0", "phase": "idle"
                     }))
                     page.locator("#core-update-refresh").click()
+                    expect(page.locator("#core-update-installed")).to_have_text("1.0.0")
+                    expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
+                    assert page.locator("#core-update-release").input_value()==release
+                    shot("mobile-versioned-core-update")
                     prepare = page.locator("#core-update-prepare")
                     dialog = page.get_by_role("dialog", name="Prepare reviewed update")
                     cancel = dialog.get_by_role("button", name="Cancel")
