@@ -22,7 +22,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import core_update as update
 import recovery_assets as assets
 from recovery_core_smoke import BASE,call,client
-from recovery_guided_smoke import post_job
+from recovery_guided_smoke import post_job,reader_fixture
 
 API="/api/admin/core-update/"
 
@@ -104,13 +104,15 @@ def publish(root,staging,version):
     return record
 
 
-def main():
+def main(fixture):
     if os.geteuid()!=0 or os.environ.get("AFTERGRID_DISPOSABLE_RECOVERY_TEST")!="1":
         raise RuntimeError("Exclusive disposable CI only")
     if assets.docker("ps","-aq"):raise RuntimeError("Expected empty Docker host")
     for kind in ("network","volume"):
         if any(x.startswith("aftergrid-") for x in assets.docker(kind,"ls","--format","{{.Name}}").splitlines()):
             raise RuntimeError("Existing AfterGrid resources")
+    fixture=Path(fixture).resolve(strict=True)
+    fixture_sha=assets.sha256_file(fixture)
     original=Path(__file__).resolve().parents[1]
     initial=update.installed_release_version(original)
     major,minor,patch=update.release_approval.version_key(initial,development=True)[:3]
@@ -133,6 +135,8 @@ def main():
             os.chown(path,10001,10001)
         shutil.copyfile(root/"modules/kiwix/library.xml",root/"content/kiwix/library.xml")
         os.chown(root/"content/kiwix/library.xml",10001,10001)
+        zim=root/"content/kiwix/fixture.zim"
+        shutil.copyfile(fixture,zim);os.chown(zim,10001,10001)
         token=secrets.token_hex(24)
         setup=root/"data/core/setup-token"
         setup.write_text(token);setup.chmod(0o600);os.chown(setup,10001,10001)
@@ -154,14 +158,20 @@ def main():
             call(browser,"/api/setup",{**creds,"token":token,"server_name":"Native dispatch fixture"},201)
             call(browser,"/api/admin/first-run",{"modules":[]},202)
             call(browser,"/api/admin/households",{"name":"Retained dispatch household"})
+            run("exec","-T","-w","/content/kiwix","core","kiwix-manage","library.xml","add","fixture.zim")
             for ident in ("kiwix","kopia"):post_job(browser,"/api/admin/modules/"+ident+"/start")
+            deadline=time.monotonic()+60
+            while not reader_fixture():
+                if time.monotonic()>deadline:raise RuntimeError("Reader did not index fixture")
+                time.sleep(1)
+            entries=sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())
             call(browser,"/api/admin/kopia/credentials",{})
             post_job(browser,"/api/admin/kopia/initialize",{"confirmed":True})
             apps={ident:app_identity(ident) for ident in ("kiwix","kopia")}
             def observe():
                 assert apps=={ident:app_identity(ident) for ident in apps}
-                with urllib.request.urlopen("http://127.0.0.1:8081/catalog/v2/entries",timeout=10) as res:
-                    assert res.status==200
+                assert sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())==entries
+                assert assets.sha256_file(zim)==fixture_sha
             def wait_for(operation,predicate):
                 end=time.monotonic()+420
                 while time.monotonic()<end:
@@ -231,4 +241,4 @@ def main():
                     assets.docker("image","tag",image,"aftergrid-core-"+name)
 
 
-if __name__=="__main__":main()
+if __name__=="__main__":main(sys.argv[1])
