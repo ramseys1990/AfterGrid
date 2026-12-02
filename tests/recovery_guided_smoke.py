@@ -1021,4 +1021,4 @@ if __name__=="__main__":
     # disposable source copy. Keep the disconnected export workflow separate.
     if len(sys.argv)==2:
         from native_worker_dispatch_smoke import main as dispatch_acceptance
-        dispatch_acceptance()
+        dispatch_acceptance(sys.argv[1])
