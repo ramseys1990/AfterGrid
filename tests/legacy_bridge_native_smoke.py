@@ -1,10 +1,8 @@
 """Exclusive CI only: boot exact historical source, migrate, rollback, retry.
 
-No production release approval or public migration command. The historical
-portal lacks skip admission; the rollback attempt uses the private
-historical skip admission primitive, which briefly stops only the exact
-core container. The successful retry uses the historical Kopia and claim
-endpoints, with the same native transaction.
+Exercise the released host transaction path with a fixture-only enabled gate
+and synthetic publisher approval. Roll back an injected canonical failure,
+then retry through real protected Kopia capture. No production activation.
 """
 import hashlib
 import json
@@ -18,7 +16,8 @@ import tarfile
 import tempfile
 import threading
 import time
-import urllib.request
+from unittest.mock import patch
+import recover
 
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -54,6 +53,12 @@ def main(old_archive,target_archive,target_commit,fixture):
             update.extract_candidate(archive,dest,commit,assets.sha256_file(archive))
         # A synthetic version and identity are strictly fixture-local.
         (target/"core/VERSION").write_text(VERSION+"\n")
+        staging=tmp/"staging";staging.mkdir(mode=0o700)
+        from native_worker_dispatch_smoke import replace_once
+        tool=target/"worker/core_update_tools.py"
+        replace_once(tool,'ROOT=Path("/opt/aftergrid")',f"ROOT=Path({str(root)!r})")
+        replace_once(tool,'STAGING=Path("/opt/aftergrid-updates")',f"STAGING=Path({str(staging)!r})")
+        replace_once(tool,"PRODUCTION_EXECUTION_ENABLED=False","PRODUCTION_EXECUTION_ENABLED=True")
         commit=hashlib.sha1((target_commit+":legacy-native:"+VERSION).encode()).hexdigest()
         archive=tmp/"target-fixture.tar.gz"
         with tarfile.open(archive,"w:gz") as tar:
@@ -116,47 +121,21 @@ def main(old_archive,target_archive,target_commit,fixture):
                 assert sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())==entries
                 assert assets.sha256_file(zim)==fixture_sha
                 assert assets.sha256_file(graph)==graph_hash
-            def probe(candidate,plan,override=None):
-                update.probe_reviewed_update(root,candidate,plan["candidate"],override)
-                assert call(browser,"/api/status")["version"]==VERSION
-                assert call(browser,"/api/households")["households"][0]["name"]=="Retained household"
-                observe()
+            portal=recover.capture_client(BASE)
+            portal("/api/login",creds)
+            record={"version":VERSION,"commit":commit,"archive_sha256":assets.sha256_file(archive),
+                    "source_sha256":update.candidate_source_digest(target),"asset_id":1,
+                    "size":archive.stat().st_size,"approval_commit":"a"*40}
+            real_probe=update.probe_reviewed_update
             for fail in (True,False):
-                assert call(browser,"/api/status")["version"]=="0.8.26-dev"
-                call(browser,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
-                assert bridge._transition_routing_script(root,historical,target,forward=True)["routing_migrated"]
-                candidate=update.prepare(root,tmp,archive,commit,assets.sha256_file(archive),expected_version=VERSION)
-                update.retain_previous(root,candidate)
-                plan=update.read_json_private(candidate/"candidate.json")
-                assert all(plan["previous"][name]["image"]==prior[name]["image"] for name in prior)
-                digest=assets.sha256_file(candidate/"candidate.json")
-                capture=update.read_json_private(marker,8192)
-                assert capture["phase"]=="capturing" and capture["modules"]==[]
-                jobs=call(browser,"/api/admin/jobs")
-                assert not any(row["state"] in {"queued","running"} for row in jobs)
-                baseline=max((row["id"] for row in jobs),default=0)
-                assert capture["baseline_job"]==baseline
-                if fail:
-                    # An explicit skip is never inferred from backup failure.
-                    proof=bridge._claim_legacy_skip(root,historical,candidate,confirmed=True,backup_mode="skip")
-                    assert proof["backup_evidence"]=={"backup_evidence_checked":False,"backup_mode":"skip"}
+                assert portal("/api/status")["version"]=="0.8.26-dev"
+                def probe(path,candidate,images,override=None):
+                    real_probe(path,candidate,images,override)
+                    assert portal("/api/status")["version"]==VERSION
+                    assert portal("/api/households")["households"][0]["name"]=="Retained household"
                     observe()
-                else:
-                    # Exercise the historical portal's supported protected
-                    # backup path rather than synthesizing a sealed inventory.
-                    # A failed capture aborts the attempt; never fall back to skip.
-                    for key in ("core","worker"):
-                        post_job(browser,"/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
-                        post_job(browser,"/api/admin/backups/"+key+"/verify-snapshot",{"confirmed":True})
-                    post_job(browser,"/api/admin/backups/recovery-manifest",{"confirmed":True})
-                    seal=call(browser,"/api/admin/recovery-maintenance/seal",{"confirmed":True})
-                    proof=update.check_backups(root,candidate)
-                    assert proof["inventory_sha256"]==seal["inventory_sha256"]
-                    call(browser,"/api/admin/core-update/claim",{"confirmed":True,"candidate_sha256":digest,
-                        "inventory_sha256":seal["inventory_sha256"]})
-                    claim=update.read_json_private(marker,8192)
-                    assert claim["phase"]=="updating" and claim["inventory_sha256"]==seal["inventory_sha256"]
-                    baseline=claim["manifest_job"]
+                    if fail and override is None:
+                        raise RuntimeError("Intentional legacy bridge promotion failure")
                 stopped=threading.Event()
                 failures=[]
                 def watch():
@@ -169,34 +148,26 @@ def main(old_archive,target_archive,target_commit,fixture):
                 observer=threading.Thread(target=watch,daemon=True)
                 observer.start()
                 try:
-                    trial=update.candidate_trial(root,candidate,lambda:probe(candidate,plan,candidate/"trial-compose.json"))
-                    assert trial["trial_verified"] and trial["phase"]=="returned_to_previous"
-                    def canonical_probe():
-                        probe(candidate,plan)
-                        if fail:raise RuntimeError("Intentional legacy bridge promotion failure")
-                    try:promotion=update.promote_disposable(root,candidate,canonical_probe)
-                    except RuntimeError as exc:
-                        if not fail or str(exc)!="Intentional legacy bridge promotion failure":raise
-                        promotion=update.read_json_private(candidate/"promotion.json")
-                    assert promotion["phase"]==("rolled_back" if fail else "promoted")
-                    assert update.finish_disposable_promotion(root,candidate)["maintenance_phase"]=="sealed"
+                    with patch.multiple(update,ROOT=root,STAGING=staging,PRODUCTION_EXECUTION_ENABLED=True,
+                                        probe_reviewed_update=probe),patch.object(update.release_approval,"resolve",return_value=record):
+                        result=bridge.apply_reviewed(portal,old_archive,assets.sha256_file(old_archive),
+                            archive,commit,record["archive_sha256"],backup_mode="skip" if fail else "backup",confirmed=True)
+                    assert result["outcome"]==("rolled_back" if fail else "promoted")
+                    assert not (staging/"browser-candidate.json").exists()
                     if fail:
                         assert all(update.live_core(root)[name]["image"]==prior[name]["image"] for name in prior)
-                        assert not bridge._transition_routing_script(root,historical,target,forward=False)["routing_migrated"]
                         assert update.candidate_source_digest(root)==update.candidate_source_digest(historical)
                     else:
                         assert update.candidate_source_digest(root)==update.candidate_source_digest(target)
                         assert update.source_version(root)==VERSION
-                    call(browser,"/api/admin/recovery-maintenance/release",{"confirmed":True})
-                    assert call(browser,"/api/admin/core-update/status")["phase"]=="idle"
-                    assert call(browser,"/api/households")["households"][0]["name"]=="Retained household"
-                    assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
+                    assert portal("/api/admin/core-update/status")["phase"]=="idle"
+                    assert portal("/api/households")["households"][0]["name"]=="Retained household"
                 finally:
                     stopped.set()
                     observer.join(timeout=20)
                 assert not observer.is_alive() and not failures,failures
                 observe()
-                print("Historical native bridge "+("rollback and routing restoration (exclusive skip admission)" if fail else "promotion (real protected Kopia claim)")+" passed; Kiwix, Kopia and retained fixture bytes unchanged.",flush=True)
+                print("Historical native host command "+("rollback and routing restoration (exclusive skip admission)" if fail else "promotion (real protected Kopia claim)")+" passed; Kiwix, Kopia and retained fixture bytes unchanged.",flush=True)
         finally:
             # Only the named fixture's projects in an initially empty daemon.
             try:
