@@ -650,8 +650,13 @@ function renderModuleRelease(result,root){
   line("Configured version: "+result.configured_version);
   line(result.installed_matches_reference?"Installed image matches the local configured reference.":"Installed version is not confirmed by the local image.");
   line("Latest upstream release: "+result.latest_version);
-  line(result.comparison==="newer"?"Newer upstream release published. AfterGrid compatibility and image availability must be reviewed before installation."
-    :result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
+  if(result.comparison==="newer"){
+    const review=result.image_review;
+    line("Newer upstream release published.");
+    line(review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
+      :review?.status==="not_reviewed"?"This application's image naming convention is not yet reviewed."
+      :"Image availability could not be confirmed. Your installed application is unchanged.");
+  }else line(result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
   const notes=document.createElement("details"),heading=document.createElement("summary"),body=document.createElement("div");
   heading.textContent="What's new";body.className="ag-release-notes";
   body.textContent=result.notes||"No release notes were supplied.";
