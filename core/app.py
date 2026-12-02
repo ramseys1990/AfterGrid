@@ -2289,6 +2289,7 @@ def create_app(data_dir=None):
             raise HTTPException(503,"Local module version information unavailable")
         try:result=module_releases.discover(ident,local)
         except ValueError:raise HTTPException(503,"Cannot check upstream releases right now") from None
+        result["runtime_version"]=module_releases.runtime_version(ident,local)
         # A newer published release is advisory. Check the fixed image
         # naming convention through the worker; failure preserves notes.
         if result["comparison"]=="newer":
