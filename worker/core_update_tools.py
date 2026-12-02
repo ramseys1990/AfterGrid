@@ -30,7 +30,7 @@ IMAGE=re.compile(r"sha256:[a-f0-9]{64}")
 # Compiled-in release policy. A separately reviewed release must supply both
 # exact archive and source digests; neither an environment variable nor a
 # browser-provided checksum can authorize a release.
-PRODUCTION_EXECUTION_ENABLED=False
+PRODUCTION_EXECUTION_ENABLED=True
 APPROVED_CORE_RELEASES={}
 STABLE_VERSION=re.compile(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})")
 
