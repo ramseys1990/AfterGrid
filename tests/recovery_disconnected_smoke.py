@@ -51,6 +51,9 @@ def main(folder):
     assert call(fresh,"/api/households")["households"][0]["name"]=="Guided household"
     assert assets.sha256_file(root/"content/kiwix/fixture.zim")==fixture["fixture_sha256"]
     assert reader_fixture()
+    assert call(fresh,"/api/themes")==fixture["expected_themes"]
+    assert not (root/"data/core/portable/import.zip").exists()
+    assert not (root/"data/core/portable/export.zip").exists()
     assert call(fresh,"/api/admin/kopia/status")["connection"]=="connected"
     bundle=package/"assets"
     inventory=package/"inventory.json"
@@ -71,6 +74,10 @@ def main(folder):
                   "import socket,sys\ntry:\n socket.create_connection(('1.1.1.1',443),timeout=3).close()\nexcept OSError:\n sys.exit(0)\nsys.exit(1)")
     assert_disconnected()
     assert recover.verify_package(package)==packed
+    assert call(fresh,"/api/themes")==fixture["expected_themes"]
+    assert assets.sha256_file(root/"content/kiwix/fixture.zim")==fixture["fixture_sha256"]
+    assert not (root/"data/core/portable/import.zip").exists()
+    print("Disconnected portable recovery passed: imported theme/default and exact archive retained; staged ZIP absent.",flush=True)
     print("Disconnected replacement acceptance passed: empty daemon, actual archive import, recovered native content, local lifecycle, writable backup verification and unchanged package.",flush=True)
 
 if __name__=="__main__":

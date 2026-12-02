@@ -188,3 +188,14 @@ Physical USB/LAN transfer and restored portable-imported theme/package
 metadata on a designated appliance remain unverified. No release activation
 or physical device test is claimed. Other application images and map/routing
 assets remain outside the supported portable formats.
+
+## Native recovery of imported resources — verified
+
+#165 merged `dac6d947fc26787608b40e414cf8acf247184fe6`; Core
+46798733110 and UI 46798733072 passed. Job 143179341453 confirmed
+the actual portable-imported theme/default and exact ZIM survived native
+Kopia backup and restoration, the original transfer remained unchanged,
+and temporary staging ZIPs were excluded. The separate empty-daemon
+disconnected replacement also passed with the imported theme/default
+and exact archive. This supersedes the pending automated recovery note
+above; designated physical LAN/USB acceptance remains deferred in #166.

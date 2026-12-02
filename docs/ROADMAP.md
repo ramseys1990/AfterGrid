@@ -19,7 +19,7 @@ Keep milestones functional, not paperwork-heavy.
 | 1.3 (proposed) | Reviewed community Compose modules | M3 infrastructure 6/6 complete (18/28 Marketplace total); final extraction #142 merged after Core/UI/policy/native passed. Candidate-specific security and physical LAN release gate separately tracked in [#141](https://github.com/ramseys1990/AfterGrid/issues/141). No production approval. [Marketplace plan](MARKETPLACE.md) |
 | 1.4 (proposed) | Curated collections and shared dependency review | M4 development 3/3 complete; #147 merged after Core/UI/policy and actual published collection native acceptance passed. [Collection plan](CURATED_COLLECTIONS.md). |
 | 1.5 (proposed) | Theme Studio and declarative community creation tools | M5 development complete 3/3; #150 and Marketplace #23 merged after checks. [Marketplace plan](MARKETPLACE.md) |
-| 1.6 (proposed) | Verified portable packages and disconnected distribution | M6 3/4 formally complete (27/28 Marketplace total); #163 merged after full Core/UI and actual independent no-WAN portal transfer, verified Kiwix install, ZIM/theme import, article reading, restart and cleanup passed. Physical USB/LAN and restored portable-resource metadata acceptance remain open. [Marketplace plan](MARKETPLACE.md) |
+| 1.6 (proposed) | Verified portable packages and disconnected distribution | M6 3/4 formally complete (27/28 Marketplace total); #163 merged after full Core/UI and actual independent no-WAN portal transfer, verified Kiwix install, ZIM/theme import, article reading, restart and cleanup passed. Native Kopia and disconnected recovery of imported resources passed #165; only designated physical LAN/USB acceptance is deferred ([#166](https://github.com/ramseys1990/AfterGrid/issues/166)). [Marketplace plan](MARKETPLACE.md) |
 
 Basic data preservation and security start now. Full offline recovery and AI must not block functional module development. Additional candidates: file sharing, documents, power monitoring, weather stations, offline translation, local AI and optional inter-household synchronization.
 
@@ -872,3 +872,18 @@ Read-only worker-database inspection confirmed successful initial snapshot **72*
 A separate private copy of restore 76 booted with the exact installed DokuWiki image, UID/GID 10001, dropped capabilities, no new privileges, network **none**, and no published ports or Docker socket. The native image's reviewed core-plugin/template/config symlinks were copied as links; they were not followed into the host. A first strict no-symlink preflight stopped before mutation, then the fixture accepted only the inspected native image paths. A read-only helper in the replica's network namespace confirmed native HTTP readiness, refusal of anonymous page access and refusal to rerun the installer. The page/account/ACL/config digests still matched after startup, and live storage remained unchanged. Only the fixture's exact container was removed; all pre-existing container image/ID/start/state identities matched their baseline. Private receipt: `/root/aftergrid-notes-restored-boot-wmac68nr/receipt.json`.
 
 This accepts the live authenticated LAN editor, populated managed restore and native restored-startup slice. It does not claim an authenticated HTTP page read from the replica or physical disconnected document use. Phase 3 remains **9/13 complete**; broader module authentication, stable labels, production core activation and larger-resource acceptance remain open, with bare-metal testing deferred by the operator.
+
+
+## Core updater release workflow refinement
+
+Operator priority (2026-12-01): normal users choose X.Y.Z releases, not commit hashes. Existing GitHub v1.0.0 is historical and its portal reports 0.8.26-dev; do not retag or rewrite it. Keep the fixed core/worker-only lifecycle and protected backup/rollback checks.
+
+- [ ] U1 — Semantic release selection, runtime version source and exact version-to-commit/digest binding (#167 submitted).
+- [ ] U2 — Repeatable GitHub stable release preparation with notes and exact source evidence; draft only, explicit publication (#168 submitted).
+- [ ] U3 — Explicit fixed GitHub stable release discovery, numeric installed comparison and readable notes; unknown network status is not "up to date" (#169 submitted).
+- [ ] U4 — Future-release admission: review the existing GitHub publisher trust boundary and require exact version, commit and archive/source integrity before a new release can become eligible without changing the installed executable for each release. Do not authorize arbitrary tags, URLs or remote Compose; keep production disabled until demonstrated.
+- [ ] U5 — One guided administrator update action using existing preparation, protected backups, verified isolated trial and promotion/rollback; no unattended execution or blind retry.
+- [ ] U6 — Disposable successive stable upgrades, no-op/downgrade refusal, offline check failure and rollback; preserve optional applications and data. Document any separately required configuration/module migration before a release.
+- [ ] U7 — Prepare and publish the next stable release only after exact-head evidence and scope review; live appliance activation remains separately gated.
+
+This refinement is independent of the deferred physical Marketplace gate. The U-series is a development checklist, not a release schedule. No new production approval or live update is implied.
