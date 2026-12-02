@@ -411,6 +411,7 @@ def main():
                     page.set_viewport_size({"width":390,"height":844})
 
                     page.locator('[data-ag-section="system"]').click()
+                    page.locator('[data-ag-system-tab="health"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
                     page.locator('[data-ag-system-tab="core"]').click()
