@@ -84,3 +84,45 @@ def test_archive_preflight_exact_checksums(sources,tmp_path):
         bridge.preflight(installed,old,"0"*64,new,TARGET_COMMIT,new_sha)
     with pytest.raises(ValueError,match="checksum"):
         bridge.preflight(installed,old,old_sha,new,TARGET_COMMIT,"0"*64)
+
+
+def test_reversible_fixed_routing_transition(sources):
+    installed,historical,target=sources
+    path=installed/"modules/routing/build.sh"
+    before=bridge.update.candidate_source_digest(installed)
+    path.chmod(0o644)
+    mode=path.stat().st_mode
+    owner=(path.stat().st_uid,path.stat().st_gid)
+    result=bridge._transition_routing_script(installed,historical,target,forward=True)
+    assert result["routing_migrated"] and not result["activation_authorized"]
+    assert bridge.git_blob(path)==bridge.NEW_BLOB
+    assert path.stat().st_mode==mode
+    assert (path.stat().st_uid,path.stat().st_gid)==owner
+    assert bridge.update.check_scope(installed,target)["modules_sha256"]
+    with pytest.raises(ValueError):
+        bridge._transition_routing_script(installed,historical,target,forward=True)
+    result=bridge._transition_routing_script(installed,historical,target,forward=False)
+    assert not result["routing_migrated"]
+    assert bridge.update.candidate_source_digest(installed)==before
+    assert (installed/"content/routing/retained.gph").read_bytes()==b"graph"
+    assert not list(path.parent.glob(".aftergrid-routing-*"))
+
+
+def test_transition_refuses_restore_after_unreviewed_source_change(sources):
+    installed,historical,target=sources
+    bridge._transition_routing_script(installed,historical,target,forward=True)
+    (installed/"core/Dockerfile").write_text("unexpected source")
+    with pytest.raises(ValueError,match="reviewed bridge state"):
+        bridge._transition_routing_script(installed,historical,target,forward=False)
+    assert bridge.git_blob(installed/"modules/routing/build.sh")==bridge.NEW_BLOB
+
+
+def test_transition_failed_replace_keeps_original(sources,monkeypatch):
+    installed,historical,target=sources
+    def fail(*args):raise OSError("injected replace failure")
+    before=bridge.update.candidate_source_digest(installed)
+    monkeypatch.setattr(bridge.os,"replace",fail)
+    with pytest.raises(OSError,match="injected replace failure"):
+        bridge._transition_routing_script(installed,historical,target,forward=True)
+    assert bridge.update.candidate_source_digest(installed)==before
+    assert not list((installed/"modules/routing").glob(".aftergrid-routing-*"))
