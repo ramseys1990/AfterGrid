@@ -110,3 +110,31 @@ def test_failed_trial_leaves_dispatch_for_inspection(prepared,monkeypatch):
         update.execute_reviewed_update(root,candidate,digest)
     assert not events
     assert json.loads((candidate/"production-dispatch.json").read_text())["phase"]=="requires_inspection"
+
+def test_skip_evidence_checks_idle_and_exact_claim(tmp_path,monkeypatch):
+    import time
+    root=tmp_path/"root";candidate=tmp_path/"candidate"
+    (root/"data/core").mkdir(parents=True);candidate.mkdir()
+    now=int(time.time())
+    plan={"prepared_at":now-10,"configuration":{},"platform":"linux/amd64"}
+    (candidate/"candidate.json").write_text("{}")
+    digest=update.assets.sha256_file(candidate/"candidate.json")
+    seal={"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
+          "baseline_job":5,"candidate_sha256":digest,"claimed_at":now}
+    marker=root/"data/core/recovery-maintenance.json"
+    update.write_private_json(marker,seal)
+    current={"worker":{"container":"a"*64}}
+    monkeypatch.setattr(update,"check_candidate_source",lambda *a:None)
+    monkeypatch.setattr(update,"check_scope",lambda *a:{})
+    monkeypatch.setattr(update.assets,"local_docker",lambda:"linux/amd64")
+    monkeypatch.setattr(update,"live_core",lambda *a:current)
+    monkeypatch.setattr(update,"live_backup_inventory",lambda *a:pytest.fail("Kopia must not be consulted"))
+    monkeypatch.setattr(update.assets,"docker",lambda *a,**kw:"5")
+    assert update.skipped_backup_evidence(root,candidate,plan,seal,current)=={"backup_evidence_checked":False,"backup_mode":"skip"}
+    assert update.sealed_update_marker(seal)=={"format":1,"modules":[],"backup_mode":"skip","baseline_job":5,"phase":"sealed"}
+    monkeypatch.setattr(update.assets,"docker",lambda *a,**kw:"6")
+    with pytest.raises(ValueError,match="activity changed"):
+        update.skipped_backup_evidence(root,candidate,plan,seal,current)
+    for changed in ({**seal,"backup_mode":"required"},{**seal,"candidate_sha256":"b"*64},{**seal,"inventory_sha256":"c"*64}):
+        with pytest.raises(ValueError,match="Exact explicit"):
+            update.skipped_backup_evidence(root,candidate,plan,changed,current)

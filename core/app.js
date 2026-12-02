@@ -640,7 +640,12 @@ async function refreshCoreUpdate(){
     $("core-update-prepared").textContent=stableVersion.test(candidateVersion||"")?"Prepared update: AfterGrid "+candidateVersion:"";
     $("core-update-prepare").disabled=coreUpdateBusy||!r.activation_enabled||!select.value||r.maintenance_active||!!r.prepare_state||!!r.candidate;
     $("core-update-backup").disabled=coreUpdateBusy||!r.activation_enabled||!r.candidate||r.prepare_state!=="finished"||r.maintenance_active||!!r.apply_state||!!r.outcome;
-    $("core-update-apply").disabled=coreUpdateBusy||!r.activation_enabled||!r.candidate||r.prepare_state!=="finished"||r.phase!=="sealed"||!r.inventory_sha256||!!r.apply_state||!!r.outcome;
+    const readyToInstall=r.activation_enabled&&r.candidate&&r.prepare_state==="finished"&&!r.apply_state&&!r.outcome;
+    const canSkip=readyToInstall&&!r.maintenance_active&&r.phase==="idle";
+    const backedUp=readyToInstall&&r.phase==="sealed"&&!!r.inventory_sha256;
+    $("core-update-backup-choice").hidden=!canSkip;
+    $("core-update-apply").disabled=coreUpdateBusy||!backedUp;
+    $("core-update-skip-backup").disabled=coreUpdateBusy||!canSkip;
     $("core-update-release-maintenance").disabled=coreUpdateBusy||!terminal||r.phase!=="sealed";
     result.textContent=r.host_reconciliation_required
       ?"Update maintenance requires inspection. Do not retry or rebuild containers manually."
@@ -651,7 +656,7 @@ async function refreshCoreUpdate(){
       :r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection"?"Update attempt needs inspection; do not retry."
       :r.phase==="sealed"&&r.candidate?"Protected recovery inventory sealed. Review and install the prepared update."
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
-      :r.candidate?"Reviewed candidate prepared. Create and verify protected core backups."
+      :r.candidate?"Update ready. Choose whether to back up first."
       :r.activation_enabled?(releases.length?"Choose a reviewed version to prepare.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
   }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin)result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";}
   finally{button.disabled=false;}
@@ -684,7 +689,7 @@ function confirmCoreUpdate(trigger,message){
 async function coreUpdateAction(fn){
   if(coreUpdateBusy)return;
   coreUpdateBusy=true;
-  for(const id of ["core-update-prepare","core-update-backup","core-update-apply","core-update-release-maintenance"])$(id).disabled=true;
+  for(const id of ["core-update-prepare","core-update-backup","core-update-skip-backup","core-update-apply","core-update-release-maintenance"])$(id).disabled=true;
   try{await fn();coreUpdateBusy=false;await refreshCoreUpdate();}
   catch(e){reviewedUpdate=null;$("core-update-result").textContent="Update step not confirmed: "+e.message+". Refresh status before any further action.";}
   finally{coreUpdateBusy=false;}
@@ -723,6 +728,15 @@ $("core-update-backup").addEventListener("click",async event=>{
     const job=await api("/api/admin/backups/recovery-manifest",{confirmed:true});
     await waitCoreBackup(job.id,"Recovery inventory");
     await api("/api/admin/recovery-maintenance/seal",{confirmed:true});
+  });
+});
+$("core-update-skip-backup").addEventListener("click",async event=>{
+  const r=reviewedUpdate;
+  if(!r?.candidate||r.maintenance_active||r.phase!=="idle"||r.prepare_state!=="finished"||r.apply_state||r.outcome||
+      !await confirmCoreUpdate(event.currentTarget,"Install without a new backup? A local rollback checkpoint is still used, but it does not protect against disk or appliance loss. Your running applications will not be stopped."))return;
+  await coreUpdateAction(async()=>{
+    $("core-update-result").textContent="Submitting update. Refresh status after reconnecting; do not retry.";
+    await api("/api/admin/core-update/apply",{candidate_sha256:r.candidate.candidate_sha256,skip_backup:true,confirmed:true});
   });
 });
 $("core-update-apply").addEventListener("click",async event=>{

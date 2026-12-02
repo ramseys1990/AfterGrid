@@ -1967,7 +1967,8 @@ def create_app(data_dir=None):
 
     class CoreUpdateClaim(RepositoryConfirmation):
         candidate_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-        inventory_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+        inventory_sha256: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
+        skip_backup: bool = Field(default=False,strict=True)
 
     @api.get("/api/admin/core-update/status")
     def core_update_status(request: Request):
@@ -2026,7 +2027,15 @@ def create_app(data_dir=None):
             or value["candidate"].get("candidate_sha256")!=payload.candidate_sha256
             or value.get("prepare_state")!="finished" or value.get("apply_state") or value.get("outcome")):
             raise HTTPException(409,"Prepared approved candidate required")
-        claim_core_update(payload,request)
+        if payload.skip_backup:
+            if not payload.confirmed or payload.inventory_sha256 is not None or maintenance() is not None:
+                raise HTTPException(409,"Explicit skip confirmation and idle maintenance required")
+            rows=maintenance_idle()
+            save_maintenance({"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
+                              "baseline_job":max((row["id"] for row in rows),default=0),
+                              "candidate_sha256":payload.candidate_sha256,"claimed_at":int(time.time())})
+        else:
+            claim_core_update(payload,request)
         try:code,result=call("/core-update/apply",{"candidate_sha256":payload.candidate_sha256})
         except WorkerUnavailable:raise HTTPException(503,"Update start not confirmed; keep maintenance held and inspect status") from None
         if code!=202:raise HTTPException(409,"Update start not confirmed; keep maintenance held and inspect status")
@@ -2037,7 +2046,7 @@ def create_app(data_dir=None):
         require_admin(request)
         same_origin(request)
         active=maintenance()
-        if (not payload.confirmed or not active or active["phase"]!="sealed"
+        if (payload.skip_backup or payload.inventory_sha256 is None or not payload.confirmed or not active or active["phase"]!="sealed"
             or active.get("modules")!=[] or active.get("inventory_sha256")!=payload.inventory_sha256):
             raise HTTPException(409,"Matching sealed core-only recovery capture required")
         rows=maintenance_idle()

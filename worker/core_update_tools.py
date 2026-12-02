@@ -511,17 +511,64 @@ def verify_retention(candidate,plan):
     return record
 
 
+# Skipping Kopia never skips the local stopped-state checkpoints or retained
+# images. The worker must still be idle and the durable claim bound to the
+# exact candidate. No invented inventory, snapshot or verification receipt.
+SKIP_IDLE=r"""
+import worker as w
+if w.RECOVERY_CORE_ONLY or w.RECOVERY_OFFLINE:
+    raise RuntimeError("Normal operation required")
+with w.db() as con:
+    if con.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running') LIMIT 1").fetchone():
+        raise RuntimeError("Worker busy")
+    print(con.execute("SELECT COALESCE(max(id),0) FROM jobs").fetchone()[0])
+"""
+
+
+def skipped_backup_evidence(root,candidate,plan,seal,current):
+    expected={"format","phase","modules","backup_mode","baseline_job","candidate_sha256","claimed_at"}
+    if (set(seal)!=expected or seal["format"]!=1 or seal["phase"]!="updating" or
+        seal["modules"]!=[] or seal["backup_mode"]!="skip" or
+        type(seal["baseline_job"]) is not int or seal["baseline_job"]<0 or
+        type(seal["claimed_at"]) is not int or not plan["prepared_at"]<=seal["claimed_at"]<=int(time.time()) or
+        seal["candidate_sha256"]!=assets.sha256_file(candidate/"candidate.json")):
+        raise ValueError("Exact explicit skip-backup claim required")
+    check_candidate_source(candidate,plan)
+    if check_scope(root,candidate/"source")!=plan["configuration"] or assets.local_docker()!=plan["platform"]:
+        raise ValueError("Installed configuration or platform changed")
+    worker_id=current["worker"]["container"]
+    if not SHA.fullmatch(worker_id):raise ValueError("Invalid worker identity")
+    actual=assets.docker("exec",worker_id,"python3","-c",SKIP_IDLE,timeout=15)
+    if actual!=str(seal["baseline_job"]):
+        raise ValueError("Worker activity changed after skip confirmation")
+    if read_json_private(root/"data/core/recovery-maintenance.json",8192)!=seal or live_core(root)!=current:
+        raise ValueError("Maintenance or core changed during skip evidence check")
+    return {"backup_evidence_checked":False,"backup_mode":"skip"}
+
+
+def sealed_update_marker(seal):
+    keys=("format","modules","backup_mode","baseline_job") if seal.get("backup_mode")=="skip" else ("format","modules","inventory_sha256","manifest_job")
+    return {**{key:seal[key] for key in keys},"phase":"sealed"}
+
+
 def check_activation(root,candidate):
     root=assets.real_directory(root)
     candidate=assets.real_directory(candidate)
     plan=read_json_private(candidate/"candidate.json")
     retained=verify_retention(candidate,plan)
-    # Hashing an image archive can be slow. Check fresh backups last.
-    backups=check_backups(root,candidate)
-    seal=read_json_private(root/"data/core/recovery-maintenance.json",8192)
-    if (seal.get("phase")!="updating" or seal.get("candidate_sha256")!=retained["candidate_sha256"]
-        or seal.get("inventory_sha256")!=backups["inventory_sha256"]):
+    # Hashing an image archive can be slow. Check the selected backup policy last.
+    marker=root/"data/core/recovery-maintenance.json"
+    seal=read_json_private(marker,8192)
+    if seal.get("phase")!="updating" or seal.get("candidate_sha256")!=retained["candidate_sha256"]:
         raise ValueError("Acquire matching durable update maintenance claim first")
+    if seal.get("backup_mode")=="skip":
+        current=live_core(root)
+        if current!=plan["previous"]:raise ValueError("Installed core identity changed")
+        backups=skipped_backup_evidence(root,candidate,plan,seal,current)
+    else:
+        backups=check_backups(root,candidate)
+        if read_json_private(marker,8192)!=seal or seal.get("inventory_sha256")!=backups["inventory_sha256"]:
+            raise ValueError("Acquire matching durable update maintenance claim first")
     return {"candidate_sha256":retained["candidate_sha256"],"image_archive_verified":True,
             "backup_evidence":backups,"maintenance_claimed":True,
             "consistent_local_state_checkpoint":False,"activation_enabled":False}
@@ -540,8 +587,7 @@ def cancel_claim(root,candidate):
     seal=read_json_private(path,8192)
     if seal.get("phase")!="updating" or seal.get("candidate_sha256")!=assets.sha256_file(candidate/"candidate.json"):
         raise ValueError("Matching update hold required")
-    value={key:seal[key] for key in ("format","modules","inventory_sha256","manifest_job")}
-    value["phase"]="sealed"
+    value=sealed_update_marker(seal)
     info=path.stat()
     fd,tmp=tempfile.mkstemp(prefix=".core-update-cancel-",dir=path.parent)
     try:
@@ -1310,7 +1356,8 @@ def promote_disposable(root,candidate,probe,*,container_mutations=False,producti
     seal=read_json_private(marker,8192)
     if seal.get("phase")!="updating" or seal.get("candidate_sha256")!=retained["candidate_sha256"]:
         raise ValueError("Matching maintenance hold required")
-    proof=validate_backup_evidence(plan,seal,live_backup_inventory(current["worker"]["container"]),int(time.time()))
+    proof=(skipped_backup_evidence(root,candidate,plan,seal,current) if seal.get("backup_mode")=="skip"
+           else validate_backup_evidence(plan,seal,live_backup_inventory(current["worker"]["container"]),int(time.time())))
     stage=(Path(container_mutation(root,candidate,retained["previous"]["worker"]["image"],"stage"))
            if container_mutations else stage_source_transition(root,candidate))
     path=candidate/"promotion.json"
@@ -1409,8 +1456,7 @@ def finish_disposable_promotion(root,candidate,*,production=False,detached=False
         raise ValueError("Matching maintenance claim required")
     # Preserve ownership because the unprivileged core must read the marker.
     info=marker.stat()
-    value={key:seal[key] for key in ("format","modules","inventory_sha256","manifest_job")}
-    value["phase"]="sealed"
+    value=sealed_update_marker(seal)
     if production:
         value["core_update_outcome"]=state["phase"]
         value["core_update_candidate_sha256"]=digest
