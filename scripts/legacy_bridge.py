@@ -18,6 +18,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import core_update as update
 
 HISTORICAL_COMMIT="35c1c48508a93fe0a3c9f34d0e40239dd028ae8e"
+# Exact build-context digest from native CI run 46940330439.
+HISTORICAL_SOURCE_SHA256="56ff43a3cb26d16f4cf7faef2542a4974a5348e426ee26af007cd492d3a71954"
 ROUTING_SCRIPT="routing/build.sh"
 OLD_BLOB="79f17a2b60647cf2a14c549d8e3890c306f3c6b9"
 NEW_BLOB="4465f3c4655ae5624e03e17a5f5c32bb18216aed"
@@ -40,6 +42,8 @@ def review_sources(installed,historical,target,*,routing_migrated=False):
         regular(root/"compose.yaml")
     regular(installed/".env")
     old_digest=update.candidate_source_digest(historical)
+    if old_digest!=HISTORICAL_SOURCE_SHA256:
+        raise ValueError("Historical archive does not match the reviewed release source")
     if routing_migrated:
         # After the one-file transition (or core rollback), the old core
         # and worker must still match exactly and only modules match target.
@@ -105,7 +109,13 @@ def _transition_routing_script(installed,historical,target,*,forward):
         # The temporary file sits inside modules and would change the full
         # tree digest. Compare the exact old file again before replacement;
         # the caller's exclusive maintenance protects the remaining tree.
-        if path.lstat()!=info or git_blob(path)!=(OLD_BLOB if forward else NEW_BLOB):
+        # Reads can update atime; bind identity, metadata and exact bytes,
+        # not an incidental access timestamp.
+        def identity(value):
+            return (value.st_dev,value.st_ino,value.st_mode,value.st_uid,value.st_gid,
+                    value.st_size,value.st_mtime_ns,value.st_ctime_ns)
+        if (identity(path.lstat())!=identity(info) or git_blob(path)!=(OLD_BLOB if forward else NEW_BLOB)
+            or identity(path.lstat())!=identity(info)):
             raise ValueError("Installed routing script changed during transition")
         os.replace(tmp,path)
         update.sync_directory(parent)
