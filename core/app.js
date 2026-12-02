@@ -625,10 +625,10 @@ async function renderModules(){
 const releaseModuleIds=new Set(["kiwix","homebox","grocy","media","kolibri","meshmonitor","kopia","maps","routing","notes","tak"]);
 let moduleUpdateSignature="",moduleUpdateGeneration=0;
 function renderReleaseHistory(result,root,scope){
-  const changes=Array.isArray(result.changes)?result.changes:[];
-  if(!changes.length&&(!result.history_status||result.history_status==="not_needed"))return;
+  const changes=Array.isArray(result.changes)?result.changes.filter(row=>row.version!==result.latest_version):[];
+  if(!changes.length&&(!result.history_status||["not_needed","available"].includes(result.history_status)))return;
   const section=document.createElement("div"),heading=document.createElement("h4");
-  heading.textContent="Changes since "+scope;section.append(heading);
+  heading.textContent="Earlier releases since "+scope;section.append(heading);
   if(result.history_status!=="available"){
     const note=document.createElement("p");
     note.textContent="Release history may be incomplete. See the upstream release page for more details.";
