@@ -255,8 +255,10 @@ def apply_reviewed(call,old_archive,old_sha256,target_archive,target_commit,targ
     if os.geteuid()!=0 or Path("/etc/pve").exists() or update.shutil.which("pveversion"):
         raise ValueError("Use the installed Linux guest, not the hypervisor")
     root=update.assets.real_directory(update.ROOT)
-    if update.installed_release_version(root)!="0.8.26-dev":
-        raise ValueError("Expected the historical installation")
+    # The historical v1.0.0 tag predates the VERSION file. Its exact
+    # source digest and authenticated runtime version are checked below.
+    if (root/"core/VERSION").exists() or (root/"core/VERSION").is_symlink():
+        raise ValueError("Expected the historical installation without VERSION")
     if (root/".install-pending").exists() or (root/"recovery-install-plan.json").exists():
         raise ValueError("Complete installation or recovery first")
     staging=update.browser_staging()
