@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1
+- Show stable core release versions and official GitHub changelogs in System > Updates.
+- Prepare and install reviewed core updates with a choice to create a verified Kopia backup or skip a new backup. Independent applications remain running. Local rollback checkpoints are retained in either case.
+- Provide a one-time migration for the historical v1.0.0 installation, using the same reviewed update transaction and preserving existing application data.
+- Show official application release notes and image availability for reviewed publishers. Newer upstream releases are informational until compatibility and guided updates are approved.
+- Improve Marketplace discovery, including searchable regional map packs, and preserve existing offline content and household configuration.
+
+
 ## 0.8.26-dev
 - Add administrator update health view for Kiwix, separate guarded/manual/preparation history, rollback hold and local image identity, historical recovery evidence and future update preferences. No unattended dispatch. CI pending.
 - Add persistent Kiwix update preferences and weekly UTC maintenance-window reporting. No unattended dispatch; separate activation after acceptance is required. CI pending.
