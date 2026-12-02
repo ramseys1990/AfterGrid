@@ -461,3 +461,27 @@ def test_oci_archive_root_identity_is_bound_to_configuration(tmp_path,tamper):
         assert update.image_archive_identities(path,expected)==expected
         assert update.image_archive_identities(path,{'sha256:'+'f'*64})!=expected
         assert update.image_archive_identities(path)=={config['digest']}
+
+def test_future_approval_source_mismatch_refused_before_build(tmp_path,monkeypatch):
+    import json
+    path,_,entries=fixture(tmp_path)
+    entries["core/VERSION"]=b"1.10.0\n"
+    digest=archive(path,entries)
+    root=tmp_path/"installed"
+    update.extract_candidate(path,root,COMMIT,digest)
+    (root/".env").write_text("local")
+    record={"version":"1.10.0","commit":COMMIT,"archive_sha256":digest,
+            "source_sha256":"a"*64,"asset_id":123,"size":path.stat().st_size,"approval_commit":"e"*40}
+    prior={"core":{"image":"sha256:"+"1"*64},"worker":{"image":"sha256:"+"2"*64}}
+    monkeypatch.setattr(update.assets,"local_docker",lambda:"linux/amd64")
+    monkeypatch.setattr(update,"live_core",lambda root:prior)
+    monkeypatch.setattr(update,"build_candidate",lambda *a:pytest.fail("Build before source digest verification"))
+    with pytest.raises(ValueError,match="source digest differs"):
+        update.prepare(root,tmp_path/"updates",path,COMMIT,digest,expected_version="1.10.0",future_approval=record)
+    assert list((tmp_path/"updates").iterdir())==[]
+    record["source_sha256"]=update.candidate_source_digest(root)
+    monkeypatch.setattr(update,"build_candidate",lambda *a:{"core":{"image":"sha256:"+"3"*64},"worker":{"image":"sha256:"+"4"*64}})
+    candidate=update.prepare(root,tmp_path/"updates",path,COMMIT,digest,
+                             expected_version="1.10.0",future_approval=record)
+    plan=json.loads((candidate/"candidate.json").read_text())
+    assert plan["future_approval"]==record and plan["activated"] is False

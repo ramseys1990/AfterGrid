@@ -199,7 +199,7 @@ let searchReturn=null;
 function portalSearchEntries(){
   const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
   entries.push({label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
-  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
+  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
   entries.push(...portalModules.filter(m=>status?.admin||m.accessible).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
   return entries;
 }
@@ -268,7 +268,7 @@ function fragmentSection(){
 function syncPortal(name){
   const nav=$("ag-navigation");nav.hidden=name!=="dashboard";$("ag-sidebar-toggle").hidden=nav.hidden;$("ag-search-open").hidden=nav.hidden;if(name!=="dashboard"){closePortalSearch(false);return;}
   const role=status?.admin?"admin":"household";
-  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="health";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];$("ag-favorites").replaceChildren();selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
+  if(portalRole!==role){portalRole=role;portalSelection=null;resourceSelection=null;systemSelection="core";activitySelection="jobs";wizardStep="select";wizardReview=[];$("wizard-options").replaceChildren();$("wizard-message").textContent="";portalModules=[];$("ag-favorites").replaceChildren();selectedApplication=null;clearRevealedCredentials();$("catalog").replaceChildren();clearCatalogFilters();closePortalSearch(false);}
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   const signature=allowed.map(([id])=>id).join(",");
   if(nav.dataset.signature!==signature){
@@ -298,7 +298,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";renderModuleUpdateDashboard([]);$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -319,7 +319,7 @@ async function renderModules(){
     const modules=await api("/api/modules");
     if(roleAtRequest!==!!status?.admin)return;
     portalModules=modules.map(m=>({id:m.id,name:m.name,status:m.status,admin_only:m.admin_only,accessible:launchable(m)}));
-    renderModuleUpdateDashboard(modules);
+  renderModuleUpdateDashboard(modules);
     if(status.admin && status.selection_pending)renderWizard(modules);
     const openDetails=new Set([...$("catalog").querySelectorAll("article[id] details[open]")].map(d=>d.closest("article").id+"|"+d.querySelector("summary")?.textContent));
     const focusedFavorite=$("catalog").contains(document.activeElement)?document.activeElement.dataset.agFavorite:null;
@@ -703,7 +703,8 @@ $("module-update-check-all").addEventListener("click",async()=>{
     if(status?.admin&&generation===moduleUpdateGeneration)message.textContent="Release checks finished. Review each result.";
   }finally{if(generation===moduleUpdateGeneration)button.disabled=!rows.length;}
 });
-let reviewedUpdate=null,coreUpdateBusy=false;
+let reviewedUpdate=null,coreUpdateBusy=false,coreUpdateChoice=null;
+const coreStableVersion=/^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
 async function refreshCoreUpdate(){
   const button=$("core-update-refresh"),result=$("core-update-result");
   button.disabled=true;
@@ -716,7 +717,7 @@ async function refreshCoreUpdate(){
     controls.hidden=!r.activation_enabled&&!terminal;
     const selected=select.value;
     select.replaceChildren();
-    const stableVersion=/^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
+    const stableVersion=coreStableVersion;
     const releases=(r.releases||[]).filter(commit=>/^[a-f0-9]{40}$/.test(commit)&&stableVersion.test(r.release_versions?.[commit]||""));
     for(const commit of releases){
       const version=r.release_versions[commit];
@@ -726,9 +727,20 @@ async function refreshCoreUpdate(){
     $("core-update-installed").textContent=r.installed_version||"Unknown";
     const candidateVersion=r.candidate?.version;
     $("core-update-prepared").textContent=stableVersion.test(candidateVersion||"")?"Prepared update: AfterGrid "+candidateVersion:"";
-    $("core-update-prepare").disabled=coreUpdateBusy||!r.activation_enabled||!select.value||r.maintenance_active||!!r.prepare_state||!!r.candidate;
-    $("core-update-backup").disabled=coreUpdateBusy||!r.activation_enabled||!r.candidate||r.prepare_state!=="finished"||r.maintenance_active||!!r.apply_state||!!r.outcome;
-    $("core-update-apply").disabled=coreUpdateBusy||!r.activation_enabled||!r.candidate||r.prepare_state!=="finished"||r.phase!=="sealed"||!r.inventory_sha256||!!r.apply_state||!!r.outcome;
+    const readyToInstall=r.activation_enabled&&r.candidate&&r.prepare_state==="finished"&&!r.apply_state&&!r.outcome;
+    const idle=!r.maintenance_active&&r.phase==="idle"&&!r.host_reconciliation_required;
+    const fresh=r.activation_enabled&&idle&&!!select.value&&!r.prepare_state&&!r.candidate&&!r.apply_state&&!r.outcome;
+    const canChoose=idle&&(fresh||readyToInstall);
+    const backedUp=readyToInstall&&r.phase==="sealed"&&!!r.inventory_sha256;
+    const choice=coreUpdateChoice;
+    if(choice&&(!canChoose||choice.commit!==(r.candidate?.commit||select.value)||choice.digest!==(r.candidate?.candidate_sha256||null)))coreUpdateChoice=null;
+    select.disabled=coreUpdateBusy||!!r.candidate||!!coreUpdateChoice;
+    $("core-update-prepare").hidden=!canChoose||!!coreUpdateChoice;
+    $("core-update-prepare").disabled=coreUpdateBusy||!canChoose;
+    $("core-update-backup-choice").hidden=!canChoose||!coreUpdateChoice;
+    for(const id of ["core-update-backup","core-update-skip-backup","core-update-cancel-choice"])$(id).disabled=coreUpdateBusy||!canChoose||!coreUpdateChoice;
+    $("core-update-apply").hidden=!backedUp;
+    $("core-update-apply").disabled=coreUpdateBusy||!backedUp;
     $("core-update-release-maintenance").disabled=coreUpdateBusy||!terminal||r.phase!=="sealed";
     result.textContent=r.host_reconciliation_required
       ?"Update maintenance requires inspection. Do not retry or rebuild containers manually."
@@ -739,8 +751,8 @@ async function refreshCoreUpdate(){
       :r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection"?"Update attempt needs inspection; do not retry."
       :r.phase==="sealed"&&r.candidate?"Protected recovery inventory sealed. Review and install the prepared update."
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
-      :r.candidate?"Reviewed candidate prepared. Create and verify protected core backups."
-      :r.activation_enabled?(releases.length?"Choose a reviewed version to prepare.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
+      :r.candidate?"Update ready. Select Install update to continue."
+      :r.activation_enabled?(releases.length?"Choose a version to install.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
   }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin)result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";}
   finally{button.disabled=false;}
 }
@@ -761,7 +773,8 @@ $("core-update-discover").addEventListener("click",async()=>{
     $("core-release-link").href=r.release_url;
     details.hidden=false;
     await refreshCoreUpdate();
-    if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
+    if(r.approval_status==="unavailable")message.textContent+=" Update approval could not be checked.";
+    else if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
       message.textContent+=" Not yet approved for installation through this updater.";
   }catch(e){if(status?.admin)message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";}
   finally{button.disabled=false;}
@@ -773,22 +786,63 @@ function confirmCoreUpdate(trigger,message){
 async function coreUpdateAction(fn){
   if(coreUpdateBusy)return;
   coreUpdateBusy=true;
-  for(const id of ["core-update-prepare","core-update-backup","core-update-apply","core-update-release-maintenance"])$(id).disabled=true;
+  for(const id of ["core-update-prepare","core-update-backup","core-update-skip-backup","core-update-cancel-choice","core-update-apply","core-update-release-maintenance","core-update-release","core-update-discover","core-update-refresh"])$(id).disabled=true;
   try{await fn();coreUpdateBusy=false;await refreshCoreUpdate();}
   catch(e){reviewedUpdate=null;$("core-update-result").textContent="Update step not confirmed: "+e.message+". Refresh status before any further action.";}
-  finally{coreUpdateBusy=false;}
+  finally{coreUpdateBusy=false;$("core-update-discover").disabled=false;$("core-update-refresh").disabled=false;}
 }
-$("core-update-prepare").addEventListener("click",async event=>{
-  const commit=$("core-update-release").value;
-  const version=reviewedUpdate?.release_versions?.[commit];
-  if(!reviewedUpdate?.releases?.includes(commit)||! /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/.test(version||"")||!await confirmCoreUpdate(event.currentTarget,"Prepare AfterGrid "+version+"? Your running applications will not be stopped."))return;
-  await coreUpdateAction(async()=>{
-    await api("/api/admin/core-update/prepare",{commit,confirmed:true});
-  });
+function closeCoreUpdateChoice(){
+  coreUpdateChoice=null;
+  $("core-update-backup-choice").hidden=true;
+}
+$("core-update-prepare").addEventListener("click",()=>{
+  const r=reviewedUpdate,commit=r?.candidate?.commit||$("core-update-release").value;
+  const version=r?.candidate?.version||r?.release_versions?.[commit];
+  if(coreUpdateBusy||!status?.admin||!r?.activation_enabled||r.maintenance_active||r.phase!=="idle"||
+      r.apply_state||r.outcome||!(/^[a-f0-9]{40}$/).test(commit||"")||!coreStableVersion.test(version||""))return;
+  if(r.candidate?r.prepare_state!=="finished":r.prepare_state||!r.releases?.includes(commit))return;
+  coreUpdateChoice={commit,version,digest:r.candidate?.candidate_sha256||null};
+  $("core-update-choice-text").textContent="Back up before installing AfterGrid "+version+"? Other applications will keep running.";
+  $("core-update-release").disabled=true;
+  $("core-update-prepare").hidden=true;
+  $("core-update-backup-choice").hidden=false;
+  for(const id of ["core-update-backup","core-update-skip-backup","core-update-cancel-choice"])$(id).disabled=false;
+  $("core-update-backup").focus();
 });
+$("core-update-cancel-choice").addEventListener("click",async()=>{
+  if(coreUpdateBusy)return;
+  closeCoreUpdateChoice();
+  await refreshCoreUpdate();
+  if(!$("core-update-prepare").hidden)$("core-update-prepare").focus();
+});
+async function guidedCoreStatus(){
+  if(!status?.admin)throw Error("Administrator session ended");
+  const r=await api("/api/admin/core-update/status");
+  if(!status?.admin||!r.activation_enabled||r.host_reconciliation_required||r.apply_state||r.outcome)
+    throw Error("Update is unavailable or needs inspection");
+  return r;
+}
+function matchesGuidedCandidate(r,choice){
+  return r.prepare_state==="finished"&&r.candidate?.commit===choice.commit&&
+    r.candidate?.version===choice.version&&/^[a-f0-9]{64}$/.test(r.candidate?.candidate_sha256||"")&&
+    (!choice.digest||r.candidate.candidate_sha256===choice.digest);
+}
+async function waitGuidedCandidate(choice){
+  for(let i=0;i<360;i++){
+    const r=await guidedCoreStatus();
+    if(r.maintenance_active||r.phase!=="idle")throw Error("Maintenance changed during preparation");
+    if(matchesGuidedCandidate(r,choice))return r;
+    if(r.prepare_state==="failed"||r.prepare_state==="finished"||
+       (r.candidate&&r.candidate.commit!==choice.commit))throw Error("Preparation did not confirm the selected release");
+    $("core-update-result").textContent="Preparing AfterGrid "+choice.version+"…";
+    await new Promise(resolve=>setTimeout(resolve,5000));
+  }
+  throw Error("Preparation is still pending; inspect status before continuing");
+}
 async function waitCoreBackup(id,label){
   if(!Number.isInteger(id)||id<=0)throw Error("Unexpected backup job");
   for(let i=0;i<180;i++){
+    if(!status?.admin)throw Error("Administrator session ended");
     $("core-update-result").textContent=label+" — checking job "+id;
     const jobs=await api("/api/admin/jobs");
     const job=jobs.find(row=>row.id===id);
@@ -799,21 +853,55 @@ async function waitCoreBackup(id,label){
   }
   throw Error(label+" still pending; inspect activity");
 }
-$("core-update-backup").addEventListener("click",async event=>{
-  if(!reviewedUpdate?.candidate||!await confirmCoreUpdate(event.currentTarget,"Create protected core and worker backups and verify isolated restoration? Confirm Kopia is connected and its recovery password is saved off-server."))return;
+async function guidedCoreInstall(choice,skipBackup){
   await coreUpdateAction(async()=>{
-    await api("/api/admin/recovery-maintenance/begin",{modules:[],confirmed:true});
-    for(const key of ["core","worker"]){
-      let job=await api("/api/admin/backups/protected-snapshot",{key,confirmed:true});
-      await waitCoreBackup(job.id,"Protected "+key+" snapshot");
-      job=await api("/api/admin/backups/"+key+"/verify-snapshot",{confirmed:true});
-      await waitCoreBackup(job.id,"Verify "+key+" snapshot");
+    closeCoreUpdateChoice();
+    let r=await guidedCoreStatus();
+    if(r.maintenance_active||r.phase!=="idle")throw Error("Maintenance already active");
+    if(choice.digest){
+      if(!matchesGuidedCandidate(r,choice))throw Error("Prepared release changed");
+    }else{
+      if(r.candidate||r.prepare_state||!r.releases?.includes(choice.commit)||r.release_versions?.[choice.commit]!==choice.version)
+        throw Error("Selected release is no longer available");
+      $("core-update-result").textContent="Preparing AfterGrid "+choice.version+"…";
+      await api("/api/admin/core-update/prepare",{commit:choice.commit,confirmed:true});
+      r=await waitGuidedCandidate(choice);
     }
-    const job=await api("/api/admin/backups/recovery-manifest",{confirmed:true});
-    await waitCoreBackup(job.id,"Recovery inventory");
-    await api("/api/admin/recovery-maintenance/seal",{confirmed:true});
+    const exact={...choice,digest:r.candidate.candidate_sha256};
+    if(!skipBackup){
+      $("core-update-result").textContent="Creating and verifying your backup…";
+      await api("/api/admin/recovery-maintenance/begin",{modules:[],confirmed:true});
+      for(const key of ["core","worker"]){
+        let job=await api("/api/admin/backups/protected-snapshot",{key,confirmed:true});
+        await waitCoreBackup(job.id,"Protected "+key+" snapshot");
+        job=await api("/api/admin/backups/"+key+"/verify-snapshot",{confirmed:true});
+        await waitCoreBackup(job.id,"Verify "+key+" snapshot");
+      }
+      const job=await api("/api/admin/backups/recovery-manifest",{confirmed:true});
+      await waitCoreBackup(job.id,"Recovery inventory");
+      await api("/api/admin/recovery-maintenance/seal",{confirmed:true});
+    }
+    r=await guidedCoreStatus();
+    if(!matchesGuidedCandidate(r,exact)||(skipBackup?(r.phase!=="idle"||r.maintenance_active):
+        (r.phase!=="sealed"||!r.maintenance_active||!(/^[a-f0-9]{64}$/).test(r.inventory_sha256||""))))
+      throw Error("Prepared release or maintenance changed before installation");
+    $("core-update-result").textContent="Submitting update. Refresh status after reconnecting; do not retry.";
+    const payload={candidate_sha256:exact.digest,confirmed:true};
+    if(skipBackup)payload.skip_backup=true;else payload.inventory_sha256=r.inventory_sha256;
+    await api("/api/admin/core-update/apply",payload);
   });
-});
+}
+for(const [id,skipBackup] of [["core-update-backup",false],["core-update-skip-backup",true]]){
+  $(id).addEventListener("click",async event=>{
+    const choice=coreUpdateChoice;
+    if(!choice||!status?.admin||coreUpdateBusy)return;
+    const message=skipBackup?
+      "Install AfterGrid "+choice.version+" without a new backup? Local rollback is still available but does not protect against disk loss.":
+      "Back up and install AfterGrid "+choice.version+"? Confirm Kopia is connected and its recovery password is saved off-server.";
+    if(!await confirmCoreUpdate(event.currentTarget,message)||coreUpdateChoice!==choice)return;
+    await guidedCoreInstall(choice,skipBackup);
+  });
+}
 $("core-update-apply").addEventListener("click",async event=>{
   const r=reviewedUpdate;
   if(!r?.candidate||!r.inventory_sha256||!await confirmCoreUpdate(event.currentTarget,"Install the prepared reviewed update? The portal and application manager will restart. Do not retry if the browser disconnects."))return;
