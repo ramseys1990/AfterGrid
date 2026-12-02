@@ -621,7 +621,10 @@ The fixture checks actual native Docker retirement using exited fixed-name
 stand-ins, not actual worker-dispatched executors. The installed production
 gate remains disabled; skip admission and final HTTP maintenance release
 are fixture-assisted. Do not claim a combined real browser-to-worker
-acceptance or release publication from this test. Native results are pending.
+acceptance or release publication from this test. Exact head 77b121fb passed
+Core run 46911485585 (635 passed, 1 skipped) and UI run 46911485842;
+the native logs confirm both upgrades and retained Kiwix/Kopia availability.
+Merged #182 as 9ea378ee.
 
 ### Historical v1.0.0 compatibility (U7)
 
@@ -653,3 +656,14 @@ identity and routing graph retention. The historical installed updater cannot
 supply its own release gate, so the bridge requires a separately reviewed
 bootstrap from the target's tools. Do not offer an untested console command
 or publish an update as compatible until that path has passed native tests.
+
+The new `scripts/legacy_bridge.py` is a read-only preflight, not an installer.
+It requires independently reviewed archive SHA-256 values for the historical
+commit and exact target commit. It compares the entire installed build context
+with the historical archive, refuses Compose changes or unexpected module
+changes, and verifies both reviewed routing-script blob identities and mode.
+It reports the source digests and target version, never authorization to
+activate. CI constructs archives from the actual fixed historical Git commit
+and the checked-out candidate. This does not verify installed image identity,
+maintenance admission, graph data, or migration/rollback at runtime. No
+operator command for a real installation is offered yet.
