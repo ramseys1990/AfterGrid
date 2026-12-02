@@ -62,7 +62,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
+    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases
 
 ROOT = Path(__file__).parent
 APP_VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
@@ -1998,8 +1998,17 @@ def create_app(data_dir=None):
         same_origin(request)
         if recovery_core_only or recovery_offline:
             raise HTTPException(409,"Release discovery unavailable during recovery")
-        try:return core_releases.discover(api.version)
+        try:result=core_releases.discover(api.version)
         except ValueError:raise HTTPException(503,"Cannot check GitHub releases right now") from None
+        try:
+            code,approval=call("/core-update/discover",{},timeout=75)
+            if code!=200 or not isinstance(approval,dict):raise WorkerUnavailable("Approval unavailable")
+            result["approval_status"]="checked" if approval.get("activation_enabled") is True else "disabled"
+            result["approved_version"]=approval.get("approved_version")
+        except WorkerUnavailable:
+            result["approval_status"]="unavailable"
+            result["approved_version"]=None
+        return result
 
     class CoreUpdatePreparation(RepositoryConfirmation):
         commit: str = Field(pattern=r"^[a-f0-9]{40}$")
