@@ -139,3 +139,32 @@ def test_forged_historical_tree_refused_even_if_installed_matches(sources):
     with pytest.raises(ValueError,match="Historical archive does not match"):
         bridge._transition_routing_script(installed,historical,target,forward=True)
     assert bridge.git_blob(installed/"modules/routing/build.sh")==bridge.OLD_BLOB
+
+
+def test_skip_claim_requires_exact_idle_historical_capture():
+    capture={"format":1,"phase":"capturing","owner":"a"*64,"modules":[],"baseline_job":7}
+    plan={"prepared_at":100}
+    assert bridge._skip_claim_value(capture,plan,"b"*64,7,110,confirmed=True,backup_mode="skip")=={
+        "format":1,"phase":"updating","modules":[],"backup_mode":"skip","baseline_job":7,
+        "candidate_sha256":"b"*64,"claimed_at":110}
+    assert capture["phase"]=="capturing"
+
+
+@pytest.mark.parametrize("change",[
+    {"phase":"sealed"},{"phase":"updating"},{"modules":["kiwix"]},{"baseline_job":8},
+    {"baseline_job":True},{"owner":"bad"},{"format":True},{"inventory_sha256":"a"*64},
+])
+def test_skip_claim_refuses_other_maintenance_or_worker_activity(change):
+    capture={"format":1,"phase":"capturing","owner":"a"*64,"modules":[],"baseline_job":7,**change}
+    with pytest.raises(ValueError):bridge._skip_claim_value(capture,{"prepared_at":100},"b"*64,7,110,
+                                                           confirmed=True,backup_mode="skip")
+
+
+@pytest.mark.parametrize("confirmed,mode,digest,now",[
+    (False,"skip","b"*64,110),(1,"skip","b"*64,110),(True,"backup","b"*64,110),
+    (True,None,"b"*64,110),(True,"skip","bad",110),(True,"skip","b"*64,99),
+])
+def test_skip_claim_requires_explicit_choice_and_prepared_identity(confirmed,mode,digest,now):
+    capture={"format":1,"phase":"capturing","owner":"a"*64,"modules":[],"baseline_job":7}
+    with pytest.raises(ValueError):bridge._skip_claim_value(capture,{"prepared_at":100},digest,7,now,
+                                                           confirmed=confirmed,backup_mode=mode)
