@@ -489,6 +489,47 @@ installation, guided orchestration, terminal cleanup and consecutive upgrade
 acceptance remain outstanding. No live appliance changes or actual release
 publication are implied.
 
+### Guided core installation
+
+Choose a version, select **Install update**, and choose **Back up first
+(recommended)**, **Skip backup and install**, or **Cancel**. The choice is
+made before preparation; nothing is downloaded or backed up until confirmed.
+The existing browser workflow checks the exact selected release, starts
+preparation once, waits for the matching candidate receipt, and creates and
+verifies protected Kopia backups only when requested. It submits the same
+exact candidate and either the sealed inventory digest or the explicit skip
+flag. Internal stopped-state checkpoints and prior-image retention are still
+mandatory rollback safeguards, not independent disaster-recovery backups.
+
+No separate daemon, scheduler or durable browser task is introduced. Keep
+the browser open during preparation and optional backup; if interrupted,
+inspect status and explicitly continue from a prepared candidate or a sealed
+capture. A failed or interrupted requested backup never silently falls back
+to skipping. A changed candidate, lost authorization, unexpected maintenance
+state or ambiguous installation submission stops the flow; do not retry a
+possibly accepted mutation. Existing maintenance completion stays explicit.
+The server retains authoritative admission and rollback checks. Browser
+regressions exercise cancellation, guided skip and failed backup refusal;
+native successive update and rollback acceptance is still required before
+enabling production execution.
+
+### Successive native upgrade acceptance
+
+The existing exclusive disposable guided recovery fixture now builds two
+distinct candidate versions from its reviewed build context, promotes them
+in sequence, verifies runtime and installed source versions after recreation,
+and observes Kiwix and Kopia container identity and reader availability
+throughout. The first upgrade uses real protected snapshots and isolated
+verification. The second uses the exact skip-backup maintenance marker and
+requires the unchanged worker job baseline plus native local checkpoint
+and promotion evidence. Prior interrupted rollback tests remain in place.
+
+The skip marker is constructed by the disposable fixture, not a production
+browser request. Browser admission, guided choices and terminal executor
+cleanup have separate regression coverage. This test does not publish
+synthetic versions or turn on production execution. The native run must pass
+before claiming the successive version transition verified.
+
 ### Terminal cleanup for consecutive core updates
 
 Finish maintenance now requires successful retirement of the exact completed
