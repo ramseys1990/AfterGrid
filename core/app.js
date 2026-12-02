@@ -677,7 +677,8 @@ $("core-update-discover").addEventListener("click",async()=>{
     $("core-release-link").href=r.release_url;
     details.hidden=false;
     await refreshCoreUpdate();
-    if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
+    if(r.approval_status==="unavailable")message.textContent+=" Update approval could not be checked.";
+    else if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
       message.textContent+=" Not yet approved for installation through this updater.";
   }catch(e){if(status?.admin)message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";}
   finally{button.disabled=false;}

@@ -25,12 +25,14 @@ def portal(tmp_path, monkeypatch):
     dispatch = {"code": 202}
     marker = tmp_path / "recovery-maintenance.json"
 
-    def call(path, payload=None):
+    def call(path, payload=None, timeout=20):
         calls.append((path, payload))
         if path == "/jobs":
             return 200, [{"id": 5, "state": "succeeded"}]
         if path == "/recovery-manifest":
             return 200, inventory
+        if path == "/core-update/discover":
+            return 200, {"activation_enabled":True,"approved_version":"1.10.0"}
         if path == "/core-update/status":
             return 200, ready
         if path == "/core-update/prepare":
@@ -119,9 +121,12 @@ def test_release_discovery_is_admin_same_origin_and_advisory(portal,monkeypatch)
     sign_in(client)
     assert client.post(path,json={}).status_code==403
     assert not discovered
-    assert client.post(path,headers=ORIGIN,json={}).json()["latest_version"]=="1.10.0"
+    response=client.post(path,headers=ORIGIN,json={}).json()
+    assert response["latest_version"]=="1.10.0"
+    assert response["approval_status"]=="checked" and response["approved_version"]=="1.10.0"
     assert discovered==[core_app.APP_VERSION]
-    assert not any(p.startswith("/core-update/") for p,_ in calls)
+    assert ("/core-update/discover",{}) in calls
+    assert not any(p in {"/core-update/prepare","/core-update/apply"} for p,_ in calls)
     def unavailable(*a):raise ValueError("offline")
     monkeypatch.setattr(core_app.core_releases,"discover",unavailable)
     assert client.post(path,headers=ORIGIN,json={}).status_code==503

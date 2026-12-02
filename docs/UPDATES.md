@@ -461,3 +461,30 @@ The next slice must wire explicit online discovery to the worker's fixed
 preparation request, preserve offline status/activation, and handle successful
 terminal cleanup safely for consecutive updates. No native published-release
 build or live installation is claimed here.
+
+### Browser-approved release selection
+
+The explicit core release check also asks the existing worker to check the
+reviewed GitHub approval. The fixed helper has network access only for this
+check, no Docker socket, a read-only installation mount and private staging.
+It replaces its cached offer only after validating the exact release. Failed
+checks invalidate the offer, not an already prepared candidate. Local status
+reads that private cache without network access; it omits releases that are
+not newer than the installed version. Approval status unavailable is distinct
+from a release that is published but not approved.
+
+The browser selects the semantic version; only the exact commit is sent.
+The worker verifies that the commit is offered before starting the fixed
+preparation helper. Preparation independently rechecks the entire approval
+against GitHub before download and before build, verifies the exact bytes and
+source, retains previous images, and publishes the private candidate receipt.
+Offline execution retains its independent maintenance, backup-choice,
+checkpoint, trial and rollback gates. Existing compiled approvals remain
+supported during the transition. Neither an arbitrary commit nor a cached
+offer alone authorizes execution.
+
+Production remains disabled and the release approval file remains null.
+This slice connects discovery to the existing controls; native browser
+installation, guided orchestration, terminal cleanup and consecutive upgrade
+acceptance remain outstanding. No live appliance changes or actual release
+publication are implied.
