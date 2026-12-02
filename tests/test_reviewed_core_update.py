@@ -29,7 +29,7 @@ def prepared(tmp_path, monkeypatch):
     monkeypatch.setattr(update.shutil,"which",lambda name:None)
     monkeypatch.setattr(update,"PRODUCTION_EXECUTION_ENABLED",True)
     monkeypatch.setattr(update,"APPROVED_CORE_RELEASES",{commit:{
-        "archive_sha256":plan["archive_sha256"],"source_sha256":plan["source_sha256"]}})
+        "version":"1.2.0","archive_sha256":plan["archive_sha256"],"source_sha256":plan["source_sha256"]}})
     monkeypatch.setattr(update,"check_candidate_source",lambda *args:None)
     monkeypatch.setattr(update,"check_activation",lambda *args:None)
     monkeypatch.setattr(update.assets,"docker",lambda *a,**k:pytest.fail("Unexpected Docker action"))
