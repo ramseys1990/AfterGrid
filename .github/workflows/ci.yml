@@ -32,6 +32,26 @@ jobs:
             --target-archive "$tmp/target.tar.gz" --target-commit "$target" --target-sha256 "$(sha256sum "$tmp/target.tar.gz" | cut -d ' ' -f1)" > "$tmp/preflight.json"
           python -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["source_compatible_for_reviewed_bridge"] and not x["activation_authorized"]; print(json.dumps(x,sort_keys=True))' "$tmp/preflight.json"
           cmp "$tmp/installed/modules/routing/build.sh" <(git show "$old:modules/routing/build.sh")
+          mkdir "$tmp/historical" "$tmp/target"
+          tar -xzf "$tmp/old.tar.gz" --strip-components=1 -C "$tmp/historical"
+          tar -xzf "$tmp/target.tar.gz" --strip-components=1 -C "$tmp/target"
+          python - "$tmp" <<'PY'
+          from pathlib import Path
+          import sys
+          from scripts import legacy_bridge as bridge
+          root=Path(sys.argv[1])
+          installed,historical,target=(root/name for name in ("installed","historical","target"))
+          before=bridge.update.candidate_source_digest(installed)
+          data=installed/"content/routing/retained-fixture.gph"
+          data.parent.mkdir(parents=True,exist_ok=True)
+          data.write_bytes(b"retained graph fixture")
+          assert bridge._transition_routing_script(installed,historical,target,forward=True)["routing_migrated"]
+          assert bridge.update.check_scope(installed,target)
+          assert not bridge._transition_routing_script(installed,historical,target,forward=False)["routing_migrated"]
+          assert bridge.update.candidate_source_digest(installed)==before
+          assert data.read_bytes()==b"retained graph fixture"
+          print("Exact historical routing source transition and restoration passed; fixture data unchanged.")
+          PY
       - run: python recovery_prepare.py --help && python recovery_assets.py --help && python recovery_install.py --help && python recovery_data.py --help && python recover.py --help && python core_update.py --help
       - name: Native Docker image archive fixture
         shell: bash
