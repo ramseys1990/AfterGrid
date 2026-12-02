@@ -112,6 +112,20 @@ jobs:
             export_args+=("$RUNNER_TEMP/aftergrid-recovery-acceptance")
           fi
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 AFTERGRID_ACCEPTANCE_COMMIT="$GITHUB_SHA" python3 tests/recovery_guided_smoke.py "$fixture" "${export_args[@]}"
+      - name: Native historical bridge rollback and promotion
+        if: github.head_ref == 'updates/legacy-bridge-preflight' || github.ref == 'refs/heads/updates/legacy-bridge-preflight'
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=35c1c48508a93fe0a3c9f34d0e40239dd028ae8e
+          target=$(git rev-parse HEAD)
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git fetch --no-tags --depth=1 origin "$old"
+          git archive --format=tar --prefix="AfterGrid-$old/" "$old" | gzip -n > "$tmp/old.tar.gz"
+          git archive --format=tar --prefix="AfterGrid-$target/" "$target" | gzip -n > "$tmp/target.tar.gz"
+          sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 tests/legacy_bridge_native_smoke.py "$tmp/old.tar.gz" "$tmp/target.tar.gz" "$target"
       - name: Actual disconnected Kiwix image prerequisite acceptance
         if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm6/reader-browser-workflow' && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 15
