@@ -30,6 +30,21 @@ IMAGE=re.compile(r"sha256:[a-f0-9]{64}")
 # browser-provided checksum can authorize a release.
 PRODUCTION_EXECUTION_ENABLED=False
 APPROVED_CORE_RELEASES={}
+STABLE_VERSION=re.compile(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})")
+
+
+def approved_release(commit):
+    """Release label and executable identity are bound in the same reviewed record."""
+    if not isinstance(commit,str) or not COMMIT.fullmatch(commit):return None
+    record=APPROVED_CORE_RELEASES.get(commit)
+    if (not isinstance(record,dict) or set(record)!={"version","archive_sha256","source_sha256"}
+        or not isinstance(record["version"],str) or not STABLE_VERSION.fullmatch(record["version"])
+        or any(not isinstance(record[k],str) or not SHA.fullmatch(record[k]) for k in ("archive_sha256","source_sha256"))):
+        return None
+    # Refuse ambiguity even when the other record is malformed.
+    if sum(isinstance(x,dict) and x.get("version")==record["version"] for x in APPROVED_CORE_RELEASES.values())!=1:
+        return None
+    return record
 
 
 def extract_candidate(archive, destination, commit, checksum):
@@ -808,10 +823,8 @@ def production_scope(root,candidate):
     if (plan.get("format")!=1 or plan.get("activated") is not False or plan.get("root")!=str(root)
         or not re.fullmatch(re.escape(commit)+r"-[a-f0-9]{12}",candidate.name)):
         raise ValueError("Candidate does not match installed release scope")
-    approved=APPROVED_CORE_RELEASES.get(commit)
-    if (not isinstance(approved,dict) or set(approved)!={"archive_sha256","source_sha256"}
-        or any(not isinstance(approved[k],str) or not SHA.fullmatch(approved[k]) or plan.get(k)!=approved[k]
-               for k in ("archive_sha256","source_sha256"))):
+    approved=approved_release(commit)
+    if (approved is None or any(plan.get(k)!=approved[k] for k in ("archive_sha256","source_sha256"))):
         raise ValueError("Release is not approved for production execution")
     check_candidate_source(candidate,plan)
     return root,candidate
@@ -1534,10 +1547,8 @@ def execute_reviewed_update(root,candidate,expected_digest,*,detached=False):
 def browser_releases():
     if PRODUCTION_EXECUTION_ENABLED is not True:
         return []
-    return sorted(commit for commit,record in APPROVED_CORE_RELEASES.items()
-                  if COMMIT.fullmatch(commit) and isinstance(record,dict)
-                  and set(record)=={"archive_sha256","source_sha256"}
-                  and all(isinstance(v,str) and SHA.fullmatch(v) for v in record.values()))
+    return sorted((commit for commit in APPROVED_CORE_RELEASES if approved_release(commit) is not None),
+                  key=lambda commit:tuple(map(int,approved_release(commit)["version"].split("."))),reverse=True)
 
 
 def browser_staging():
@@ -1601,11 +1612,14 @@ def browser_prepare(commit):
 
 def browser_status():
     releases=browser_releases()
-    result={"activation_enabled":bool(releases),"releases":releases,"candidate":None,"outcome":None}
+    result={"activation_enabled":bool(releases),"releases":releases,
+            "release_versions":{commit:approved_release(commit)["version"] for commit in releases},
+            "candidate":None,"outcome":None}
     if not releases:return result
     try:candidate,digest=browser_candidate()
     except FileNotFoundError:return result
-    result["candidate"]={"commit":candidate.name.split("-")[0],"candidate_sha256":digest}
+    commit=candidate.name.split("-")[0]
+    result["candidate"]={"commit":commit,"version":approved_release(commit)["version"],"candidate_sha256":digest}
     path=candidate/"production-dispatch.json"
     if path.exists() or path.is_symlink():
         record=read_json_private(path)
