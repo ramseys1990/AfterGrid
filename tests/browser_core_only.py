@@ -427,7 +427,19 @@ def main():
                     expect(page.locator("#core-update-installed")).to_have_text("1.0.0")
                     expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
                     assert page.locator("#core-update-release").input_value()==release
+                    page.route("**/api/admin/core-update/discover",lambda route:route.fulfill(json={
+                        "installed_version":"1.0.0","latest_version":"1.2.0","comparison":"newer",
+                        "notes":"<b>Plain text release notes</b>","notes_truncated":False,
+                        "release_url":"https://github.com/ramseys1990/AfterGrid/releases/tag/v1.2.0"}))
+                    page.locator("#core-update-discover").click()
+                    expect(page.locator("#core-release-status")).to_contain_text("Not yet approved")
+                    expect(page.locator("#core-release-status")).to_contain_text("1.2.0")
+                    page.locator("#core-release-notes summary").click()
+                    expect(page.locator("#core-release-notes-text")).to_have_text("<b>Plain text release notes</b>")
+                    expect(page.locator("#core-release-notes-text b")).to_have_count(0)
+                    expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
                     shot("mobile-versioned-core-update")
+                    page.unroute("**/api/admin/core-update/discover")
                     prepare = page.locator("#core-update-prepare")
                     dialog = page.get_by_role("dialog", name="Prepare reviewed update")
                     cancel = dialog.get_by_role("button", name="Cancel")
@@ -447,6 +459,32 @@ def main():
                     expect(dialog).to_be_hidden()
                     assert update_requests == [{"commit": release, "confirmed": True}]
                     page.unroute("**/api/admin/core-update/prepare")
+                    page.unroute("**/api/admin/core-update/status")
+                    prepared_digest="b"*64
+                    skip_requests=[]
+                    def record_skip(route):
+                        skip_requests.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"accepted":True})
+                    page.route("**/api/admin/core-update/status",lambda route:route.fulfill(json={
+                        "activation_enabled":True,"releases":[release],"release_versions":{release:"1.1.0"},
+                        "installed_version":"1.0.0","phase":"idle","prepare_state":"finished",
+                        "candidate":{"version":"1.1.0","candidate_sha256":prepared_digest}}))
+                    page.route("**/api/admin/core-update/apply",record_skip)
+                    page.locator("#core-update-refresh").click()
+                    expect(page.locator("#core-update-backup")).to_be_enabled()
+                    expect(page.locator("#core-update-skip-backup")).to_be_enabled()
+                    expect(page.locator("#core-update-apply")).to_be_disabled()
+                    shot("mobile-optional-core-backup")
+                    page.locator("#core-update-skip-backup").click()
+                    dialog=page.get_by_role("dialog",name="Skip backup and install")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    expect(dialog).to_be_hidden()
+                    assert not skip_requests
+                    page.locator("#core-update-skip-backup").click()
+                    with page.expect_response("**/api/admin/core-update/apply"):
+                        dialog.get_by_role("button",name="Skip backup and install").click()
+                    assert skip_requests==[{"candidate_sha256":prepared_digest,"skip_backup":True,"confirmed":True}]
+                    page.unroute("**/api/admin/core-update/apply")
                     page.unroute("**/api/admin/core-update/status")
                     page.locator('[data-ag-system-tab="recovery"]').click()
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()

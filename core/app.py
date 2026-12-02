@@ -45,7 +45,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases
 except ImportError:
     from worker_client import call, WorkerUnavailable, READER_LIMIT, upload_reader, download_reader
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -1967,7 +1967,8 @@ def create_app(data_dir=None):
 
     class CoreUpdateClaim(RepositoryConfirmation):
         candidate_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-        inventory_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+        inventory_sha256: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
+        skip_backup: bool = Field(default=False,strict=True)
 
     @api.get("/api/admin/core-update/status")
     def core_update_status(request: Request):
@@ -1990,6 +1991,15 @@ def create_app(data_dir=None):
                 "inventory_sha256":active.get("inventory_sha256") if active and phase=="sealed" else None,
                 "affected_services":["core","worker"],"optional_applications_stopped":False,
                 "message":"Reviewed core update status" if info["activation_enabled"] else "Core update activation is not released; no changes can be initiated from this dashboard."}
+
+    @api.post("/api/admin/core-update/discover")
+    def discover_core_update(request: Request):
+        require_admin(request)
+        same_origin(request)
+        if recovery_core_only or recovery_offline:
+            raise HTTPException(409,"Release discovery unavailable during recovery")
+        try:return core_releases.discover(api.version)
+        except ValueError:raise HTTPException(503,"Cannot check GitHub releases right now") from None
 
     class CoreUpdatePreparation(RepositoryConfirmation):
         commit: str = Field(pattern=r"^[a-f0-9]{40}$")
@@ -2017,7 +2027,15 @@ def create_app(data_dir=None):
             or value["candidate"].get("candidate_sha256")!=payload.candidate_sha256
             or value.get("prepare_state")!="finished" or value.get("apply_state") or value.get("outcome")):
             raise HTTPException(409,"Prepared approved candidate required")
-        claim_core_update(payload,request)
+        if payload.skip_backup:
+            if not payload.confirmed or payload.inventory_sha256 is not None or maintenance() is not None:
+                raise HTTPException(409,"Explicit skip confirmation and idle maintenance required")
+            rows=maintenance_idle()
+            save_maintenance({"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
+                              "baseline_job":max((row["id"] for row in rows),default=0),
+                              "candidate_sha256":payload.candidate_sha256,"claimed_at":int(time.time())})
+        else:
+            claim_core_update(payload,request)
         try:code,result=call("/core-update/apply",{"candidate_sha256":payload.candidate_sha256})
         except WorkerUnavailable:raise HTTPException(503,"Update start not confirmed; keep maintenance held and inspect status") from None
         if code!=202:raise HTTPException(409,"Update start not confirmed; keep maintenance held and inspect status")
@@ -2028,7 +2046,7 @@ def create_app(data_dir=None):
         require_admin(request)
         same_origin(request)
         active=maintenance()
-        if (not payload.confirmed or not active or active["phase"]!="sealed"
+        if (payload.skip_backup or payload.inventory_sha256 is None or not payload.confirmed or not active or active["phase"]!="sealed"
             or active.get("modules")!=[] or active.get("inventory_sha256")!=payload.inventory_sha256):
             raise HTTPException(409,"Matching sealed core-only recovery capture required")
         rows=maintenance_idle()

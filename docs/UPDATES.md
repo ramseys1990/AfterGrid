@@ -370,6 +370,41 @@ compatibility and lifecycle review.
 The old v1.0.0 tag remains untouched. No new version is selected or released
 by adding this workflow. No release draft has been dispatched yet.
 
+### Published release discovery
+
+The System > Core updates screen now has an explicit Check for updates action.
+The core queries only the fixed public AfterGrid GitHub latest-release API,
+using the existing bounded no-proxy/no-redirect transport. It accepts only
+published stable vX.Y.Z tags and compares numeric version components (a stable
+version sorts after the same -dev version). Notes are bounded plain text,
+with a fixed GitHub release link. Network failure is unavailable, not an
+up-to-date result. No polling, persistent cache, new service, executable
+authorization, asset download or update occurs. The existing local Refresh
+status action remains usable offline. Recovery and maintenance deny online
+discovery. Published releases and locally reviewed install options remain
+distinct; future exact-release admission and successive-update validation
+are separate follow-ons.
+
+### Optional pre-update backup (operator requirement)
+
+Before installing a prepared core update, ask whether to create a new Kopia
+backup. **Back up first (recommended)** retains the existing protected snapshot
+and isolated restore verification workflow. **Skip backup and install** requires
+an explicit confirmation and does not require a configured Kopia repository,
+create a new Kopia snapshot, or pretend one exists. Cancel makes no changes.
+The administrator's decision applies to this update only.
+
+Both paths retain exact release verification, idle maintenance admission,
+previous images, and mandatory internal local state checkpoints used by the
+isolated trial, promotion and rollback transaction. These checkpoints are
+not independent disaster-recovery backups; the skip choice warns that disk or
+appliance loss is not covered. Failed or ambiguous execution remains held for
+inspection; no blind retry or fallback to skipping a requested failed backup.
+The skip claim is separately recorded, bound to the candidate and worker job
+baseline, and rechecked before trial and promotion. Tests cover the API,
+worker admission and rendered choice; actual native skip-path promotion and
+rollback acceptance must pass before production release activation.
+
 ### Future-release approval: fixed publisher, separate reviewed record
 
 A normal installed updater must not require its executable to contain every
