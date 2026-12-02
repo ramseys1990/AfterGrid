@@ -106,3 +106,22 @@ def test_apply_claim_survives_reconnection_and_failed_dispatch(portal, dispatch_
         assert reconnected.post("/api/admin/recovery-maintenance/release", json={
             "confirmed": True}, headers=ORIGIN).status_code == 409
     assert calls.count(("/core-update/apply", {"candidate_sha256": DIGEST})) == 1
+
+def test_release_discovery_is_admin_same_origin_and_advisory(portal,monkeypatch):
+    client,calls,ready,_,marker,_=portal
+    discovered=[]
+    def discover(installed):
+        discovered.append(installed)
+        return {"installed_version":installed,"latest_version":"1.10.0","comparison":"newer"}
+    monkeypatch.setattr(core_app.core_releases,"discover",discover)
+    path="/api/admin/core-update/discover"
+    assert client.post(path,headers=ORIGIN,json={}).status_code==401
+    sign_in(client)
+    assert client.post(path,json={}).status_code==403
+    assert not discovered
+    assert client.post(path,headers=ORIGIN,json={}).json()["latest_version"]=="1.10.0"
+    assert discovered==[core_app.APP_VERSION]
+    assert not any(p.startswith("/core-update/") for p,_ in calls)
+    def unavailable(*a):raise ValueError("offline")
+    monkeypatch.setattr(core_app.core_releases,"discover",unavailable)
+    assert client.post(path,headers=ORIGIN,json={}).status_code==503
