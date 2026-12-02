@@ -603,3 +603,53 @@ unpublished versions or omitted upstream notes cannot be reconstructed.
 Core history uses its runtime version; application history uses the configured
 version, not an assumed installed image version. No extra service, scheduled
 polling, automatic installation or expanded release authorization.
+
+### Combined native browser-helper acceptance (U6)
+
+The exclusive disposable guided fixture now exercises the same host helper
+functions used by the browser: explicit discovery, cached offer, exact archive
+preparation, production transaction, terminal retirement and another update.
+The fixture supplies local publisher responses and a local archive, temporarily
+enables the gate only in its host process, and uses real Docker builds and
+core/worker recreation. It tests offline cache clearing and current/downgrade
+refusal. The two backup choices use real protected snapshots/verification and
+a fixture-created skip claim respectively. Existing interrupted rollback
+coverage is retained, with an additional unit check for terminal rollback
+identity and cleanup.
+
+The fixture checks actual native Docker retirement using exited fixed-name
+stand-ins, not actual worker-dispatched executors. The installed production
+gate remains disabled; skip admission and final HTTP maintenance release
+are fixture-assisted. Do not claim a combined real browser-to-worker
+acceptance or release publication from this test. Native results are pending.
+
+### Historical v1.0.0 compatibility (U7)
+
+The immutable historical tag points to
+`35c1c48508a93fe0a3c9f34d0e40239dd028ae8e`. It reports runtime
+version 0.8.26-dev, has no `core/VERSION`, and its compiled updater
+execution gate is disabled with an empty approval list. Do not retag it or
+expect it to discover and install a newer release directly.
+
+At main `18581b6dd7888d7754dc4697df275ef5c9606894`, the historical
+Compose file is unchanged, but the module tree differs in
+`modules/routing/build.sh`: the new script records the exact PBF size and
+hashes in the generated graph slot and refuses a changing input. Its
+historical blob is `79f17a2b60647cf2a14c549d8e3890c306f3c6b9` and
+the reviewed new blob is `4465f3c4655ae5624e03e17a5f5c32bb18216aed`.
+Routing mounts the module directory read-only; do not change it during
+a graph build, and do not delete or regenerate existing graph data simply
+to make a core update eligible.
+
+Keep the normal updater scope strict. The proposed one-time legacy bridge is
+an advanced, explicitly reviewed maintenance operation, not a new permanent
+service or a generic module migration engine. First validate a clean historical
+fixture and preserve its exact prior source and native data. Use existing
+maintenance admission to exclude concurrent work, migrate only the reviewed
+routing script (or refuse a divergent installation), then reuse the existing
+host-side reviewed core transaction with exact source and image evidence.
+Test source/data restoration on failure and verify optional app container
+identity and routing graph retention. The historical installed updater cannot
+supply its own release gate, so the bridge requires a separately reviewed
+bootstrap from the target's tools. Do not offer an untested console command
+or publish an update as compatible until that path has passed native tests.

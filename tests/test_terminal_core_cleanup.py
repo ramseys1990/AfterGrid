@@ -65,6 +65,39 @@ def test_cleanup_refuses_uncertain_outcome(terminal,monkeypatch,change):
     assert (staging/"browser-candidate.json").exists()
     assert marker.exists() and not calls
 
+
+@pytest.mark.parametrize("wrong", [None,"source","image"])
+def test_cleanup_rolled_back_requires_previous_identity(terminal,monkeypatch,wrong):
+    staging,candidate,marker,seal,calls=terminal
+    stage=update.ROOT/(".core-update-source-"+DIGEST[:20])
+    previous="sha256:"+"e"*64
+    seal["core_update_outcome"]="rolled_back"
+    marker.write_text(json.dumps(seal))
+    for name in ("production-dispatch.json","promotion.json"):
+        path=candidate/name
+        row=json.loads(path.read_text());row["phase"]="rolled_back"
+        path.write_text(json.dumps(row))
+    plan_path=candidate/"candidate.json"
+    plan=json.loads(plan_path.read_text())
+    plan["previous"]={name:{"image":previous} for name in ("core","worker")}
+    plan_path.write_text(json.dumps(plan))
+    transition_path=stage/"source-transition.json"
+    transition=json.loads(transition_path.read_text());transition["phase"]="restored"
+    transition_path.write_text(json.dumps(transition))
+    monkeypatch.setattr(update,"source_tree_digest",lambda path:"expected" if wrong=="source" else "old")
+    monkeypatch.setattr(update,"live_core",lambda root:{name:{"image":IMAGE if wrong=="image" else previous} for name in ("core","worker")})
+    if wrong:
+        with pytest.raises(ValueError):update.browser_cleanup(DIGEST)
+        assert not calls and (staging/"browser-candidate.json").exists()
+    else:
+        result={"outcome":"rolled_back","candidate_sha256":DIGEST,"retired":True}
+        assert update.browser_cleanup(DIGEST)==result
+        assert calls==[("prepare",COMMIT,previous),("apply",DIGEST,previous)]
+        assert update.browser_cleanup(DIGEST)==result
+        assert json.loads(marker.read_text())==seal
+        assert (candidate/"promotion.json").is_file()
+        assert not (staging/"browser-approval.json").exists()
+
 @pytest.mark.parametrize("changed",[None,"running","wrong-image","wrong-argument","wrong-name","failed"])
 def test_retire_only_exact_exited_helper(monkeypatch,changed):
     record={"Id":CID,"Name":"/aftergrid-reviewed-apply","Image":IMAGE,
