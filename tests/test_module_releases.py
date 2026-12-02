@@ -12,7 +12,9 @@ from core import module_releases as m
 ])
 def test_official_release_comparison(monkeypatch,ident,reference,tag,expected):
     def fetch(url,limit):
-        assert url=="https://api.github.com/repos/"+m.SOURCES[ident][1]+"/releases/latest"
+        base="https://api.github.com/repos/"+m.SOURCES[ident][1]
+        if url==base+"/releases?per_page=20":return b"[]"
+        assert url==base+"/releases/latest"
         return json.dumps({"tag_name":tag,"draft":False,"prerelease":False,
             "published_at":"2026-12-01T00:00:00Z","body":"<script>plain text</script>"}).encode()
     monkeypatch.setattr(m.marketplace,"fetch",fetch)
@@ -44,3 +46,15 @@ def test_unconfirmed_installed_version_and_bounded_notes(monkeypatch):
         "comparison":"differs from local target"}]})
     assert not r["installed_matches_reference"]
     assert r["notes_truncated"] and len(r["notes"])==m.core_releases.NOTES_LIMIT
+
+def test_linuxserver_build_history(monkeypatch):
+    def row(tag):
+        return {"tag_name":tag,"draft":False,"prerelease":False,
+                "published_at":"2026-12-01T00:00:00Z","body":tag}
+    latest=row("v4.7.1-ls354")
+    rows=[latest,row("v4.7.1-ls353"),row("v4.7.1-ls352")]
+    monkeypatch.setattr(m.marketplace,"fetch",lambda url,limit:json.dumps(latest if url.endswith("/latest") else rows).encode())
+    r=m.discover("grocy",{"services":[{"configured_image":"lscr.io/linuxserver/grocy:v4.7.1-ls352",
+        "comparison":"matches local target"}]})
+    assert r["history_status"]=="available"
+    assert [change["version"] for change in r["changes"]]==["4.7.1-ls354","4.7.1-ls353"]
