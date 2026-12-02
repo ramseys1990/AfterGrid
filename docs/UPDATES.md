@@ -545,3 +545,16 @@ until the installed application inventory changes or the page is reloaded.
 The existing App health tab retains Kiwix health and guarded-update diagnostics.
 This is read-only discovery; Manage app links to existing application controls
 rather than presenting an unapproved upstream version as installable.
+
+### Cumulative release notes
+
+When a newer stable release is found, read one bounded page of up to 20
+official release entries. Display intervening versions in numeric/native
+version order, omit prereleases, and cap notes to 16,000 characters.
+Keep the latest release visible if history cannot be retrieved. Show a
+partial-history notice for missing baseline, missing target, invalid entries,
+duplicate versions, a full page or truncated notes. History is advisory;
+unpublished versions or omitted upstream notes cannot be reconstructed.
+Core history uses its runtime version; application history uses the configured
+version, not an assumed installed image version. No extra service, scheduled
+polling, automatic installation or expanded release authorization.

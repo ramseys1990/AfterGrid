@@ -74,7 +74,9 @@ def discover(ident,local):
         raise ValueError("Upstream release unavailable") from exc
     text="".join(c for c in notes[:core_releases.NOTES_LIMIT] if c in "\n\t" or
                  (ord(c)>=32 and not 127<=ord(c)<=159 and not 0xD800<=ord(c)<=0xDFFF))
-    return {"module":ident,"configured_version":configured,"installed_matches_reference":installed_match,
+    history=core_releases.release_history("https://api.github.com/repos/"+repo,configured_key,latest_key,
+        lambda tag:version(tag,scheme)) if latest_key>configured_key else {"changes":[],"history_status":"not_needed"}
+    return {**history,"module":ident,"configured_version":configured,"installed_matches_reference":installed_match,
             "latest_version":latest,"comparison":"newer" if latest_key>configured_key else "current" if latest_key==configured_key else "ahead",
             "published_at":published,"notes":text,"notes_truncated":len(notes)>core_releases.NOTES_LIMIT,
             "release_url":"https://github.com/"+repo+"/releases/tag/"+tag}

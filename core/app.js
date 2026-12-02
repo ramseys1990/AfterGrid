@@ -624,6 +624,26 @@ async function renderModules(){
 }
 const releaseModuleIds=new Set(["kiwix","homebox","grocy","media","kolibri","meshmonitor","kopia","maps","routing","notes","tak"]);
 let moduleUpdateSignature="",moduleUpdateGeneration=0;
+function renderReleaseHistory(result,root,scope){
+  const changes=Array.isArray(result.changes)?result.changes.filter(row=>row.version!==result.latest_version):[];
+  if(!changes.length&&(!result.history_status||["not_needed","available"].includes(result.history_status)))return;
+  const section=document.createElement("div"),heading=document.createElement("h4");
+  heading.textContent="Earlier releases since "+scope;section.append(heading);
+  if(result.history_status!=="available"){
+    const note=document.createElement("p");
+    note.textContent="Release history may be incomplete. See the upstream release page for more details.";
+    section.append(note);
+  }
+  for(const change of changes){
+    const title=document.createElement("h5"),body=document.createElement("div");
+    title.textContent=change.version;
+    body.className="ag-release-notes";
+    body.textContent=change.notes||"No release notes were supplied.";
+    if(change.truncated)body.textContent+="\nAdditional notes on GitHub.";
+    section.append(title,body);
+  }
+  root.append(section);
+}
 function renderModuleRelease(result,root){
   root.replaceChildren();
   const line=value=>{const p=document.createElement("p");p.textContent=value;root.append(p);};
@@ -637,7 +657,9 @@ function renderModuleRelease(result,root){
   body.textContent=result.notes||"No release notes were supplied.";
   if(result.notes_truncated)body.textContent+="\n\nAdditional notes on GitHub.";
   const link=document.createElement("a");link.href=result.release_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Full upstream release notes";
-  notes.append(heading,body,link);root.append(notes);
+  notes.append(heading,body);
+  renderReleaseHistory(result,notes,"configured version");
+  notes.append(link);root.append(notes);
 }
 async function checkModuleRelease(id,button,root,owner){
   if(!status?.admin||button.disabled||!releaseModuleIds.has(id))return;
@@ -747,6 +769,7 @@ $("core-update-discover").addEventListener("click",async()=>{
       :r.comparison==="current"?"You are on the latest published version."
       :"Your installed version is newer than the latest published release.";
     $("core-release-notes-text").textContent=r.notes+(r.notes_truncated?"\n\nAdditional notes on GitHub.":"");
+    renderReleaseHistory(r,$("core-release-notes-text"),"installed version");
     $("core-release-link").href=r.release_url;
     details.hidden=false;
     await refreshCoreUpdate();
