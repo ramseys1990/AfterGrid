@@ -266,7 +266,7 @@ def main(fixture,exported=None):
             p.mkdir(parents=True)
             p.chmod(0o700 if relative=="data/core" else 0o755)
             os.chown(p,10001,10001)
-        for source,name in ((fixture,"fixture.zim"),(original/"modules/kiwix/library.xml","library.xml")):
+        for source,name in ((original/"modules/kiwix/library.xml","library.xml"),):
             target=original/"content/kiwix"/name
             shutil.copyfile(source,target)
             os.chown(target,10001,10001)
@@ -296,13 +296,45 @@ def main(fixture,exported=None):
             call(old,"/api/admin/households",{"name":"Guided household"})
             theme=json.loads((original_source/"core/theme-templates.json").read_text())["outpost"]
             theme_id=theme["theme"]["id"]
-            call(old,"/api/admin/themes/import",theme,201)
-            call(old,"/api/admin/themes/default",{"theme":theme_id})
             expected_themes={"packages":[theme],"default":theme_id}
             # Images are pre-pulled by CI. Start uses normal native lifecycle
             # without another registry pull.
             for ident in ("kiwix","kopia"):post_job(old,"/api/admin/modules/"+ident+"/start")
-            call(old,"/api/admin/content/local",{"name":"fixture.zim","action":"index"})
+            # Import actual portable theme/ZIM bytes through the same portal
+            # endpoints a household uses, not directly through the database.
+            from core import portable_packages as portable
+            fixture_sha=assets.sha256_file(fixture)
+            manifest={"schema_version":1,"type":"content","id":"community.test.portable-fixture","version":"1.0.0",
+                "name":"Native test archive","description":"Disposable OpenZIM fixture, not a published pack",
+                "publisher":"CI fixture","license":"Test fixture only","attribution":"OpenZIM testing suite",
+                "source_url":"https://github.com/openzim/zim-testing-suite","region":"Global","languages":["bel"],
+                "category":"knowledge","compatibility":{"content_api":1,"core_min":"0.8.0","core_max_exclusive":"2.0.0"},
+                "acquisition":{"kind":"kiwix-zim","mode":"exact","module":"kiwix","key":"/zim/wikipedia/fixture.zim",
+                    "size_bytes":fixture.stat().st_size,"sha256":fixture_sha,"upstream_date":"2017-02-01"}}
+            resource_zip=tmp/"portable-resources.zip"
+            with resource_zip.open("xb") as output:
+                portable.write_archive(output,[portable.theme_item(theme),(portable.content_item(manifest),fixture)],
+                                       "0.8.26-dev",redistribution_confirmed=True)
+            resource_sha=assets.sha256_file(resource_zip)
+            transfer="/api/admin/portable"
+            assert not (original/"content/kiwix/fixture.zim").exists()
+            assert call(old,"/api/themes")["packages"]==[]
+            with resource_zip.open("rb") as stream:
+                request=urllib.request.Request(BASE+transfer+"/upload",data=stream,
+                    headers={"Origin":BASE,"Content-Type":"application/zip","Content-Length":str(resource_zip.stat().st_size)})
+                with old.open(request,timeout=60) as response:
+                    assert response.status==200 and json.load(response)["size_bytes"]==resource_zip.stat().st_size
+            plan=call(old,transfer+"/review")
+            assert plan["reader_ready"] and plan["fits"] and len(plan["items"])==2
+            assert all(row["state"]=="new" for row in plan["items"])
+            call(old,transfer+"/import",{"fingerprint":plan["fingerprint"],"confirmed":True})
+            call(old,"/api/admin/themes/default",{"theme":theme_id})
+            assert call(old,"/api/themes")==expected_themes
+            assert assets.sha256_file(original/"content/kiwix/fixture.zim")==fixture_sha
+            assert all(row["state"]=="present" for row in call(old,transfer+"/review")["items"])
+            # Deliberately retain the staged input to prove private recovery
+            # preserves installed resources but does not restore temporary ZIPs.
+            assert assets.sha256_file(original/"data/core/portable/import.zip")==resource_sha
             deadline=time.monotonic()+60
             while not reader_fixture():
                 if time.monotonic()>deadline:raise RuntimeError("Original reader did not index fixture")
@@ -734,6 +766,10 @@ print(j)
             assert call(fresh,"/api/status")["recovery_core_only"]
             assert not call(fresh,"/api/status")["recovery_maintenance"]
             assert call(fresh,"/api/themes")==expected_themes
+            assert not (root/"data/core/portable/import.zip").exists()
+            assert not (root/"data/core/portable/export.zip").exists()
+            assert assets.sha256_file(resource_zip)==resource_sha
+            assert assets.sha256_file(original/"data/core/portable/import.zip")==resource_sha
             call(fresh,"/api/login",creds)
             assert call(fresh,"/api/households")["households"][0]["name"]=="Guided household"
             assert call(fresh,"/api/admin/kopia/status")["connection"]=="connected"
@@ -761,8 +797,13 @@ print(j)
             if exported is not None:
                 recover.prep.private_write(exported/"acceptance.json",json.dumps({
                     "credentials":creds,"repository_password":password,
-                    "fixture_sha256":assets.sha256_file(fixture)
+                    "fixture_sha256":fixture_sha,"expected_themes":expected_themes
                 }).encode())
+            assert call(fresh,"/api/themes")==expected_themes
+            assert assets.sha256_file(root/"content/kiwix/fixture.zim")==fixture_sha
+            assert not (root/"data/core/portable/import.zip").exists()
+            assert assets.sha256_file(resource_zip)==resource_sha
+            print("Portable import recovery passed: actual imported theme/default and exact ZIM restored through native Kopia; temporary ZIP excluded; original transfer unchanged.",flush=True)
             print("Portable package verified before and after recovery; snapshot capture points remain independent.",flush=True)
             print("Recovered writable copy: new managed core snapshot and isolated restore passed.",flush=True)
             print("Guided recovery passed: real native snapshots, exact local images, original login, household, Kiwix bytes and catalog, read-only Kopia reconnect, offline activation and lifecycle, original repository unchanged.",flush=True)
