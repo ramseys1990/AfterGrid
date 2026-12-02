@@ -168,3 +168,23 @@ stops/restarts the reader, clears staging and verifies unchanged source ZIPs.
 The trusted bootstrap images are separate test fixtures, not part of either
 portable package. No production appliance is modified. All new acceptance
 results remain pending; physical USB/LAN transfer remains separately tracked.
+
+## Verified integrated result — 2026-12-01
+
+All implementation slices #151–163 are merged. Exact #163 head
+`85dddbaf149bb05b6e0a0fcff92fe67973699f03` passed Core
+[46765070295](https://github.com/ramseys1990/AfterGrid/actions/runs/46765070295)
+and Production UI [46765069999](https://github.com/ramseys1990/AfterGrid/actions/runs/46765069999);
+merged `76b6cbf03a8d28dcffa7bf035716c9d84f8472dd`. Actual Core job
+143063485749 logged successful independent disconnected portal reader upload,
+verified native installation, ZIM/theme import, article HTML, stop/start,
+cleanup and unchanged source ZIPs. Native resource collision refusal,
+missing-reader refusal, exact reuse, and source preservation also passed.
+Private core export preserves installed theme records without including the
+staged ZIPs or active sessions. The prior pending implementation notes above
+are historical, superseded for this bounded scope by the successful run.
+
+Physical USB/LAN transfer and restored portable-imported theme/package
+metadata on a designated appliance remain unverified. No release activation
+or physical device test is claimed. Other application images and map/routing
+assets remain outside the supported portable formats.
