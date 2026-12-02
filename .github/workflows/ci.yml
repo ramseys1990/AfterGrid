@@ -73,7 +73,7 @@ jobs:
           fi
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 AFTERGRID_ACCEPTANCE_COMMIT="$GITHUB_SHA" python3 tests/recovery_guided_smoke.py "$fixture" "${export_args[@]}"
       - name: Actual disconnected Kiwix image prerequisite acceptance
-        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm6/native-image-admission' || github.head_ref == 'm6/reader-prerequisite-package') && github.event.pull_request.head.repo.full_name == github.repository)
+        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm6/reader-browser-workflow' && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 15
         shell: bash
         run: |
@@ -82,7 +82,7 @@ jobs:
           grep -F "image: $ref" modules/kiwix/compose.yaml
           folder="$RUNNER_TEMP/aftergrid-portable-image"
           trap 'sudo rm -rf -- "$folder"' EXIT
-          python tests/portable_image_kiwix_smoke.py prepare "$folder" "$RUNNER_TEMP/aftergrid-guided-fixture.zim" "$ref"
+          python tests/portable_reader_portal_smoke.py prepare "$folder" "$RUNNER_TEMP/aftergrid-guided-fixture.zim" "$ref"
           docker build -t aftergrid-ci-portable-image-runner - <<'DOCKERFILE'
           FROM docker:28-dind
           RUN apk add --no-cache python3 coreutils
@@ -90,7 +90,7 @@ jobs:
           docker run --rm --privileged --network none \
             --mount "type=bind,src=$folder,dst=/fixture,readonly" \
             --mount "type=bind,src=$PWD,dst=/repo,readonly" \
-            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONDONTWRITEBYTECODE=1 --env AFTERGRID_DISPOSABLE_PORTABLE_TEST=1 \
             --entrypoint /bin/sh aftergrid-ci-portable-image-runner -ec '
               unset DOCKER_HOST DOCKER_CONTEXT
               dockerd --host unix:///var/run/docker.sock --storage-driver=vfs >/tmp/daemon.log 2>&1 &
@@ -101,7 +101,7 @@ jobs:
                 sleep 1
               done
               if ! docker info >/dev/null 2>&1; then tail -40 /tmp/daemon.log; exit 1; fi
-              python3 /repo/tests/portable_image_kiwix_smoke.py target /fixture "$1"
+              python3 /repo/tests/portable_reader_portal_smoke.py target /fixture "$1"
             ' sh "$ref"
       - name: Disconnected replacement archive acceptance
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.environment == 'github-hosted'

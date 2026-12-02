@@ -78,10 +78,72 @@
    await request("/api/admin/portable/clear/"+kind,{});if(kind==="import")invalidate();
    msg("Temporary transfer cleared.");
  }));
+ // Reader packages are separate from data ZIPs; no extra page or account.
+ let readerState=null,readerJob=null,readerBusy=false,readerTimer=null;
+ const readerBase="/api/admin/portable-reader";
+ const readerMsg=s=>$("reader-transfer-status").textContent=s;
+ const readerActive=()=>readerJob&&["queued","running"].includes(readerJob.state);
+ function readerControls(){
+   const exp=readerState?.export,imp=readerState?.import;
+   const hasExp=exp?.size_bytes!=null||exp?.interrupted,hasImp=imp?.size_bytes!=null||imp?.interrupted;
+   const disabled=readerBusy||readerActive()||!readerState;
+   $("reader-prepare").disabled=disabled||hasExp||!$("reader-rights").checked;
+   $("reader-upload").disabled=disabled||hasImp||!$("reader-file").files[0];
+   $("reader-install").disabled=disabled||imp?.size_bytes==null;
+   $("reader-export-staged").hidden=!hasExp;
+   $("reader-download").hidden=exp?.size_bytes==null;
+   $("reader-import-staged").hidden=!hasImp;
+   $("reader-import-size").textContent=imp?.interrupted?"Interrupted upload; clear before retrying.":fmt(imp?.size_bytes);
+   $("reader-clear-import").disabled=disabled;
+   $("reader-clear-export").disabled=disabled;
+ }
+ async function refreshReader(){
+   clearTimeout(readerTimer);
+   try{
+     readerState=await request(readerBase);
+     const jobs=await request("/api/admin/jobs");
+     readerJob=jobs.filter(j=>j.module==="kiwix"&&["portable-reader-export","portable-reader-import"].includes(j.action)).sort((a,b)=>b.id-a.id)[0]||null;
+     $("reader-transfer-controls").hidden=false;
+     if(readerActive())readerMsg(readerJob.stage||"Reader transfer queued…");
+     else if(readerJob?.state==="failed"||readerJob?.state==="interrupted")readerMsg("Reader transfer not completed. Check compatibility, storage and application status before retrying.");
+     else if(readerJob?.state==="succeeded"&&readerJob.action==="portable-reader-import")readerMsg("Kiwix is ready. Import the resource ZIP below.");
+     else if(readerState.export.size_bytes!=null)readerMsg("Kiwix ZIP prepared. Download it and clear the temporary copy.");
+     else readerMsg("Prepare or import the separate reader ZIP.");
+     if(readerActive()&&$("portable-reader-section").open)readerTimer=setTimeout(refreshReader,1500);
+   }catch(e){readerState=null;$("reader-transfer-controls").hidden=true;readerMsg(e.message);}
+   readerControls();
+ }
+ async function readerPerform(fn){
+   if(!admin||readerBusy||readerActive())return;
+   readerBusy=true;readerControls();
+   try{await fn();}catch(e){readerMsg(e.message);readerBusy=false;readerControls();return;}
+   readerBusy=false;await refreshReader();
+ }
+ $("portable-reader-section").addEventListener("toggle",()=>{
+   if(admin&&$("portable-reader-section").open)refreshReader();
+   else clearTimeout(readerTimer);
+ });
+ $("reader-rights").addEventListener("change",readerControls);
+ $("reader-file").addEventListener("change",readerControls);
+ $("reader-export-form").addEventListener("submit",e=>{e.preventDefault();if($("reader-prepare").disabled)return;
+   readerPerform(async()=>{readerMsg("Preparing reviewed reader package…");await request(readerBase+"/jobs",{action:"export",confirmed:true});});
+ });
+ $("reader-upload-form").addEventListener("submit",e=>{e.preventDefault();if($("reader-upload").disabled)return;
+   readerPerform(async()=>{readerMsg("Uploading Kiwix ZIP…");await request(readerBase+"/upload",$("reader-file").files[0],true);$("reader-file").value="";});
+ });
+ $("reader-install").addEventListener("click",()=>{if($("reader-install").disabled)return;readerPerform(async()=>{
+   if(!await confirmPortalAction("Verify this Kiwix package against the installed release and install the reader without internet downloads?"))return;
+   readerMsg("Verifying and installing Kiwix…");await request(readerBase+"/jobs",{action:"import",confirmed:true});
+ });});
+ for(const kind of ["import","export"])$("reader-clear-"+kind).addEventListener("click",()=>readerPerform(async()=>{
+   if(!await confirmPortalAction("Clear only the temporary Kiwix transfer? Installed resources will be kept."))return;
+   await request(readerBase+"/clear/"+kind,{});
+ }));
  request("/api/status").then(async s=>{
    admin=!!s.admin&&!s.recovery_core_only&&!s.recovery_offline&&!s.recovery_maintenance;
    $("portable-admin").hidden=!admin;
    if(!admin){msg("Sign in as administrator outside recovery mode.");return;}
    await refresh();msg("Select installed resources or upload an existing portable ZIP.");
+   if($("portable-reader-section").open)await refreshReader();
  }).catch(e=>msg(e.message));
 })();

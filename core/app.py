@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import sqlite3
+import shutil
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -29,7 +30,7 @@ from pydantic import BaseModel, Field
 REVIEWED_STATELESS_RECOVERY=frozenset()
 
 try:
-    from .worker_client import call, WorkerUnavailable
+    from .worker_client import call, WorkerUnavailable, READER_LIMIT, upload_reader, download_reader
     from .content import search_catalog, local_inventory, CatalogUnavailable
     from .content_backup_guard import content_admission
     from .backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
@@ -46,7 +47,7 @@ try:
     from .communications import Communications
     from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets
 except ImportError:
-    from worker_client import call, WorkerUnavailable
+    from worker_client import call, WorkerUnavailable, READER_LIMIT, upload_reader, download_reader
     from content import search_catalog, local_inventory, CatalogUnavailable
     from content_backup_guard import content_admission
     from backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
@@ -425,6 +426,79 @@ def create_app(data_dir=None):
         try:portable_staging.clear(data,kind)
         except (ValueError,OSError):raise HTTPException(409,"Cannot clear staged transfer") from None
         return {"cleared":kind}
+
+    def reader_transfer_call(path,payload=None):
+        try:
+            code,value=call(path,payload)
+            if code not in (200,202):
+                raise HTTPException(code if code in (400,404,409,503) else 503,"Reader transfer unavailable or refused")
+            return value
+        except WorkerUnavailable:raise HTTPException(503,"Reader transfer worker unavailable") from None
+
+    @api.get("/api/admin/portable-reader")
+    def reader_transfer_status(request: Request):
+        require_admin(request)
+        return reader_transfer_call("/portable-reader")
+
+    class ReaderTransferAction(BaseModel):
+        action: str
+        confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/portable-reader/jobs",status_code=202)
+    def reader_transfer_action(payload: ReaderTransferAction,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if payload.action not in ("export","import") or not payload.confirmed:
+            raise HTTPException(400,"Confirm the selected Kiwix transfer")
+        return reader_transfer_call("/portable-reader/jobs",{"action":payload.action,"confirmed":True})
+
+    @api.post("/api/admin/portable-reader/upload")
+    async def reader_transfer_upload(request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            expected=int(request.headers.get("content-length","0"))
+            if not 0<expected<=READER_LIMIT:raise ValueError("Invalid reader package size")
+            if shutil.disk_usage(data).free<expected+512*1024**2:
+                raise ValueError("Insufficient temporary upload storage")
+            received=0
+            # Anonymous private temporary file on the persistent data disk, not
+            # the core's small tmpfs. No browser filename is used.
+            with tempfile.TemporaryFile(dir=data) as source:
+                async for chunk in request.stream():
+                    received+=len(chunk)
+                    if received>expected:raise ValueError("Transfer exceeds declared size")
+                    source.write(chunk)
+                if received!=expected:raise ValueError("Incomplete reader transfer")
+                source.seek(0)
+                code,value=await asyncio.to_thread(upload_reader,source,expected)
+                if code!=200:raise HTTPException(409,"Reader upload refused; check storage and active jobs")
+                return value
+        except (ValueError,OSError):raise HTTPException(400,"Reader upload invalid or insufficient storage") from None
+        except WorkerUnavailable:raise HTTPException(503,"Reader transfer worker unavailable") from None
+
+    @api.get("/api/admin/portable-reader/download")
+    def reader_transfer_download(request: Request):
+        require_admin(request)
+        try:code,conn,response,length=download_reader()
+        except WorkerUnavailable:raise HTTPException(503,"Reader transfer worker unavailable") from None
+        if code!=200:raise HTTPException(404,"No prepared reader package")
+        def close():
+            try:response.close()
+            finally:conn.close()
+        def blocks():
+            try:
+                while chunk:=response.read(1024*1024):yield chunk
+            finally:close()
+        return StreamingResponse(blocks(),media_type="application/zip",background=BackgroundTask(close),
+            headers={"Content-Disposition":'attachment; filename="aftergrid-kiwix-reader.zip"',"Content-Length":str(length)})
+
+    @api.post("/api/admin/portable-reader/clear/{kind}")
+    def reader_transfer_clear(kind: str,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if kind not in ("import","export"):raise HTTPException(400,"Unknown reader transfer")
+        return reader_transfer_call("/portable-reader/clear/"+kind,{})
 
     @api.get("/contribute")
     def contributor_page():
