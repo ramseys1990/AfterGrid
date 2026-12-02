@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 import recovery_assets as assets
+try:from . import core_release_approval as release_approval
+except ImportError:import core_release_approval as release_approval
 
 ROOT=Path("/opt/aftergrid")
 STAGING=Path("/opt/aftergrid-updates")
@@ -191,12 +193,17 @@ def candidate_source_digest(source):
     return hashlib.sha256(json.dumps(trees,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
-def prepare(root, staging, archive, commit, checksum, *, expected_version=None):
+def prepare(root, staging, archive, commit, checksum, *, expected_version=None, future_approval=None):
     root=assets.real_directory(root)
     if (root/".install-pending").exists() or (root/"recovery-install-plan.json").exists():
         raise ValueError("Finish installation or recovery before preparing an update")
     if not COMMIT.fullmatch(commit) or not SHA.fullmatch(checksum):
         raise ValueError("Exact commit and reviewed SHA-256 required")
+    if future_approval is not None:
+        release_approval.validate_resolved(future_approval)
+        if (future_approval["commit"]!=commit or future_approval["archive_sha256"]!=checksum
+            or future_approval["version"]!=expected_version):
+            raise ValueError("Prepared release identity differs from approval")
     platform=assets.local_docker()
     prior=live_core(root)
     staging.mkdir(mode=0o700,exist_ok=True)
@@ -215,6 +222,8 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None):
             raise ValueError("Candidate source version differs from reviewed release")
         before=check_scope(root,source)
         source_digest=candidate_source_digest(source)
+        if future_approval is not None and source_digest!=future_approval["source_sha256"]:
+            raise ValueError("Candidate source digest differs from approved release")
         candidate=build_candidate(source,commit,suffix)
         if candidate_source_digest(source)!=source_digest:
             raise ValueError("Candidate source changed during build")
@@ -223,12 +232,51 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None):
         plan={"format":1,"commit":commit,"archive_sha256":checksum,"platform":platform,
               "root":str(root),"previous":prior,"candidate":candidate,"configuration":before,
               "source_sha256":source_digest,"prepared_at":int(time.time()),"activated":False,"rollback_ready":False}
-        with (stage/"candidate.json").open("x") as out:json.dump(plan,out,indent=2)
-        (stage/"candidate.json").chmod(0o600)
+        if future_approval is not None:plan["future_approval"]=future_approval
+        write_private_json(stage/"candidate.json",plan)
         stage.rename(destination)
+        sync_directory(staging)
         return destination
     finally:
         if stage.exists():shutil.rmtree(stage)
+
+
+def installed_release_version(root):
+    path=root/"core"/"VERSION"
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=32:
+        raise ValueError("Installed version unavailable")
+    version=path.read_text(encoding="ascii").strip()
+    release_approval.version_key(version,development=True)
+    return version
+
+
+def prepare_published_release(commit):
+    """Internal fixed-scope preparation, not exposed to the browser yet."""
+    if PRODUCTION_EXECUTION_ENABLED is not True:
+        raise ValueError("Production core updates are not released")
+    if os.geteuid()!=0 or Path("/etc/pve").exists() or shutil.which("pveversion"):
+        raise ValueError("Use the installed Linux guest, not the hypervisor")
+    if not isinstance(commit,str) or not COMMIT.fullmatch(commit):
+        raise ValueError("Exact approved release required")
+    root=assets.real_directory(ROOT)
+    staging=browser_staging()
+    if root in staging.parents or staging in root.parents or root==staging:
+        raise ValueError("Private external staging required")
+    if (staging/"browser-candidate.json").exists() or (staging/"browser-candidate.json").is_symlink():
+        raise ValueError("Existing candidate requires inspection")
+    installed=installed_release_version(root)
+    record=release_approval.resolve(installed)
+    if record is None or record["commit"]!=commit:
+        raise ValueError("Selected release is no longer approved")
+    with tempfile.TemporaryDirectory(prefix=".published-release-",dir=staging) as temp:
+        archive=release_approval.download_archive(record,Path(temp)/"aftergrid-source.tar.gz")
+        # Re-resolve before any Docker build; withdrawn or changed approvals
+        # must not become executable candidates.
+        if installed_release_version(root)!=installed or release_approval.resolve(installed)!=record:
+            raise ValueError("Release approval changed during download")
+        return prepare(root,staging,archive,commit,record["archive_sha256"],
+                       expected_version=record["version"],future_approval=record)
 
 
 def read_json_private(path, limit=65536):
@@ -882,6 +930,10 @@ def production_scope(root,candidate):
         or not re.fullmatch(re.escape(commit)+r"-[a-f0-9]{12}",candidate.name)):
         raise ValueError("Candidate does not match installed release scope")
     approved=approved_release(commit)
+    if "future_approval" in plan:
+        approved=release_approval.validate_resolved(plan["future_approval"])
+        if approved["commit"]!=commit:
+            raise ValueError("Prepared approval commit changed")
     if (approved is None or any(plan.get(k)!=approved[k] for k in ("archive_sha256","source_sha256"))):
         raise ValueError("Release is not approved for production execution")
     if source_version(candidate/"source")!=approved["version"]:
