@@ -1,7 +1,9 @@
 """Read-only admission report for the one-time historical v1.0.0 bridge.
 
-No Docker commands, installed-file writes, release approval, or activation.
-The caller must independently review both immutable archive checksums.
+The public CLI performs no Docker commands, installed-file writes, release
+approval, or activation. The private fixed-file transition is for acceptance
+and requires an exclusive maintenance caller. Independently review both
+immutable archive checksums.
 """
 import argparse
 import hashlib
