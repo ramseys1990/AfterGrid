@@ -460,6 +460,32 @@ def main():
                     assert update_requests == [{"commit": release, "confirmed": True}]
                     page.unroute("**/api/admin/core-update/prepare")
                     page.unroute("**/api/admin/core-update/status")
+                    prepared_digest="b"*64
+                    skip_requests=[]
+                    def record_skip(route):
+                        skip_requests.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"accepted":True})
+                    page.route("**/api/admin/core-update/status",lambda route:route.fulfill(json={
+                        "activation_enabled":True,"releases":[release],"release_versions":{release:"1.1.0"},
+                        "installed_version":"1.0.0","phase":"idle","prepare_state":"finished",
+                        "candidate":{"version":"1.1.0","candidate_sha256":prepared_digest}}))
+                    page.route("**/api/admin/core-update/apply",record_skip)
+                    page.locator("#core-update-refresh").click()
+                    expect(page.locator("#core-update-backup")).to_be_enabled()
+                    expect(page.locator("#core-update-skip-backup")).to_be_enabled()
+                    expect(page.locator("#core-update-apply")).to_be_disabled()
+                    shot("mobile-optional-core-backup")
+                    page.locator("#core-update-skip-backup").click()
+                    dialog=page.get_by_role("dialog",name="Skip backup and install")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    expect(dialog).to_be_hidden()
+                    assert not skip_requests
+                    page.locator("#core-update-skip-backup").click()
+                    with page.expect_response("**/api/admin/core-update/apply"):
+                        dialog.get_by_role("button",name="Skip backup and install").click()
+                    assert skip_requests==[{"candidate_sha256":prepared_digest,"skip_backup":True,"confirmed":True}]
+                    page.unroute("**/api/admin/core-update/apply")
+                    page.unroute("**/api/admin/core-update/status")
                     page.locator('[data-ag-system-tab="recovery"]').click()
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
                     shot("mobile-recovery")
