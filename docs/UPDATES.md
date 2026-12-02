@@ -667,3 +667,16 @@ activate. CI constructs archives from the actual fixed historical Git commit
 and the checked-out candidate. This does not verify installed image identity,
 maintenance admission, graph data, or migration/rollback at runtime. No
 operator command for a real installation is offered yet.
+
+The private fixed-file transition now atomically replaces only the exact
+reviewed routing script and restores the historical script only after the
+old core/worker tree and expected migrated module tree are confirmed. It
+preserves file ownership/mode, syncs the replacement and directory, and
+refuses repeat or divergent transitions. The historical and target archives
+must remain retained and the caller must exclude concurrent jobs and graph
+builds. The public command remains read-only. The one-time branch CI fixture
+exercises the actual historical Git source forward and backward, checks
+normal updater scope after migration and verifies retained fixture graph bytes.
+Unit coverage adds an injected replace failure and refusal of restoration
+after unrelated source changes. These checks await execution; they are not
+a running legacy appliance migration or native core rollback test.
