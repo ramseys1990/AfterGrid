@@ -14,7 +14,9 @@ def row(**changes):
     ("1.10.0","current"),("1.11.0-dev","ahead"),("2.0.0","ahead")])
 def test_numeric_release_comparison(monkeypatch,installed,comparison):
     def fetch(url,limit):
-        assert url==releases.LATEST and limit==releases.LIMIT
+        assert limit==releases.LIMIT
+        if url==releases.BASE+"/releases?per_page=20":return json.dumps([row()]).encode()
+        assert url==releases.LATEST
         return json.dumps(row()).encode()
     monkeypatch.setattr(releases.marketplace,"fetch",fetch)
     value=releases.discover(installed)
