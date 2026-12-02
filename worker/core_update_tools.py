@@ -1869,6 +1869,9 @@ def browser_cleanup(digest):
         retire_executor(operation,argument,plan["previous"]["worker"]["image"])
     if read_json_private(marker,8192)!=seal or live_core(ROOT)!=actual:
         raise ValueError("Maintenance or running core changed during cleanup")
+    # Require an explicit new online check after either terminal outcome.
+    (staging/"browser-approval.json").unlink(missing_ok=True)
+    sync_directory(staging)
     if not already_retired:
         # Same-directory rename frees the active slot atomically. Preserve
         # the candidate directory, journals, images, checkpoints and sources.
