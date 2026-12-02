@@ -1718,9 +1718,9 @@ def browser_offer_records():
     return dict(sorted(offers.items(),key=lambda pair:release_approval.version_key(pair[1]["version"]),reverse=True))
 
 
-def browser_candidate():
+def browser_candidate(receipt_path=None):
     staging=browser_staging()
-    receipt=read_json_private(staging/"browser-candidate.json",4096)
+    receipt=read_json_private(receipt_path or staging/"browser-candidate.json",4096)
     name=receipt.get("candidate")
     digest=receipt.get("candidate_sha256")
     if (set(receipt)!={"candidate","candidate_sha256"} or not isinstance(name,str)
@@ -1800,6 +1800,86 @@ def browser_status():
     return result
 
 
+def retire_executor(operation,argument,worker_image):
+    """Remove only our exact successfully exited helper, never force or prune."""
+    name="aftergrid-reviewed-"+operation
+    ids=assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/"+name+"$").splitlines()
+    if not ids:return  # A prior interrupted cleanup may already have removed it.
+    if len(ids)!=1 or not SHA.fullmatch(ids[0]):raise ValueError("Unexpected update executor identity")
+    cid=ids[0]
+    row=json.loads(assets.docker("container","inspect",cid))
+    if not isinstance(row,list) or len(row)!=1:raise ValueError("Unexpected executor inspection")
+    item=row[0];state=item.get("State",{});config=item.get("Config",{})
+    if (item.get("Id")!=cid or item.get("Name")!="/"+name or item.get("Image")!=worker_image or
+        config.get("Entrypoint")!=["python3"] or
+        config.get("Cmd")!=["/app/core_update_tools.py","--browser-"+operation,argument] or
+        state.get("Status")!="exited" or state.get("Running") is not False or
+        type(state.get("ExitCode")) is not int or state["ExitCode"]!=0):
+        raise ValueError("Update executor is not the expected completed helper")
+    assets.docker("container","rm",cid)
+
+
+def browser_cleanup(digest):
+    """Retire a terminal browser update while preserving every rollback artifact."""
+    if not isinstance(digest,str) or not SHA.fullmatch(digest):raise ValueError("Exact terminal candidate required")
+    if PRODUCTION_EXECUTION_ENABLED is not True:raise ValueError("Production core updates are not released")
+    staging=browser_staging()
+    active=staging/"browser-candidate.json"
+    retired=staging/("browser-completed-"+digest+".json")
+    marker=ROOT/"data/core/recovery-maintenance.json"
+    seal=read_json_private(marker,8192)
+    outcome=seal.get("core_update_outcome")
+    if (seal.get("phase")!="sealed" or outcome not in {"promoted","rolled_back"} or
+        seal.get("core_update_candidate_sha256")!=digest or seal.get("modules")!=[]):
+        raise ValueError("Matching terminal maintenance marker required")
+    if active.exists() or active.is_symlink():
+        if retired.exists() or retired.is_symlink():raise ValueError("Conflicting completed receipt")
+        candidate,expected=browser_candidate()
+        already_retired=False
+    else:
+        candidate,expected=browser_candidate(retired)
+        already_retired=True
+    if expected!=digest:raise ValueError("Terminal candidate changed")
+    plan=read_json_private(candidate/"candidate.json")
+    dispatch=read_json_private(candidate/"production-dispatch.json")
+    promotion=read_json_private(candidate/"promotion.json")
+    if (dispatch!={"format":1,"phase":outcome,"candidate_sha256":digest} or
+        promotion.get("format")!=1 or promotion.get("phase")!=outcome or
+        promotion.get("candidate_sha256")!=digest or promotion.get("disposable_only") is not False):
+        raise ValueError("Verified terminal journals required")
+    stage=ROOT/(".core-update-source-"+digest[:20])
+    if promotion.get("source_stage")!=str(stage):raise ValueError("Unexpected source transition")
+    transition=read_json_private(stage/"source-transition.json")
+    promoted=outcome=="promoted"
+    if (transition.get("root")!=str(ROOT) or transition.get("candidate_sha256")!=digest or
+        transition.get("phase")!=("promoted" if promoted else "restored")):
+        raise ValueError("Terminal source transition not confirmed")
+    for name in ("core","worker"):
+        if source_tree_digest(ROOT/name)!=transition["sources"][name]["candidate" if promoted else "previous"]:
+            raise ValueError("Installed source identity mismatch")
+    if check_scope(ROOT,candidate/"source")!=plan["configuration"]:
+        raise ValueError("Installed configuration changed")
+    actual=live_core(ROOT)
+    images=plan["candidate"] if promoted else plan["previous"]
+    if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
+        raise ValueError("Running images differ from terminal outcome")
+    if read_json_private(marker,8192)!=seal:raise ValueError("Maintenance changed")
+    # Use the original worker image, even after the new worker has started.
+    for operation,argument in (("prepare",plan["commit"]),("apply",digest)):
+        retire_executor(operation,argument,plan["previous"]["worker"]["image"])
+    if read_json_private(marker,8192)!=seal or live_core(ROOT)!=actual:
+        raise ValueError("Maintenance or running core changed during cleanup")
+    # Require an explicit new online check after either terminal outcome.
+    (staging/"browser-approval.json").unlink(missing_ok=True)
+    sync_directory(staging)
+    if not already_retired:
+        # Same-directory rename frees the active slot atomically. Preserve
+        # the candidate directory, journals, images, checkpoints and sources.
+        os.rename(active,retired)
+        sync_directory(staging)
+    return {"outcome":outcome,"candidate_sha256":digest,"retired":True}
+
+
 def browser_apply(digest):
     candidate,expected=browser_candidate()
     if digest!=expected:raise ValueError("Confirmed candidate changed")
@@ -1823,15 +1903,17 @@ def main():
     modes.add_argument("--browser-apply",metavar="DIGEST")
     modes.add_argument("--browser-status",action="store_true")
     modes.add_argument("--browser-discover",action="store_true")
+    modes.add_argument("--browser-cleanup",metavar="DIGEST")
     args=parser.parse_args()
     if os.geteuid()!=0:parser.error("Run as root on the installed Linux guest")
     if Path("/etc/pve").exists() or shutil.which("pveversion"):parser.error("Do not run on the Proxmox hypervisor")
     try:
-        if args.browser_status or args.browser_discover or args.browser_prepare is not None or args.browser_apply is not None:
+        if args.browser_status or args.browser_discover or args.browser_prepare is not None or args.browser_apply is not None or args.browser_cleanup is not None:
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):parser.error("Browser operation takes no other arguments")
             if args.browser_status:print(json.dumps(browser_status()))
             elif args.browser_discover:print(json.dumps(browser_discover()))
             elif args.browser_prepare is not None:browser_prepare(args.browser_prepare)
+            elif args.browser_cleanup is not None:print(json.dumps(browser_cleanup(args.browser_cleanup)))
             else:print(json.dumps(browser_apply(args.browser_apply)))
             return
         if args.apply_reviewed is not None:

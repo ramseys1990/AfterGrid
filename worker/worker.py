@@ -62,7 +62,7 @@ def core_update_request(operation, body=None):
         from . import core_update_tools as update
     except ImportError:
         import core_update_tools as update
-    if operation not in {"status","discover","prepare","apply"}:raise ValueError("Unknown update operation")
+    if operation not in {"status","discover","prepare","apply","cleanup"}:raise ValueError("Unknown update operation")
     if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or ROOT!=str(update.ROOT) or update.PRODUCTION_EXECUTION_ENABLED is not True:
         if operation=="status":return {"activation_enabled":False,"releases":[],"candidate":None,"outcome":None}
         if operation=="discover":return {"activation_enabled":False,"approved_version":None}
@@ -71,7 +71,7 @@ def core_update_request(operation, body=None):
         if not isinstance(body,dict) or set(body)!={"commit"} or not isinstance(body["commit"],str) or not update.COMMIT.fullmatch(body["commit"]):
             raise ValueError("Choose an approved release")
         argument=body["commit"]
-    elif operation=="apply":
+    elif operation in {"apply","cleanup"}:
         if not isinstance(body,dict) or set(body)!={"candidate_sha256"} or not isinstance(body["candidate_sha256"],str) or not update.SHA.fullmatch(body["candidate_sha256"]):
             raise ValueError("Confirm the exact candidate")
         argument=body["candidate_sha256"]
@@ -99,6 +99,10 @@ def core_update_request(operation, body=None):
                     state=json.loads(update.assets.docker("inspect","--format","{{json .State}}","aftergrid-reviewed-"+name))
                     result[name+"_state"]="running" if state.get("Running") else "failed" if state.get("ExitCode")!=0 else "finished"
             return result
+        if operation=="cleanup":
+            return json.loads(update.assets.docker(*common,"--rm","--network","none",
+                "--mount","type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
+                "--entrypoint","python3",image,"/app/core_update_tools.py","--browser-cleanup",argument,timeout=60))
         if operation=="prepare":
             # Read the private offer via the same offline helper before starting
             # a fixed-name executor. A fabricated commit must not consume it.
@@ -2887,7 +2891,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(409,{"detail":"Reader transfer refused; check storage and active jobs"})
         if RECOVERY_CORE_ONLY:
             return self.send_json(409,{"detail":"Core-only recovery disables module actions"})
-        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/jobs", "/jobs/batch", "/registry-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
+        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/core-update/cleanup","/jobs", "/jobs/batch", "/registry-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
             return self.send_json(404, {"detail": "Unknown endpoint"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -2899,6 +2903,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 try:return self.send_json(200,core_update_request("discover"))
                 except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
                     return self.send_json(503,{"detail":"Reviewed release check unavailable"})
+            if self.path=="/core-update/cleanup":
+                try:return self.send_json(200,core_update_request("cleanup",body))
+                except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
+                    return self.send_json(409,{"detail":"Terminal cleanup not confirmed; inspect status"})
             if self.path in {"/core-update/prepare","/core-update/apply"}:
                 try:return self.send_json(202,core_update_request(self.path.rsplit("/",1)[-1],body))
                 except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
