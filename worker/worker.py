@@ -1837,8 +1837,8 @@ def native_release_image_report(ident,version):
             if platform not in {"linux/amd64","linux/arm64"}:raise ValueError("Unsupported platform")
             result["platform"]=platform
             config,selected=registry_config_digest(target,platform,read)
-            result.update(status="available",config_digest=config,platform_manifest_digest=selected,
-                          checked_reference=target)
+            result.update(status="available" if selected else "platform_unconfirmed",
+                          config_digest=config,platform_manifest_digest=selected,checked_reference=target)
         except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError,RuntimeError):
             pass
         return result
