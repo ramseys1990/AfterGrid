@@ -1,0 +1,234 @@
+"""Disposable native HTTP -> worker -> detached executor acceptance.
+
+Only the copied CI source enables the release gate and substitutes publisher
+transport. No real releases, live installation or production setting changes.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import core_update as update
+import recovery_assets as assets
+from recovery_core_smoke import BASE,call,client
+from recovery_guided_smoke import post_job
+
+API="/api/admin/core-update/"
+
+
+def replace_once(path,old,new):
+    text=path.read_text()
+    if text.count(old)!=1:raise ValueError("Fixture source anchor changed: "+path.name)
+    path.write_text(text.replace(old,new))
+
+
+def fixture_source(root,staging,first,second):
+    """Enable only the isolated source copies; no runtime production bypass."""
+    tool=root/"worker/core_update_tools.py"
+    replace_once(tool,'ROOT=Path("/opt/aftergrid")',f"ROOT=Path({str(root)!r})")
+    replace_once(tool,'STAGING=Path("/opt/aftergrid-updates")',f"STAGING=Path({str(staging)!r})")
+    replace_once(tool,"PRODUCTION_EXECUTION_ENABLED=False","PRODUCTION_EXECUTION_ENABLED=True")
+    # The helper mounts its private staging directory. Supply fixed local
+    # publisher responses there, retaining the real resolver/validation.
+    approval=root/"worker/core_release_approval.py"
+    with approval.open("a") as out:
+        out.write("\n\n# Disposable acceptance transport only.\n")
+        out.write("from pathlib import Path as _FixturePath\nimport shutil as _fixture_shutil\n")
+        out.write(f"_FIXTURE_STAGING=_FixturePath({str(staging)!r})\n")
+        out.write("""
+def fetch_json(url,limit):
+    rows=json.loads((_FIXTURE_STAGING/"fixture-publisher.json").read_text())
+    value=rows[url]
+    if len(json.dumps(value).encode())>limit:raise ValueError("Fixture response too large")
+    return value
+
+def download_archive(record,destination):
+    validate_resolved(record)
+    source=_FIXTURE_STAGING/"fixture-release.tar.gz"
+    if source.stat().st_size!=record["size"]:raise ValueError("Fixture size changed")
+    _fixture_shutil.copyfile(source,destination)
+    return destination
+""")
+    # Only advisory online metadata is substituted on the portal. The
+    # actual HTTP handler still calls the installed worker discovery helper.
+    with (root/"core/core_releases.py").open("a") as out:
+        out.write(f"""
+# Disposable acceptance transport only.
+def discover(installed):
+    current=version_key(installed)
+    version={first!r} if current<version_key({first!r}) else {second!r}
+    comparison="newer" if current<version_key(version) else "current"
+    return {{"installed_version":installed,"latest_version":version,"comparison":comparison,
+             "notes":"Disposable fixture release","notes_truncated":False,
+             "published_at":"2026-01-01T00:00:00Z","changes":[],"history_status":"partial",
+             "release_url":"https://github.com/ramseys1990/AfterGrid/releases/tag/v"+version}}
+""")
+
+
+def publish(root,staging,version):
+    commit=hashlib.sha1(("native-worker-dispatch:"+version).encode()).hexdigest()
+    approval_commit=hashlib.sha1(("fixture-publisher:"+version).encode()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="source-",dir=staging) as tmp:
+        source=Path(tmp)
+        for name in ("core","worker","modules"):
+            shutil.copytree(root/name,source/name)
+        shutil.copy2(root/"compose.yaml",source/"compose.yaml")
+        (source/"core/VERSION").write_text(version+"\n")
+        archive=staging/"fixture-release.tar.gz"
+        with tarfile.open(archive,"w:gz") as tar:
+            for name in ("compose.yaml","core","worker","modules"):
+                tar.add(source/name,arcname="AfterGrid-"+commit+"/"+name)
+        record={"version":version,"commit":commit,"archive_sha256":assets.sha256_file(archive),
+                "source_sha256":update.candidate_source_digest(source)}
+    a=update.release_approval
+    tag="v"+version
+    rows={
+        a.API+"/git/ref/heads/main":{"ref":"refs/heads/main","object":{"type":"commit","sha":approval_commit}},
+        a.RAW+"/"+approval_commit+"/releases/core-update.json":{"format":1,"release":record},
+        a.API+"/git/ref/tags/"+tag:{"ref":"refs/tags/"+tag,"object":{"type":"commit","sha":commit}},
+        a.API+"/releases/tags/"+tag:{"tag_name":tag,"draft":False,"prerelease":False,
+            "published_at":"2026-01-01T00:00:00Z","assets":[{"name":"aftergrid-source.tar.gz","id":1,
+                "size":archive.stat().st_size,"state":"uploaded","digest":"sha256:"+record["archive_sha256"]}]}}
+    (staging/"fixture-publisher.json").write_text(json.dumps(rows))
+    return record
+
+
+def main():
+    if os.geteuid()!=0 or os.environ.get("AFTERGRID_DISPOSABLE_RECOVERY_TEST")!="1":
+        raise RuntimeError("Exclusive disposable CI only")
+    if assets.docker("ps","-aq"):raise RuntimeError("Expected empty Docker host")
+    for kind in ("network","volume"):
+        if any(x.startswith("aftergrid-") for x in assets.docker(kind,"ls","--format","{{.Name}}").splitlines()):
+            raise RuntimeError("Existing AfterGrid resources")
+    original=Path(__file__).resolve().parents[1]
+    initial=update.installed_release_version(original)
+    major,minor,patch=update.release_approval.version_key(initial,development=True)[:3]
+    assert patch<=999997
+    first,second=(f"{major}.{minor}.{patch+n}" for n in (1,2))
+    runner_images={name:assets.docker("image","inspect","--format","{{.Id}}","aftergrid-core-"+name)
+                   for name in ("core","worker")}
+    with tempfile.TemporaryDirectory(prefix="aftergrid-dispatch-ci-") as tmp:
+        tmp=Path(tmp)
+        root=tmp/"original";root.mkdir(mode=0o700)
+        staging=tmp/"staging";staging.mkdir(mode=0o700)
+        for name in ("core","worker","modules"):
+            shutil.copytree(original/name,root/name,ignore=shutil.ignore_patterns("__pycache__","*.pyc",".pytest_cache"))
+        shutil.copy2(original/"compose.yaml",root/"compose.yaml")
+        fixture_source(root,staging,first,second)
+        (root/".env").write_text("AFTERGRID_BIND=127.0.0.1\nAFTERGRID_PORT=8080\nAFTERGRID_ORIGIN="+BASE+"\nAFTERGRID_ROOT="+str(root)+"\n")
+        for name in ("data/core","content/kiwix","content/maps","content/routing","content/media"):
+            path=root/name;path.mkdir(parents=True)
+            path.chmod(0o700 if name=="data/core" else 0o755)
+            os.chown(path,10001,10001)
+        shutil.copyfile(root/"modules/kiwix/library.xml",root/"content/kiwix/library.xml")
+        os.chown(root/"content/kiwix/library.xml",10001,10001)
+        token=secrets.token_hex(24)
+        setup=root/"data/core/setup-token"
+        setup.write_text(token);setup.chmod(0o600);os.chown(setup,10001,10001)
+        creds={"username":"admin","password":secrets.token_hex(24)}
+        cmd=["docker","compose","--project-name","aftergrid-core","--project-directory",str(root),
+             "--file",str(root/"compose.yaml"),"--env-file",str(root/".env")]
+        def run(*args,timeout=300):
+            return subprocess.run([*cmd,*args],check=True,capture_output=True,timeout=timeout)
+        def app_identity(ident):
+            cid=assets.docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-"+ident)
+            assert update.SHA.fullmatch(cid)
+            return cid,assets.docker("container","inspect","--format","{{.State.StartedAt}}",cid)
+        def helper(operation):
+            return assets.docker("ps","-aq","--no-trunc","--filter","name=^/aftergrid-reviewed-"+operation+"$")
+        try:
+            run("build","core","worker",timeout=600)
+            run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","120")
+            browser=client()
+            call(browser,"/api/setup",{**creds,"token":token,"server_name":"Native dispatch fixture"},201)
+            call(browser,"/api/admin/first-run",{"modules":[]},202)
+            call(browser,"/api/admin/households",{"name":"Retained dispatch household"})
+            for ident in ("kiwix","kopia"):post_job(browser,"/api/admin/modules/"+ident+"/start")
+            call(browser,"/api/admin/kopia/credentials",{})
+            post_job(browser,"/api/admin/kopia/initialize",{"confirmed":True})
+            apps={ident:app_identity(ident) for ident in ("kiwix","kopia")}
+            def observe():
+                assert apps=={ident:app_identity(ident) for ident in apps}
+                with urllib.request.urlopen("http://127.0.0.1:8081/catalog/v2/entries",timeout=10) as res:
+                    assert res.status==200
+            def wait_for(operation,predicate):
+                end=time.monotonic()+420
+                while time.monotonic()<end:
+                    observe()
+                    cid=helper(operation)
+                    if cid:
+                        state=json.loads(assets.docker("inspect","--format","{{json .State}}",cid))
+                        if not state["Running"] and state["ExitCode"]!=0:
+                            raise RuntimeError(operation+" executor failed: "+assets.docker("logs",cid)[-6000:])
+                    try:status=call(browser,API+"status")
+                    except (urllib.error.URLError,ConnectionError,TimeoutError):
+                        time.sleep(1);continue
+                    if predicate(status):return status
+                    time.sleep(1)
+                raise RuntimeError(operation+" did not finish")
+            for version,skip in ((first,False),(second,True)):
+                record=publish(root,staging,version)
+                prior=update.live_core(root)
+                discovered=call(browser,API+"discover",{})
+                assert discovered["approved_version"]==version and discovered["approval_status"]=="checked"
+                assert record["commit"] in call(browser,API+"status")["releases"]
+                call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},202)
+                prepared=wait_for("prepare",lambda x:x.get("prepare_state")=="finished" and x.get("candidate"))
+                digest=prepared["candidate"]["candidate_sha256"]
+                assert prepared["candidate"]["version"]==version
+                if skip:
+                    baseline=max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)
+                    payload={"confirmed":True,"candidate_sha256":digest,"skip_backup":True}
+                else:
+                    call(browser,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
+                    for key in ("core","worker"):
+                        post_job(browser,"/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
+                        post_job(browser,"/api/admin/backups/"+key+"/verify-snapshot",{"confirmed":True})
+                    post_job(browser,"/api/admin/backups/recovery-manifest",{"confirmed":True})
+                    seal=call(browser,"/api/admin/recovery-maintenance/seal",{"confirmed":True})
+                    payload={"confirmed":True,"candidate_sha256":digest,"inventory_sha256":seal["inventory_sha256"]}
+                # No synthetic maintenance marker or executor stand-in:
+                # the actual administrator endpoint claims and launches.
+                call(browser,API+"apply",payload,202)
+                finished=wait_for("apply",lambda x:x.get("apply_state")=="finished" and x.get("phase")=="sealed")
+                assert finished["outcome"]=="promoted"
+                assert call(browser,"/api/status")["version"]==version
+                assert update.source_version(root)==version
+                assert call(browser,"/api/households")["households"][0]["name"]=="Retained dispatch household"
+                assert all(update.live_core(root)[name]["image"]!=prior[name]["image"] for name in prior)
+                if skip:assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
+                call(browser,"/api/admin/recovery-maintenance/release",{"confirmed":True})
+                assert not helper("prepare") and not helper("apply")
+                assert (staging/("browser-completed-"+digest+".json")).is_file()
+                assert not (staging/"browser-candidate.json").exists()
+                assert call(browser,API+"status")["phase"]=="idle"
+                assert call(browser,API+"discover",{})["approved_version"] is None
+                observe()
+                print("Actual admin HTTP -> worker -> detached executors -> terminal cleanup: "+version+
+                      (" without a new backup" if skip else " with verified Kopia backup")+" passed.",flush=True)
+        finally:
+            try:
+                for operation in ("prepare","apply"):
+                    cid=helper(operation)
+                    if cid:assets.docker("rm","-f",cid)
+                for ident in ("kiwix","kopia"):
+                    for cid in assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-"+ident).splitlines():
+                        assets.docker("rm","-f",cid)
+                run("down","-v",timeout=120)
+            finally:
+                for name,image in runner_images.items():
+                    assets.docker("image","tag",image,"aftergrid-core-"+name)
+
+
+if __name__=="__main__":main()
