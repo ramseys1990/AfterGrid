@@ -58,3 +58,45 @@ def test_linuxserver_build_history(monkeypatch):
         "comparison":"matches local target"}]})
     assert r["history_status"]=="available"
     assert [change["version"] for change in r["changes"]]==["4.7.1-ls354","4.7.1-ls353"]
+
+
+@pytest.mark.parametrize("response,expected,match",[
+    ({"Version":"12.4.0","ServerName":"Private library","Id":"private-id"},"12.4.0",True),
+    ({"Version":"12.3.1"},"12.3.1",False),
+    ({"Version":"12.4.0-beta"},None,None),
+    ({"Version":None},None,None),
+    (None,None,None),
+])
+def test_native_media_version(monkeypatch,response,expected,match):
+    calls=[]
+    class Client:
+        def __init__(self,ident):assert ident=="media"
+        def request(self,path):
+            calls.append(path)
+            return response
+        def close(self):calls.append("close")
+    monkeypatch.setattr(m.native_setup,"NativeClient",Client)
+    local={"services":[{"service":"media","configured_image":"jellyfin/jellyfin:12.4",
+                        "installed_image_ids":["sha256:"+"a"*64]}]}
+    result=m.runtime_version("media",local)
+    assert result=={"status":"observed" if expected else "unavailable","version":expected,"matches_configured":match}
+    assert calls==["/System/Info/Public","close"]
+
+
+def test_native_version_refuses_unknown_identity(monkeypatch):
+    monkeypatch.setattr(m.native_setup,"NativeClient",lambda *a:pytest.fail("unexpected request"))
+    assert m.runtime_version("homebox",{})["status"]=="not_supported"
+    for images in ([],["sha256:"+"a"*64,"sha256:"+"b"*64],["invalid"]):
+        local={"services":[{"service":"media","configured_image":"jellyfin/jellyfin:12.4","installed_image_ids":images}]}
+        assert m.runtime_version("media",local)["status"]=="unavailable"
+
+
+def test_native_version_unavailable_preserves_advisory_check(monkeypatch):
+    class Client:
+        def __init__(self,ident):pass
+        def request(self,path):raise m.native_setup.SetupError("private diagnostic")
+        def close(self):pass
+    monkeypatch.setattr(m.native_setup,"NativeClient",Client)
+    local={"services":[{"service":"media","configured_image":"jellyfin/jellyfin:12.4",
+                        "installed_image_ids":["sha256:"+"a"*64]}]}
+    assert m.runtime_version("media",local)=={"status":"unavailable","version":None,"matches_configured":None}
