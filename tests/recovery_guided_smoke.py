@@ -518,6 +518,163 @@ def main(fixture,exported=None):
                     observe_apps()
                     print("Disposable semantic upgrade "+installed_version+" -> "+release_version+
                           (" without a new Kopia backup" if skip_backup else " with verified Kopia backup")+" passed.",flush=True)
+
+            def run_browser_transaction(release_version,skip_backup):
+                # Use the real browser helper sequence and real native
+                # transaction on this exclusive disposable Docker host.
+                # Only publisher transport and the production gate are
+                # substituted in this host test process; installed images
+                # retain the normal disabled gate.
+                installed_version=call(old,"/api/status")["version"]
+                assert core_update.release_approval.version_key(release_version)>core_update.release_approval.version_key(installed_version,development=True)
+                selected_commit=hashlib.sha1((commit+":browser:"+release_version).encode()).hexdigest()
+                source=tmp/("browser-source-"+release_version)
+                shutil.copytree(built_source,source)
+                (source/"core/VERSION").write_text(release_version+"\n")
+                archive=tmp/("browser-"+release_version+".tar.gz")
+                with tarfile.open(archive,"w:gz") as tar:
+                    for name in ("compose.yaml","core","worker","modules"):
+                        tar.add(source/name,arcname="AfterGrid-"+selected_commit+"/"+name)
+                approval=core_update.release_approval
+                record={"version":release_version,"commit":selected_commit,
+                        "archive_sha256":assets.sha256_file(archive),
+                        "source_sha256":core_update.candidate_source_digest(source)}
+                publisher_commit=hashlib.sha1(("publisher:"+release_version).encode()).hexdigest()
+                tag="v"+release_version
+                def fetch(url,limit):
+                    rows={
+                        approval.API+"/git/ref/heads/main":{"ref":"refs/heads/main","object":{"type":"commit","sha":publisher_commit}},
+                        approval.RAW+"/"+publisher_commit+"/releases/core-update.json":{"format":1,"release":record},
+                        approval.API+"/git/ref/tags/"+tag:{"ref":"refs/tags/"+tag,"object":{"type":"commit","sha":selected_commit}},
+                        approval.API+"/releases/tags/"+tag:{"tag_name":tag,"draft":False,"prerelease":False,
+                            "published_at":"2026-01-01T00:00:00Z","assets":[{"name":"aftergrid-source.tar.gz",
+                            "id":1,"size":archive.stat().st_size,"state":"uploaded","digest":"sha256:"+record["archive_sha256"]}]}}
+                    assert url in rows,"Unexpected publisher request"
+                    return rows[url]
+                def download(resolved,destination):
+                    assert resolved["commit"]==selected_commit and resolved["archive_sha256"]==record["archive_sha256"]
+                    shutil.copyfile(archive,destination)
+                    return destination
+                staging=tmp/"browser-staging"
+                staging.mkdir(mode=0o700,exist_ok=True)
+                prior=core_update.live_core(original)
+                marker=original/"data/core/recovery-maintenance.json"
+                with patch.object(core_update,"ROOT",original),patch.object(core_update,"STAGING",staging), \
+                     patch.object(core_update,"PRODUCTION_EXECUTION_ENABLED",True), \
+                     patch.object(approval,"fetch_json",side_effect=fetch),patch.object(approval,"download_archive",side_effect=download):
+                    assert core_update.browser_discover()=={"activation_enabled":True,"approved_version":release_version}
+                    offered=core_update.browser_status()
+                    assert offered["releases"]==[selected_commit] and offered["candidate"] is None
+                    # An offline recheck clears the previously cached offer.
+                    with patch.object(approval,"fetch_json",side_effect=OSError("fixture offline")):
+                        try:core_update.browser_discover()
+                        except ValueError:pass
+                        else:raise AssertionError("Offline approval check must fail")
+                    assert core_update.browser_status()["releases"]==[]
+                    assert core_update.browser_discover()["approved_version"]==release_version
+                    core_update.browser_prepare(selected_commit)
+                    candidate,digest=core_update.browser_candidate()
+                    plan=core_update.read_json_private(candidate/"candidate.json")
+                    assert plan["previous"]==prior and plan["source_sha256"]==record["source_sha256"]
+                    assert all(plan["candidate"][name]["image"]!=prior[name]["image"] for name in prior)
+                    assert core_update.browser_status()["candidate"]=={"commit":selected_commit,"version":release_version,"candidate_sha256":digest}
+                    if skip_backup:
+                        # The production portal admission is separately API
+                        # tested; this fixture provides its exact claim shape.
+                        jobs=call(old,"/api/admin/jobs")
+                        assert not any(row["state"] in {"queued","running"} for row in jobs)
+                        baseline=max((row["id"] for row in jobs),default=0)
+                        core_update.write_private_json(marker,{"format":1,"phase":"updating","modules":[],
+                            "backup_mode":"skip","baseline_job":baseline,"candidate_sha256":digest,"claimed_at":int(time.time())})
+                        os.chown(marker,10001,10001)
+                    else:
+                        call(old,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
+                        for key in ("core","worker"):
+                            post_job(old,"/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
+                            post_job(old,"/api/admin/backups/"+key+"/verify-snapshot",{"confirmed":True})
+                        post_job(old,"/api/admin/backups/recovery-manifest",{"confirmed":True})
+                        sealed=call(old,"/api/admin/recovery-maintenance/seal",{"confirmed":True})
+                        call(old,"/api/admin/core-update/claim",{"confirmed":True,"candidate_sha256":digest,
+                             "inventory_sha256":sealed["inventory_sha256"]})
+                    observe_apps()
+                    # Observe independent services throughout the transaction,
+                    # even while the portal and worker are being recreated.
+                    import threading
+                    stop=threading.Event()
+                    failures=[]
+                    def watch():
+                        while not stop.is_set():
+                            try:observe_apps()
+                            except Exception as exc:
+                                failures.append(exc)
+                                return
+                            stop.wait(0.25)
+                    observer=threading.Thread(target=watch,daemon=True)
+                    observer.start()
+                    try:result=core_update.browser_apply(digest)
+                    finally:
+                        stop.set()
+                        observer.join(timeout=20)
+                    assert not observer.is_alive() and not failures,failures
+                    assert result["outcome"]=="promoted" and result["production_activation"] is True
+                    assert core_update.browser_status()["outcome"]=="promoted"
+                    assert call(old,"/api/status")["version"]==release_version
+                    assert core_update.source_version(original)==release_version
+                    assert call(old,"/api/households")["households"][0]["name"]=="Guided household"
+                    assert call(old,"/api/themes")==expected_themes
+                    assert all(core_update.live_core(original)[name]["image"]==plan["candidate"][name]["image"] for name in prior)
+                    if skip_backup:
+                        assert max((row["id"] for row in call(old,"/api/admin/jobs")),default=0)==baseline
+                        assert core_update.read_json_private(candidate/"promotion.json")["backup_evidence"]=={"backup_evidence_checked":False,"backup_mode":"skip"}
+                    # Exercise real Docker retirement with exact-name exited
+                    # stand-ins. The fixture does not pretend these launched
+                    # the transaction: browser_apply ran in the host process.
+                    stub=tmp/"terminal-executor-fixture.py"
+                    stub.write_text("pass\n")
+                    stub.chmod(0o644)
+                    helpers=[]
+                    try:
+                        for operation,argument in (("prepare",selected_commit),("apply",digest)):
+                            name="aftergrid-reviewed-"+operation
+                            assert not assets.docker("ps","-aq","--filter","name=^/"+name+"$")
+                            cid=assets.docker("create","--pull","never","--name",name,"--network","none",
+                                "--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
+                                "--mount","type=bind,src="+str(stub)+",dst=/app/core_update_tools.py,readonly",
+                                "--entrypoint","python3",prior["worker"]["image"],"/app/core_update_tools.py","--browser-"+operation,argument)
+                            assert core_update.SHA.fullmatch(cid)
+                            helpers.append(cid)
+                            assets.docker("start",cid)
+                            assert assets.docker("wait",cid)=="0"
+                        expected={"outcome":"promoted","candidate_sha256":digest,"retired":True}
+                        assert core_update.browser_cleanup(digest)==expected
+                        assert core_update.browser_cleanup(digest)==expected
+                        for cid in helpers:
+                            assert not assets.docker("ps","-aq","--no-trunc","--filter","id="+cid)
+                    finally:
+                        for cid in helpers:
+                            if assets.docker("ps","-aq","--no-trunc","--filter","id="+cid):
+                                assets.docker("rm","--force",cid)
+                    assert (staging/("browser-completed-"+digest+".json")).is_file()
+                    assert (candidate/"promotion-checkpoint/checkpoint.json").is_file()
+                    assert not (staging/"browser-approval.json").exists()
+                    assert core_update.browser_status()["candidate"] is None
+                    # The current release is no longer offered, nor is a
+                    # lower release. The actual resolver enforces ordering.
+                    assert core_update.browser_discover()["approved_version"] is None
+                    assert approval.resolve(str(int(release_version.split(".")[0])+1)+".0.0") is None
+                # The installed gate is disabled, so the HTTP maintenance
+                # endpoint cannot call production cleanup. The fixture has
+                # already performed it above; remove only the two terminal
+                # fields to exercise the existing release endpoint.
+                terminal=core_update.read_json_private(marker,8192)
+                assert terminal.pop("core_update_outcome")=="promoted"
+                assert terminal.pop("core_update_candidate_sha256")==digest
+                marker.write_text(json.dumps(terminal))
+                call(old,"/api/admin/recovery-maintenance/release",{"confirmed":True})
+                assert call(old,"/api/admin/core-update/status")["phase"]=="idle"
+                observe_apps()
+                print("Native browser helper sequence "+installed_version+" -> "+release_version+
+                      (" without a new Kopia backup" if skip_backup else " with verified Kopia backup")+" passed.",flush=True)
             run_trial()
             run_trial(fail=True)
             run_trial(interrupt=True)
@@ -528,8 +685,8 @@ def main(fixture,exported=None):
             assert patch_level<=999997,"Fixture requires two additional patch versions"
             first=f"{major}.{minor}.{patch_level+1}"
             second=f"{major}.{minor}.{patch_level+2}"
-            run_trial(promote=True,container=True,release_version=first)
-            run_trial(promote=True,release_version=second,skip_backup=True)
+            run_browser_transaction(first,False)
+            run_browser_transaction(second,True)
             print("Source-built candidate images, detached canonical promotion, interrupted detached worker restore and resumed rollback passed; Kiwix and Kopia stayed online.",flush=True)
             keys=call(old,"/api/admin/backups/policy-sources")
             assert "core" in keys and "content/kiwix" in keys and "application/tak" not in keys
