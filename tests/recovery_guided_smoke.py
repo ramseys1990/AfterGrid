@@ -383,8 +383,12 @@ def main(fixture,exported=None):
                 for field in ("Entrypoint","Cmd","User","WorkingDir"):
                     fmt="{{json .Config."+field+"}}"
                     assert assets.docker("image","inspect","--format",fmt,image)==assets.docker("image","inspect","--format",fmt,prior[name]["image"]),field
-            def run_trial(fail=False,interrupt=False,promote=False,promotion_failure=False,container=False):
+            def run_trial(fail=False,interrupt=False,promote=False,promotion_failure=False,container=False,
+                          release_version=None,skip_backup=False):
                 prior=core_update.live_core(original)
+                images=candidate_images
+                selected_commit=commit
+                installed_version=call(old,"/api/status")["version"]
                 candidate=tmp/("candidate-promotion-failure" if promotion_failure else "candidate-promotion" if promote else "candidate-interruption" if interrupt else "candidate-failure" if fail else "candidate-success")
                 if container:candidate=candidate.with_name(candidate.name+"-container")
                 candidate.mkdir(mode=0o700)
@@ -393,20 +397,53 @@ def main(fixture,exported=None):
                 shutil.copy2(built_source/"compose.yaml",source/"compose.yaml")
                 for name in ("core","worker","modules"):shutil.copytree(built_source/name,source/name)
                 if promote or promotion_failure:(source/"core/update-fixture.txt").write_text("Disposable promoted source marker\n")
-                plan={"format":1,"root":str(original),"platform":assets.local_docker(),"commit":commit,
-                      "previous":prior,"candidate":candidate_images,"configuration":core_update.check_scope(original,source),
+                if release_version is not None:
+                    assert promote and core_update.STABLE_VERSION.fullmatch(release_version)
+                    assert core_update.release_approval.version_key(release_version)>core_update.release_approval.version_key(installed_version,development=True)
+                    (source/"core/VERSION").write_text(release_version+"\n")
+                    # Synthetic disposable identity, never a published GitHub commit.
+                    selected_commit=hashlib.sha1((commit+":"+release_version).encode()).hexdigest()
+                    images=core_update.build_candidate(source,selected_commit,"123456789abc")
+                    assert all(images[name]["image"]!=prior[name]["image"] for name in prior)
+                plan={"format":1,"root":str(original),"platform":assets.local_docker(),"commit":selected_commit,
+                      "previous":prior,"candidate":images,"configuration":core_update.check_scope(original,source),
                       "source_sha256":core_update.candidate_source_digest(source),
                       "prepared_at":int(time.time()),"activated":False,"rollback_ready":False}
                 core_update.write_private_json(candidate/"candidate.json",plan)
                 core_update.retain_previous(original,candidate)
-                call(old,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
-                for key in ("core","worker"):
-                    post_job(old,"/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
-                    post_job(old,"/api/admin/backups/"+key+"/verify-snapshot",{"confirmed":True})
-                post_job(old,"/api/admin/backups/recovery-manifest",{"confirmed":True})
-                sealed=call(old,"/api/admin/recovery-maintenance/seal",{"confirmed":True})
-                call(old,"/api/admin/core-update/claim",{"confirmed":True,"candidate_sha256":assets.sha256_file(candidate/"candidate.json"),
-                     "inventory_sha256":sealed["inventory_sha256"]})
+                if skip_backup:
+                    # Production remains disabled. Exercise the exact native
+                    # skip-marker evidence format in this exclusive disposable
+                    # host; browser admission itself has separate API tests.
+                    assert promote and release_version is not None
+                    assert call(old,"/api/admin/core-update/status")["phase"]=="idle"
+                if release_version is not None:
+                    assert call(old,"/api/status")["version"]==release_version
+                    assert core_update.source_version(original)==release_version
+                    if skip_backup:
+                        evidence=json.loads((candidate/"promotion.json").read_text())["backup_evidence"]
+                        assert evidence=={"backup_evidence_checked":False,"backup_mode":"skip"}
+                        assert max((row["id"] for row in call(old,"/api/admin/jobs")),default=0)==baseline
+                    observe_apps()
+                    print("Disposable semantic upgrade "+installed_version+" -> "+release_version+
+                          (" without a new Kopia backup" if skip_backup else " with verified Kopia backup")+" passed.",flush=True)
+                    jobs=call(old,"/api/admin/jobs")
+                    assert not any(row["state"] in {"queued","running"} for row in jobs)
+                    baseline=max((row["id"] for row in jobs),default=0)
+                    marker=original/"data/core/recovery-maintenance.json"
+                    core_update.write_private_json(marker,{"format":1,"phase":"updating","modules":[],
+                        "backup_mode":"skip","baseline_job":baseline,
+                        "candidate_sha256":assets.sha256_file(candidate/"candidate.json"),"claimed_at":int(time.time())})
+                    os.chown(marker,10001,10001)
+                else:
+                    call(old,"/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
+                    for key in ("core","worker"):
+                        post_job(old,"/api/admin/backups/protected-snapshot",{"key":key,"confirmed":True})
+                        post_job(old,"/api/admin/backups/"+key+"/verify-snapshot",{"confirmed":True})
+                    post_job(old,"/api/admin/backups/recovery-manifest",{"confirmed":True})
+                    sealed=call(old,"/api/admin/recovery-maintenance/seal",{"confirmed":True})
+                    call(old,"/api/admin/core-update/claim",{"confirmed":True,"candidate_sha256":assets.sha256_file(candidate/"candidate.json"),
+                         "inventory_sha256":sealed["inventory_sha256"]})
                 def probe_candidate():
                     assert call(old,"/api/status")["server_name"]=="Guided recovery fixture"
                     assert call(old,"/api/households")["households"][0]["name"]=="Guided household"
@@ -436,7 +473,7 @@ def main(fixture,exported=None):
                 else:trial=core_update.candidate_trial(original,candidate,probe_candidate)
                 assert trial["phase"]=="returned_to_previous" and trial["trial_verified"] is (not fail and not interrupt)
                 assert core_update.inspect_trial(candidate)["requires_inspection"] is False
-                assert all(trial["trial_containers"][name]["image"]==candidate_images[name]["image"] for name in prior)
+                assert all(trial["trial_containers"][name]["image"]==images[name]["image"] for name in prior)
                 assert all(core_update.live_core(original)[name]["image"]==prior[name]["image"] for name in prior)
                 assert applications=={ident:app_identity(ident) for ident in applications}
                 assert call(old,"/api/households")["households"][0]["name"]=="Guided household"
@@ -460,14 +497,16 @@ def main(fixture,exported=None):
                 if promote:
                     promoted=detached_promotion(original,candidate,core_update.live_core(original),observe_apps,container=container)
                     assert promoted["phase"]=="promoted"
-                    assert all(core_update.live_core(original)[name]["image"]==candidate_images[name]["image"] for name in prior)
+                    assert all(core_update.live_core(original)[name]["image"]==images[name]["image"] for name in prior)
                     assert (original/"core/update-fixture.txt").is_file()
                     assert call(old,"/api/themes")==expected_themes
+                    if release_version is not None:
+                        assert call(old,"/api/status")["version"]==release_version
                     # Recreate from base Compose, not the trial override. The
                     # promoted images and authoritative state must survive.
                     run(cmd,"up","-d","--no-build","--pull","never","--force-recreate","--wait","--wait-timeout","120","worker","core")
                     probe_candidate()
-                    assert all(core_update.live_core(original)[name]["image"]==candidate_images[name]["image"] for name in prior)
+                    assert all(core_update.live_core(original)[name]["image"]==images[name]["image"] for name in prior)
                 if promote or promotion_failure:
                     assert core_update.finish_disposable_promotion(original,candidate)["maintenance_phase"]=="sealed"
                 else:
@@ -484,8 +523,13 @@ def main(fixture,exported=None):
             run_trial(interrupt=True)
             run_trial(promotion_failure=True)
             run_trial(promotion_failure=True,container=True)
-            run_trial(promote=True,container=True)
-            run_trial(promote=True)
+            initial=core_update.release_approval.version_key(call(old,"/api/status")["version"],development=True)
+            major,minor,patch_level=initial[:3]
+            assert patch_level<=999997,"Fixture requires two additional patch versions"
+            first=f"{major}.{minor}.{patch_level+1}"
+            second=f"{major}.{minor}.{patch_level+2}"
+            run_trial(promote=True,container=True,release_version=first)
+            run_trial(promote=True,release_version=second,skip_backup=True)
             print("Source-built candidate images, detached canonical promotion, interrupted detached worker restore and resumed rollback passed; Kiwix and Kopia stayed online.",flush=True)
             keys=call(old,"/api/admin/backups/policy-sources")
             assert "core" in keys and "content/kiwix" in keys and "application/tak" not in keys
