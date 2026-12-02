@@ -251,8 +251,8 @@ def installed_release_version(root):
     return version
 
 
-def prepare_published_release(commit):
-    """Internal fixed-scope preparation, not exposed to the browser yet."""
+def prepare_published_release(commit,expected_record=None):
+    """Fixed-scope preparation with fresh publisher authorization."""
     if PRODUCTION_EXECUTION_ENABLED is not True:
         raise ValueError("Production core updates are not released")
     if os.geteuid()!=0 or Path("/etc/pve").exists() or shutil.which("pveversion"):
@@ -267,8 +267,8 @@ def prepare_published_release(commit):
         raise ValueError("Existing candidate requires inspection")
     installed=installed_release_version(root)
     record=release_approval.resolve(installed)
-    if record is None or record["commit"]!=commit:
-        raise ValueError("Selected release is no longer approved")
+    if record is None or record["commit"]!=commit or (expected_record is not None and record!=expected_record):
+        raise ValueError("Selected release is no longer approved; check again")
     with tempfile.TemporaryDirectory(prefix=".published-release-",dir=staging) as temp:
         archive=release_approval.download_archive(record,Path(temp)/"aftergrid-source.tar.gz")
         # Re-resolve before any Docker build; withdrawn or changed approvals
@@ -1671,6 +1671,53 @@ def browser_staging():
     return staging
 
 
+def browser_approval():
+    """Read the most recently checked offer, never contact the network."""
+    try:record=read_json_private(browser_staging()/"browser-approval.json",4096)
+    except FileNotFoundError:return None
+    release_approval.validate_resolved(record)
+    installed=installed_release_version(ROOT)
+    if release_approval.version_key(record["version"])<=release_approval.version_key(installed,development=True):
+        return None
+    return record
+
+
+def browser_discover():
+    """Explicit online check; status and execution never refresh this cache."""
+    if PRODUCTION_EXECUTION_ENABLED is not True:
+        return {"activation_enabled":False,"approved_version":None}
+    staging=browser_staging()
+    path=staging/"browser-approval.json"
+    # A failed explicit recheck must not leave a stale offer selectable.
+    path.unlink(missing_ok=True)
+    sync_directory(staging)
+    record=release_approval.resolve(installed_release_version(ROOT))
+    if record is None:return {"activation_enabled":True,"approved_version":None}
+    release_approval.validate_resolved(record)
+    fd,name=tempfile.mkstemp(prefix=".approval-",dir=staging)
+    try:
+        with os.fdopen(fd,"w") as out:
+            os.fchmod(out.fileno(),0o600)
+            json.dump(record,out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(name,path)
+        sync_directory(staging)
+    finally:Path(name).unlink(missing_ok=True)
+    return {"activation_enabled":True,"approved_version":record["version"]}
+
+
+def browser_offer_records():
+    if PRODUCTION_EXECUTION_ENABLED is not True:return {}
+    offers={commit:approved_release(commit) for commit in browser_releases()}
+    record=browser_approval()
+    if record is not None:
+        if record["commit"] in offers or any(x["version"]==record["version"] for x in offers.values()):
+            raise ValueError("Ambiguous release approval")
+        offers[record["commit"]]=record
+    return dict(sorted(offers.items(),key=lambda pair:release_approval.version_key(pair[1]["version"]),reverse=True))
+
+
 def browser_candidate():
     staging=browser_staging()
     receipt=read_json_private(staging/"browser-candidate.json",4096)
@@ -1688,12 +1735,21 @@ def browser_candidate():
 
 
 def browser_prepare(commit):
-    if commit not in browser_releases():
+    offers=browser_offer_records()
+    if commit not in offers:
         raise ValueError("Release is not approved")
     staging=browser_staging()
     receipt=staging/"browser-candidate.json"
     if receipt.exists() or receipt.is_symlink():
         raise ValueError("Existing candidate requires inspection")
+    if "approval_commit" in offers[commit]:
+        candidate=prepare_published_release(commit,offers[commit])
+        production_scope(ROOT,candidate)
+        retain_previous(ROOT,candidate)
+        digest=assets.sha256_file(candidate/"candidate.json")
+        write_private_json(receipt,{"candidate":candidate.name,"candidate_sha256":digest})
+        sync_directory(staging)
+        return
     import urllib.request
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs):
@@ -1724,15 +1780,18 @@ def browser_prepare(commit):
 
 
 def browser_status():
-    releases=browser_releases()
-    result={"activation_enabled":bool(releases),"releases":releases,
-            "release_versions":{commit:approved_release(commit)["version"] for commit in releases},
+    offers=browser_offer_records()
+    result={"activation_enabled":bool(offers),"releases":list(offers),
+            "release_versions":{commit:record["version"] for commit,record in offers.items()},
             "candidate":None,"outcome":None}
-    if not releases:return result
+    if PRODUCTION_EXECUTION_ENABLED is not True:return result
     try:candidate,digest=browser_candidate()
     except FileNotFoundError:return result
     commit=candidate.name.split("-")[0]
-    result["candidate"]={"commit":commit,"version":approved_release(commit)["version"],"candidate_sha256":digest}
+    plan=read_json_private(candidate/"candidate.json")
+    record=plan.get("future_approval") or approved_release(commit)
+    result["activation_enabled"]=True
+    result["candidate"]={"commit":commit,"version":record["version"],"candidate_sha256":digest}
     path=candidate/"production-dispatch.json"
     if path.exists() or path.is_symlink():
         record=read_json_private(path)
@@ -1763,13 +1822,15 @@ def main():
     modes.add_argument("--browser-prepare",metavar="COMMIT")
     modes.add_argument("--browser-apply",metavar="DIGEST")
     modes.add_argument("--browser-status",action="store_true")
+    modes.add_argument("--browser-discover",action="store_true")
     args=parser.parse_args()
     if os.geteuid()!=0:parser.error("Run as root on the installed Linux guest")
     if Path("/etc/pve").exists() or shutil.which("pveversion"):parser.error("Do not run on the Proxmox hypervisor")
     try:
-        if args.browser_status or args.browser_prepare is not None or args.browser_apply is not None:
+        if args.browser_status or args.browser_discover or args.browser_prepare is not None or args.browser_apply is not None:
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):parser.error("Browser operation takes no other arguments")
             if args.browser_status:print(json.dumps(browser_status()))
+            elif args.browser_discover:print(json.dumps(browser_discover()))
             elif args.browser_prepare is not None:browser_prepare(args.browser_prepare)
             else:print(json.dumps(browser_apply(args.browser_apply)))
             return
