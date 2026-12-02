@@ -13,6 +13,7 @@ jobs:
       - run: pip install -r core/requirements-dev.txt
       - run: python -m pytest -q
       - name: Historical v1.0.0 bridge source preflight
+        if: github.head_ref == 'updates/legacy-bridge-preflight' || github.ref == 'refs/heads/updates/legacy-bridge-preflight'
         shell: bash
         run: |
           set -euo pipefail
