@@ -12,7 +12,9 @@ from core import module_releases as m
 ])
 def test_official_release_comparison(monkeypatch,ident,reference,tag,expected):
     def fetch(url,limit):
-        assert url=="https://api.github.com/repos/"+m.SOURCES[ident][1]+"/releases/latest"
+        base="https://api.github.com/repos/"+m.SOURCES[ident][1]
+        if url==base+"/releases?per_page=20":return b"[]"
+        assert url==base+"/releases/latest"
         return json.dumps({"tag_name":tag,"draft":False,"prerelease":False,
             "published_at":"2026-12-01T00:00:00Z","body":"<script>plain text</script>"}).encode()
     monkeypatch.setattr(m.marketplace,"fetch",fetch)
