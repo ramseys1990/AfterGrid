@@ -1,0 +1,80 @@
+name: Prepare GitHub release draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable version (X.Y.Z; must match core/VERSION and CHANGELOG.md)'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: aftergrid-release-draft
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact release source and generate evidence
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(cat core/VERSION)" = "$VERSION"
+          # The same immutable commit archive is consumed by the current updater.
+          curl --fail --silent --show-error --max-time 120 --max-filesize 134217728 \
+            "https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/$COMMIT" \
+            -o "$RUNNER_TEMP/aftergrid-source.tar.gz"
+          PYTHONDONTWRITEBYTECODE=1 python scripts/prepare_release.py --root "$PWD" \
+            --archive "$RUNNER_TEMP/aftergrid-source.tar.gz" --output "$RUNNER_TEMP/release-evidence" \
+            --version "$VERSION" --commit "$COMMIT"
+          cp "$RUNNER_TEMP/aftergrid-source.tar.gz" "$RUNNER_TEMP/release-evidence/aftergrid-source.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-release-input
+          path: ${{ runner.temp }}/release-evidence/
+          if-no-files-found: error
+  draft:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed-release-input
+          path: evidence
+      - name: Create draft only; publication requires separate maintainer review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          test "$(jq -r .version evidence/aftergrid-release.json)" = "$VERSION"
+          test "$(jq -r .commit evidence/aftergrid-release.json)" = "$COMMIT"
+          test "$(sha256sum evidence/aftergrid-source.tar.gz | cut -d ' ' -f 1)" = "$(jq -r .archive_sha256 evidence/aftergrid-release.json)"
+          # Fail closed if a tag or release exists; never overwrite historical releases.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists"; exit 1; fi
+          tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -Fxq "refs/tags/v$VERSION" <<< "$tags"; then echo "Tag already exists"; exit 1; fi
+          gh release create "v$VERSION" --draft --target "$COMMIT" --title "AfterGrid $VERSION" \
+            --notes-file evidence/release-notes.md evidence/aftergrid-release.json evidence/aftergrid-source.tar.gz
