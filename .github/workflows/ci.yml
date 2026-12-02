@@ -12,6 +12,25 @@ jobs:
           python-version: '3.12'
       - run: pip install -r core/requirements-dev.txt
       - run: python -m pytest -q
+      - name: Historical v1.0.0 bridge source preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=35c1c48508a93fe0a3c9f34d0e40239dd028ae8e
+          target=$(git rev-parse HEAD)
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git fetch --no-tags --depth=1 origin "$old"
+          git archive --format=tar --prefix="AfterGrid-$old/" "$old" | gzip -n > "$tmp/old.tar.gz"
+          git archive --format=tar --prefix="AfterGrid-$target/" "$target" | gzip -n > "$tmp/target.tar.gz"
+          mkdir "$tmp/installed"
+          tar -xzf "$tmp/old.tar.gz" --strip-components=1 -C "$tmp/installed"
+          printf 'AFTERGRID_BIND=127.0.0.1\n' > "$tmp/installed/.env"
+          python scripts/legacy_bridge.py --root "$tmp/installed" \
+            --historical-archive "$tmp/old.tar.gz" --historical-sha256 "$(sha256sum "$tmp/old.tar.gz" | cut -d ' ' -f1)" \
+            --target-archive "$tmp/target.tar.gz" --target-commit "$target" --target-sha256 "$(sha256sum "$tmp/target.tar.gz" | cut -d ' ' -f1)" > "$tmp/preflight.json"
+          python -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["source_compatible_for_reviewed_bridge"] and not x["activation_authorized"]; print(json.dumps(x,sort_keys=True))' "$tmp/preflight.json"
+          cmp "$tmp/installed/modules/routing/build.sh" <(git show "$old:modules/routing/build.sh")
       - run: python recovery_prepare.py --help && python recovery_assets.py --help && python recovery_install.py --help && python recovery_data.py --help && python recover.py --help && python core_update.py --help
       - name: Native Docker image archive fixture
         shell: bash
