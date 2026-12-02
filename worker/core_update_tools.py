@@ -47,6 +47,16 @@ def approved_release(commit):
     return record
 
 
+def source_version(source):
+    path=source/"core"/"VERSION"
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=32:
+        raise ValueError("Invalid candidate version file")
+    version=path.read_text(encoding="ascii").strip()
+    if not STABLE_VERSION.fullmatch(version):raise ValueError("Expected stable release version")
+    return version
+
+
 def extract_candidate(archive, destination, commit, checksum):
     if not COMMIT.fullmatch(commit) or not SHA.fullmatch(checksum):
         raise ValueError("Exact commit and reviewed SHA-256 required")
@@ -181,7 +191,7 @@ def candidate_source_digest(source):
     return hashlib.sha256(json.dumps(trees,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
-def prepare(root, staging, archive, commit, checksum):
+def prepare(root, staging, archive, commit, checksum, *, expected_version=None):
     root=assets.real_directory(root)
     if (root/".install-pending").exists() or (root/"recovery-install-plan.json").exists():
         raise ValueError("Finish installation or recovery before preparing an update")
@@ -201,6 +211,8 @@ def prepare(root, staging, archive, commit, checksum):
     try:
         source=stage/"source"
         extract_candidate(archive,source,commit,checksum)
+        if expected_version is not None and source_version(source)!=expected_version:
+            raise ValueError("Candidate source version differs from reviewed release")
         before=check_scope(root,source)
         source_digest=candidate_source_digest(source)
         candidate=build_candidate(source,commit,suffix)
@@ -826,6 +838,8 @@ def production_scope(root,candidate):
     approved=approved_release(commit)
     if (approved is None or any(plan.get(k)!=approved[k] for k in ("archive_sha256","source_sha256"))):
         raise ValueError("Release is not approved for production execution")
+    if source_version(candidate/"source")!=approved["version"]:
+        raise ValueError("Candidate source version differs from reviewed release")
     check_candidate_source(candidate,plan)
     return root,candidate
 
@@ -1601,7 +1615,8 @@ def browser_prepare(commit):
                 size+=len(chunk)
                 if size>SOURCE_LIMIT:raise ValueError("Release archive too large")
                 out.write(chunk)
-        candidate=prepare(ROOT,staging,archive,commit,APPROVED_CORE_RELEASES[commit]["archive_sha256"])
+        record=approved_release(commit)
+        candidate=prepare(ROOT,staging,archive,commit,record["archive_sha256"],expected_version=record["version"])
         production_scope(ROOT,candidate)
         retain_previous(ROOT,candidate)
         digest=assets.sha256_file(candidate/"candidate.json")
