@@ -168,3 +168,83 @@ def test_skip_claim_requires_explicit_choice_and_prepared_identity(confirmed,mod
     capture={"format":1,"phase":"capturing","owner":"a"*64,"modules":[],"baseline_job":7}
     with pytest.raises(ValueError):bridge._skip_claim_value(capture,{"prepared_at":100},digest,7,now,
                                                            confirmed=confirmed,backup_mode=mode)
+
+
+@pytest.mark.parametrize("scenario",["success","other-writer","worker-changed","marker-changed"])
+def test_exclusive_skip_claim_restarts_only_original_core(tmp_path,monkeypatch,scenario):
+    import json
+    u=bridge.update
+    root=tmp_path/"original"
+    candidate=tmp_path/"candidate"
+    candidate.mkdir()
+    (root/"data/core").mkdir(parents=True)
+    marker=root/"data/core/recovery-maintenance.json"
+    capture={"format":1,"phase":"capturing","owner":"a"*64,"modules":[],"baseline_job":7}
+    marker.write_text(json.dumps(capture));marker.chmod(0o600)
+    core,worker="c"*64,"d"*64
+    prior={"core":{"container":core,"image":"sha256:"+"e"*64},
+           "worker":{"container":worker,"image":"sha256:"+"f"*64}}
+    plan={"previous":prior,"platform":"linux/amd64","configuration":{},"prepared_at":100}
+    plan_path=candidate/"candidate.json"
+    plan_path.write_text(json.dumps(plan));plan_path.chmod(0o600)
+    digest=u.assets.sha256_file(plan_path)
+    running=True
+    commands=[]
+    monkeypatch.setattr(u,"disposable_trial_scope",lambda *args:(root,candidate))
+    monkeypatch.setattr(bridge,"review_sources",lambda *args,**kw:None)
+    monkeypatch.setattr(u,"verify_retention",lambda *args:{"candidate_sha256":digest})
+    monkeypatch.setattr(u,"check_scope",lambda *args:{})
+    monkeypatch.setattr(u.assets,"local_docker",lambda:"linux/amd64")
+    def live(*args):
+        assert running
+        return prior
+    monkeypatch.setattr(u,"live_core",live)
+    def compose(path,*args):
+        nonlocal running
+        assert path==root and args==("stop","core")
+        commands.append("stop-core")
+        running=False
+        if scenario=="marker-changed":
+            marker.write_text(json.dumps({**capture,"owner":"9"*64}))
+    monkeypatch.setattr(u,"scoped_compose",compose)
+    def docker(*args,**kwargs):
+        nonlocal running
+        if args[:2]==("exec",worker):
+            assert args[2:]==("python3","-c",u.SKIP_IDLE)
+            return "8" if scenario=="worker-changed" and not running else "7"
+        if args[:2]==("container","inspect") and args[-1]==core:
+            labels={"com.docker.compose.project":"aftergrid-core","com.docker.compose.service":"core",
+                    "com.docker.compose.project.working_dir":str(root),
+                    "com.docker.compose.project.config_files":str(root/"compose.yaml")}
+            return "|".join(map(json.dumps,(labels,prior["core"]["image"],"running" if running else "exited")))
+        if args==("ps","-q","--no-trunc"):
+            assert not running
+            return worker
+        if args[:2]==("container","inspect") and args[-1]==worker:
+            return json.dumps([{"Type":"bind","RW":True,"Source":str(root/"data/core")}]
+                              if scenario=="other-writer" else [])
+        if args==("start",core):
+            assert not running
+            commands.append("start-same-core")
+            running=True
+            return core
+        pytest.fail("Unexpected Docker command "+str(args))
+    monkeypatch.setattr(u.assets,"docker",docker)
+    def activated(path,prepared):
+        assert running and path==root and prepared==candidate
+        value=json.loads(marker.read_text())
+        assert value["phase"]=="updating" and value["candidate_sha256"]==digest
+        return {"backup_evidence":{"backup_mode":"skip"}}
+    monkeypatch.setattr(u,"check_activation",activated)
+    owner=(marker.stat().st_uid,marker.stat().st_gid)
+    if scenario=="success":
+        assert bridge._claim_legacy_skip(root,tmp_path/"historical",candidate,confirmed=True,backup_mode="skip")=={
+            "backup_evidence":{"backup_mode":"skip"}}
+        assert (marker.stat().st_uid,marker.stat().st_gid)==owner
+        assert marker.stat().st_mode & 0o777==0o600
+    else:
+        with pytest.raises(ValueError):
+            bridge._claim_legacy_skip(root,tmp_path/"historical",candidate,confirmed=True,backup_mode="skip")
+        assert json.loads(marker.read_text())==({**capture,"owner":"9"*64} if scenario=="marker-changed" else capture)
+    assert running and commands==["stop-core","start-same-core"]
+    assert not list(marker.parent.glob(".legacy-skip-*"))
