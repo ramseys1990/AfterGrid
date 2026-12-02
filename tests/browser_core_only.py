@@ -440,50 +440,124 @@ def main():
                     expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
                     shot("mobile-versioned-core-update")
                     page.unroute("**/api/admin/core-update/discover")
-                    prepare = page.locator("#core-update-prepare")
-                    dialog = page.get_by_role("dialog", name="Prepare reviewed update")
-                    cancel = dialog.get_by_role("button", name="Cancel")
-                    prepare.click()
-                    expect(cancel).to_be_focused()
-                    page.keyboard.press("Escape")
-                    expect(dialog).to_be_hidden()
-                    expect(prepare).to_be_focused()
-                    prepare.click()
-                    cancel.click()
-                    expect(dialog).to_be_hidden()
-                    expect(prepare).to_be_focused()
+                    install = page.locator("#core-update-prepare")
+                    choose = page.locator("#core-update-backup-choice")
+                    install.click()
+                    expect(choose).to_be_visible()
+                    expect(page.locator("#core-update-choice-text")).to_contain_text("1.1.0")
+                    page.locator("#core-update-cancel-choice").click()
+                    expect(choose).to_be_hidden()
+                    expect(install).to_be_focused()
                     assert not update_requests
-                    prepare.click()
-                    with page.expect_response("**/api/admin/core-update/prepare"):
-                        dialog.get_by_role("button", name="Prepare reviewed update").click()
-                    expect(dialog).to_be_hidden()
-                    assert update_requests == [{"commit": release, "confirmed": True}]
+                    # A fresh install prepares exactly once, then applies only after
+                    # a matching candidate is confirmed. No Kopia calls on skip.
+                    prepared_digest="b"*64
+                    update_requests.clear()
+                    skip_requests=[]
+                    preparation={"finished":False,"phase":"idle"}
                     page.unroute("**/api/admin/core-update/prepare")
                     page.unroute("**/api/admin/core-update/status")
-                    prepared_digest="b"*64
-                    skip_requests=[]
+                    def guided_status(route):
+                        result={"activation_enabled":True,"releases":[release],"release_versions":{release:"1.1.0"},
+                                "installed_version":"1.0.0","phase":preparation["phase"],"maintenance_active":preparation["phase"]!="idle"}
+                        if preparation["phase"]=="sealed":result["inventory_sha256"]="c"*64
+                        if preparation["finished"]:
+                            result.update(prepare_state="finished",candidate={"commit":release,"version":"1.1.0",
+                                          "candidate_sha256":prepared_digest})
+                        route.fulfill(json=result)
+                    def guided_prepare(route):
+                        update_requests.append(route.request.post_data_json)
+                        preparation["finished"]=True
+                        route.fulfill(status=202,json={"accepted":True})
                     def record_skip(route):
                         skip_requests.append(route.request.post_data_json)
                         route.fulfill(status=202,json={"accepted":True})
-                    page.route("**/api/admin/core-update/status",lambda route:route.fulfill(json={
-                        "activation_enabled":True,"releases":[release],"release_versions":{release:"1.1.0"},
-                        "installed_version":"1.0.0","phase":"idle","prepare_state":"finished",
-                        "candidate":{"version":"1.1.0","candidate_sha256":prepared_digest}}))
+                    page.route("**/api/admin/core-update/status",guided_status)
+                    page.route("**/api/admin/core-update/prepare",guided_prepare)
                     page.route("**/api/admin/core-update/apply",record_skip)
                     page.locator("#core-update-refresh").click()
+                    install.click()
                     expect(page.locator("#core-update-backup")).to_be_enabled()
                     expect(page.locator("#core-update-skip-backup")).to_be_enabled()
-                    expect(page.locator("#core-update-apply")).to_be_disabled()
                     shot("mobile-optional-core-backup")
                     page.locator("#core-update-skip-backup").click()
                     dialog=page.get_by_role("dialog",name="Skip backup and install")
-                    dialog.get_by_role("button",name="Cancel").click()
+                    expect(dialog.get_by_role("button",name="Cancel")).to_be_focused()
+                    page.keyboard.press("Escape")
                     expect(dialog).to_be_hidden()
-                    assert not skip_requests
+                    assert not update_requests and not skip_requests
                     page.locator("#core-update-skip-backup").click()
                     with page.expect_response("**/api/admin/core-update/apply"):
                         dialog.get_by_role("button",name="Skip backup and install").click()
+                    assert update_requests==[{"commit":release,"confirmed":True}]
                     assert skip_requests==[{"candidate_sha256":prepared_digest,"skip_backup":True,"confirmed":True}]
+                    expect(page.locator("#core-update-refresh")).to_be_enabled()
+                    # The backup path is independent and must never silently
+                    # fall back to skipping when a requested backup fails.
+                    preparation["finished"]=False
+                    update_requests.clear()
+                    skip_requests.clear()
+                    backup_requests=[]
+                    def begin_backup(route):
+                        backup_requests.append("begin")
+                        route.fulfill(json={"active":True,"phase":"capturing"})
+                    def fail_backup(route):
+                        backup_requests.append("snapshot")
+                        route.fulfill(status=409,json={"detail":"Backup unavailable"})
+                    page.route("**/api/admin/recovery-maintenance/begin",begin_backup)
+                    page.route("**/api/admin/backups/protected-snapshot",fail_backup)
+                    page.locator("#core-update-refresh").click()
+                    install.click()
+                    page.locator("#core-update-backup").click()
+                    backup_dialog=page.get_by_role("dialog",name="Back up first (recommended)")
+                    backup_dialog.get_by_role("button",name="Back up first (recommended)").click()
+                    expect(page.locator("#core-update-result")).to_contain_text("Backup unavailable")
+                    assert update_requests==[{"commit":release,"confirmed":True}]
+                    assert backup_requests==["begin","snapshot"] and not skip_requests
+                    page.unroute("**/api/admin/recovery-maintenance/begin")
+                    page.unroute("**/api/admin/backups/protected-snapshot")
+                    # Independently exercise the successful backup choice using
+                    # an explicit fresh fixture. The failed attempt is not retried.
+                    preparation.update(finished=False,phase="idle")
+                    update_requests.clear()
+                    backup_requests.clear()
+                    backup_jobs=[]
+                    def successful_capture(route):
+                        preparation["phase"]="capturing"
+                        backup_requests.append("begin")
+                        route.fulfill(json={"active":True,"phase":"capturing"})
+                    def successful_backup_job(route):
+                        endpoint=route.request.url.split("/api/admin/backups/")[-1]
+                        backup_requests.append(endpoint)
+                        job_id=100+len(backup_jobs)
+                        backup_jobs.append({"id":job_id,"state":"succeeded","module":"core","action":"backup",
+                                            "stage":"Completed","created":1796160000,"completed":1,"total":1,"log":""})
+                        route.fulfill(status=202,json={"id":job_id})
+                    def successful_seal(route):
+                        preparation["phase"]="sealed"
+                        backup_requests.append("seal")
+                        route.fulfill(json={"active":True,"phase":"sealed","inventory_sha256":"c"*64})
+                    page.route("**/api/admin/recovery-maintenance/begin",successful_capture)
+                    page.route("**/api/admin/backups/protected-snapshot",successful_backup_job)
+                    page.route("**/api/admin/backups/*/verify-snapshot",successful_backup_job)
+                    page.route("**/api/admin/backups/recovery-manifest",successful_backup_job)
+                    page.route("**/api/admin/recovery-maintenance/seal",successful_seal)
+                    page.route("**/api/admin/jobs",lambda route:route.fulfill(json=backup_jobs))
+                    page.locator("#core-update-refresh").click()
+                    install.click()
+                    page.locator("#core-update-backup").click()
+                    with page.expect_response("**/api/admin/core-update/apply"):
+                        backup_dialog.get_by_role("button",name="Back up first (recommended)").click()
+                    assert update_requests==[{"commit":release,"confirmed":True}]
+                    assert backup_requests==["begin","protected-snapshot","core/verify-snapshot",
+                                            "protected-snapshot","worker/verify-snapshot","recovery-manifest","seal"]
+                    assert skip_requests==[{"candidate_sha256":prepared_digest,"confirmed":True,"inventory_sha256":"c"*64}]
+                    expect(page.locator("#core-update-refresh")).to_be_enabled()
+                    for url in ("**/api/admin/recovery-maintenance/begin","**/api/admin/backups/protected-snapshot",
+                                "**/api/admin/backups/*/verify-snapshot","**/api/admin/backups/recovery-manifest",
+                                "**/api/admin/recovery-maintenance/seal","**/api/admin/jobs"):
+                        page.unroute(url)
+                    page.unroute("**/api/admin/core-update/prepare")
                     page.unroute("**/api/admin/core-update/apply")
                     page.unroute("**/api/admin/core-update/status")
                     page.locator('[data-ag-system-tab="recovery"]').click()
