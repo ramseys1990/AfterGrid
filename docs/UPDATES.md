@@ -350,6 +350,26 @@ execution authorization. Preserve local/offline use and core-only update
 scope; changes to optional module definitions still require separate
 compatibility and lifecycle review.
 
+### Maintainer release preparation
+
+1. Choose the next stable semantic version after reviewing the actual release
+   scope. Set `core/VERSION` and add the corresponding `## X.Y.Z` section
+   to `CHANGELOG.md` in a normal reviewed PR.
+2. Verify the exact main commit's relevant checks and compatibility before
+   preparing a release. Run **Prepare GitHub release draft** manually on
+   main with the matching stable version.
+3. The workflow validates the immutable commit archive against the checked-out
+   source tree and emits `aftergrid-release.json`, `aftergrid-source.tar.gz`
+   and release notes. It creates a draft named AfterGrid X.Y.Z only, never
+   changes a previous tag or publishes automatically. The write permission is
+   limited to the draft job.
+4. Review the draft, release notes, exact commit, digests and test evidence.
+   Publish explicitly when approved. A published release is not yet an
+   updater-approved executable target; existing production gates remain.
+
+The old v1.0.0 tag remains untouched. No new version is selected or released
+by adding this workflow. No release draft has been dispatched yet.
+
 ### Published release discovery
 
 The System > Core updates screen now has an explicit Check for updates action.
@@ -364,6 +384,26 @@ status action remains usable offline. Recovery and maintenance deny online
 discovery. Published releases and locally reviewed install options remain
 distinct; future exact-release admission and successive-update validation
 are separate follow-ons.
+
+### Optional pre-update backup (operator requirement)
+
+Before installing a prepared core update, ask whether to create a new Kopia
+backup. **Back up first (recommended)** retains the existing protected snapshot
+and isolated restore verification workflow. **Skip backup and install** requires
+an explicit confirmation and does not require a configured Kopia repository,
+create a new Kopia snapshot, or pretend one exists. Cancel makes no changes.
+The administrator's decision applies to this update only.
+
+Both paths retain exact release verification, idle maintenance admission,
+previous images, and mandatory internal local state checkpoints used by the
+isolated trial, promotion and rollback transaction. These checkpoints are
+not independent disaster-recovery backups; the skip choice warns that disk or
+appliance loss is not covered. Failed or ambiguous execution remains held for
+inspection; no blind retry or fallback to skipping a requested failed backup.
+The skip claim is separately recorded, bound to the candidate and worker job
+baseline, and rechecked before trial and promotion. Tests cover the API,
+worker admission and rendered choice; actual native skip-path promotion and
+rollback acceptance must pass before production release activation.
 
 ## Shared core and native application update experience
 
