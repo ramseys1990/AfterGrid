@@ -12,6 +12,46 @@ jobs:
           python-version: '3.12'
       - run: pip install -r core/requirements-dev.txt
       - run: python -m pytest -q
+      - name: Historical v1.0.0 bridge source preflight
+        if: github.head_ref == 'updates/legacy-bridge-preflight' || github.ref == 'refs/heads/updates/legacy-bridge-preflight'
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=35c1c48508a93fe0a3c9f34d0e40239dd028ae8e
+          target=$(git rev-parse HEAD)
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git fetch --no-tags --depth=1 origin "$old"
+          git archive --format=tar --prefix="AfterGrid-$old/" "$old" | gzip -n > "$tmp/old.tar.gz"
+          git archive --format=tar --prefix="AfterGrid-$target/" "$target" | gzip -n > "$tmp/target.tar.gz"
+          mkdir "$tmp/installed"
+          tar -xzf "$tmp/old.tar.gz" --strip-components=1 -C "$tmp/installed"
+          printf 'AFTERGRID_BIND=127.0.0.1\n' > "$tmp/installed/.env"
+          python scripts/legacy_bridge.py --root "$tmp/installed" \
+            --historical-archive "$tmp/old.tar.gz" --historical-sha256 "$(sha256sum "$tmp/old.tar.gz" | cut -d ' ' -f1)" \
+            --target-archive "$tmp/target.tar.gz" --target-commit "$target" --target-sha256 "$(sha256sum "$tmp/target.tar.gz" | cut -d ' ' -f1)" > "$tmp/preflight.json"
+          python -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["source_compatible_for_reviewed_bridge"] and not x["activation_authorized"]; print(json.dumps(x,sort_keys=True))' "$tmp/preflight.json"
+          cmp "$tmp/installed/modules/routing/build.sh" <(git show "$old:modules/routing/build.sh")
+          mkdir "$tmp/historical" "$tmp/target"
+          tar -xzf "$tmp/old.tar.gz" --strip-components=1 -C "$tmp/historical"
+          tar -xzf "$tmp/target.tar.gz" --strip-components=1 -C "$tmp/target"
+          python - "$tmp" <<'PY'
+          from pathlib import Path
+          import sys
+          from scripts import legacy_bridge as bridge
+          root=Path(sys.argv[1])
+          installed,historical,target=(root/name for name in ("installed","historical","target"))
+          before=bridge.update.candidate_source_digest(installed)
+          data=installed/"content/routing/retained-fixture.gph"
+          data.parent.mkdir(parents=True,exist_ok=True)
+          data.write_bytes(b"retained graph fixture")
+          assert bridge._transition_routing_script(installed,historical,target,forward=True)["routing_migrated"]
+          assert bridge.update.check_scope(installed,target)
+          assert not bridge._transition_routing_script(installed,historical,target,forward=False)["routing_migrated"]
+          assert bridge.update.candidate_source_digest(installed)==before
+          assert data.read_bytes()==b"retained graph fixture"
+          print("Exact historical routing source transition and restoration passed; fixture data unchanged.")
+          PY
       - run: python recovery_prepare.py --help && python recovery_assets.py --help && python recovery_install.py --help && python recovery_data.py --help && python recover.py --help && python core_update.py --help
       - name: Native Docker image archive fixture
         shell: bash
@@ -72,6 +112,20 @@ jobs:
             export_args+=("$RUNNER_TEMP/aftergrid-recovery-acceptance")
           fi
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 AFTERGRID_ACCEPTANCE_COMMIT="$GITHUB_SHA" python3 tests/recovery_guided_smoke.py "$fixture" "${export_args[@]}"
+      - name: Native historical bridge rollback and promotion
+        if: github.head_ref == 'updates/legacy-bridge-preflight' || github.ref == 'refs/heads/updates/legacy-bridge-preflight'
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=35c1c48508a93fe0a3c9f34d0e40239dd028ae8e
+          target=$(git rev-parse HEAD)
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git fetch --no-tags --depth=1 origin "$old"
+          git archive --format=tar --prefix="AfterGrid-$old/" "$old" | gzip -n > "$tmp/old.tar.gz"
+          git archive --format=tar --prefix="AfterGrid-$target/" "$target" | gzip -n > "$tmp/target.tar.gz"
+          sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 PYTHONDONTWRITEBYTECODE=1 python3 tests/legacy_bridge_native_smoke.py "$tmp/old.tar.gz" "$tmp/target.tar.gz" "$target" "$RUNNER_TEMP/aftergrid-guided-fixture.zim"
       - name: Actual disconnected Kiwix image prerequisite acceptance
         if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && github.head_ref == 'm6/reader-browser-workflow' && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 15

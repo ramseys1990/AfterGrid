@@ -621,7 +621,10 @@ The fixture checks actual native Docker retirement using exited fixed-name
 stand-ins, not actual worker-dispatched executors. The installed production
 gate remains disabled; skip admission and final HTTP maintenance release
 are fixture-assisted. Do not claim a combined real browser-to-worker
-acceptance or release publication from this test. Native results are pending.
+acceptance or release publication from this test. Exact head 77b121fb passed
+Core run 46911485585 (635 passed, 1 skipped) and UI run 46911485842;
+the native logs confirm both upgrades and retained Kiwix/Kopia availability.
+Merged #182 as 9ea378ee.
 
 ### Historical v1.0.0 compatibility (U7)
 
@@ -654,6 +657,44 @@ supply its own release gate, so the bridge requires a separately reviewed
 bootstrap from the target's tools. Do not offer an untested console command
 or publish an update as compatible until that path has passed native tests.
 
+The new `scripts/legacy_bridge.py` is a read-only preflight, not an installer.
+It requires independently reviewed archive SHA-256 values for the historical
+commit and exact target commit. It compares the entire installed build context
+with the historical archive, refuses Compose changes or unexpected module
+changes, and verifies both reviewed routing-script blob identities and mode.
+It reports the source digests and target version, never authorization to
+activate. CI constructs archives from the actual fixed historical Git commit
+and the checked-out candidate. This does not verify installed image identity,
+maintenance admission, graph data, or migration/rollback at runtime. No
+operator command for a real installation is offered yet.
+
+The private fixed-file transition now atomically replaces only the exact
+reviewed routing script and restores the historical script only after the
+old core/worker tree and expected migrated module tree are confirmed. It
+preserves file ownership/mode, syncs the replacement and directory, and
+refuses repeat or divergent transitions. The historical and target archives
+must remain retained and the caller must exclude concurrent jobs and graph
+builds. The public command remains read-only. The one-time branch CI fixture
+exercises the actual historical Git source forward and backward, checks
+normal updater scope after migration and verifies retained fixture graph bytes.
+Unit coverage adds an injected replace failure and refusal of restoration
+after unrelated source changes. Exact historical preflight and reversible transition passed in Core run 46940330439.
+
+The dedicated `tests/legacy_bridge_native_smoke.py` fixture builds actual
+historical core/worker images from the fixed Git tree, starts Kiwix and
+creates household state using historical HTTP endpoints. It admits idle
+maintenance, transitions the exact routing script, builds a synthetic stable
+candidate through the existing prepare/retain functions and runs the native
+isolated trial. An injected canonical probe failure must restore the prior
+images and source before the script is restored and maintenance released;
+a new explicit attempt then exercises successful promotion. The Kiwix
+container ID/start time and HTTP availability are observed throughout, as
+are retained fixture graph bytes. The historical portal lacks skip-backup
+admission, so CI supplies the exact skip marker after checking its real
+maintenance and worker job baseline. No native Valhalla graph, actual
+browser dispatch or public legacy migration command is exercised. The
+fixture restores the normal CI image tags afterwards. Core run 46940330439 (job 143672835444) passed the actual historical rollback and promotion, with populated Kiwix catalog, exact ZIM bytes and retained routing fixture bytes. The later unrelated DokuWiki lifecycle form submit timed out; this was not a bridge failure. Production execution remains disabled.
+
 ### Installed worker dispatch acceptance (U6)
 
 A separate exclusive disposable fixture now builds source copies with a
@@ -664,8 +705,7 @@ exact apply admission, detached worker executor dispatch and maintenance
 release/cleanup twice. No fixture-created maintenance marker or executor
 stand-in is used. It checks runtime and installed source versions, retained
 household state, unchanged Kiwix/Kopia container IDs and start times, and
-Kiwix HTTP availability. The second update checks that no backup jobs were
+Kiwix populated catalog and exact ZIM bytes. The second update checks that no backup jobs were
 created. The regular source and release gate remain unchanged. It runs via
-the existing guided CI entry point on non-export runs. Native results are
-pending; the fixture substitutes publisher transport and exercises the HTTP
+the existing guided CI entry point on non-export runs. Native Core run 46940177190 (job 143672293457) passed both sequences, with and without new Kopia backup; PR #184 merged as 4e31cb81. The the fixture substitutes publisher transport and exercises the HTTP
 path, not browser DOM clicks or real GitHub release publication.
