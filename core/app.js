@@ -298,7 +298,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -657,6 +657,26 @@ async function refreshCoreUpdate(){
   finally{button.disabled=false;}
 }
 $("core-update-refresh").addEventListener("click",refreshCoreUpdate);
+$("core-update-discover").addEventListener("click",async()=>{
+  const button=$("core-update-discover"),message=$("core-release-status"),details=$("core-release-notes");
+  if(!status?.admin||button.disabled)return;
+  button.disabled=true;details.hidden=true;details.open=false;message.textContent="Checking GitHub releases…";
+  try{
+    const r=await api("/api/admin/core-update/discover",{});
+    if(!status?.admin)return;
+    $("core-update-installed").textContent=r.installed_version;
+    message.textContent=r.comparison==="newer"?"AfterGrid "+r.latest_version+" is published."
+      :r.comparison==="current"?"You are on the latest published version."
+      :"Your installed version is newer than the latest published release.";
+    $("core-release-notes-text").textContent=r.notes+(r.notes_truncated?"\n\nAdditional notes on GitHub.":"");
+    $("core-release-link").href=r.release_url;
+    details.hidden=false;
+    await refreshCoreUpdate();
+    if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
+      message.textContent+=" Not yet approved for installation through this updater.";
+  }catch(e){if(status?.admin)message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";}
+  finally{button.disabled=false;}
+});
 function confirmCoreUpdate(trigger,message){
   return coreUpdateBusy?false:confirmPortalAction(message,trigger.textContent,trigger);
 }
