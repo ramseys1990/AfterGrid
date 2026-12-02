@@ -483,7 +483,33 @@ async function renderModules(){
           }catch(e){if(status?.admin&&card.isConnected)registryInfo.textContent=e.message;}
           finally{registry.disabled=false;}
         });
-        versions.append(summary,check,info,registry,registryInfo);
+        const upstream=document.createElement("button");upstream.type="button";upstream.textContent="Check for updates";
+        const releaseInfo=document.createElement("div");
+        upstream.addEventListener("click",async()=>{
+          upstream.disabled=true;releaseInfo.textContent="Checking upstream releases…";
+          try{
+            const result=await api("/api/admin/modules/"+mod.id+"/release-check",{});
+            if(!status?.admin||!card.isConnected)return;
+            releaseInfo.replaceChildren();
+            const line=value=>{const p=document.createElement("p");p.textContent=value;releaseInfo.append(p);};
+            line("Configured version: "+result.configured_version);
+            line(result.installed_matches_reference?"Installed image matches the local configured reference.":"Installed version is not confirmed by the local image.");
+            line("Latest upstream release: "+result.latest_version);
+            line(result.comparison==="newer"?"Newer upstream release published. AfterGrid compatibility and image availability must be reviewed before installation."
+              :result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
+            const notes=document.createElement("details"),heading=document.createElement("summary"),body=document.createElement("div");
+            heading.textContent="What's new";body.className="ag-release-notes";
+            body.textContent=result.notes||"No release notes were supplied.";
+            if(result.notes_truncated)body.textContent+="\n\nAdditional notes on GitHub.";
+            const link=document.createElement("a");link.href=result.release_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Full upstream release notes";
+            notes.append(heading,body,link);releaseInfo.append(notes);
+          }catch(e){if(status?.admin&&card.isConnected)releaseInfo.textContent="Unable to check upstream releases. Your installed application is unchanged.";}
+          finally{upstream.disabled=false;}
+        });
+        const imageDetails=document.createElement("details"),imageHeading=document.createElement("summary");
+        imageHeading.textContent="Advanced image information";imageDetails.append(imageHeading,check,info,registry,registryInfo);
+        summary.textContent="Application updates";
+        versions.append(summary,upstream,releaseInfo,imageDetails);
         if(mod.id==="kiwix"){
           const eligibility=document.createElement("div"),localButton=document.createElement("button"),onlineButton=document.createElement("button");
           localButton.type=onlineButton.type="button";
