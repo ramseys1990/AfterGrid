@@ -364,3 +364,24 @@ status action remains usable offline. Recovery and maintenance deny online
 discovery. Published releases and locally reviewed install options remain
 distinct; future exact-release admission and successive-update validation
 are separate follow-ons.
+
+## Shared core and native application update experience
+
+Operator-approved direction: version and release notes first, advanced Docker
+identities in details. An explicit check for updates queries official fixed
+upstream repositories, not arbitrary image labels or user-supplied URLs.
+Native module versions follow the upstream scheme (including LinuxServer build
+suffixes, Jellyfin two-component releases, and DokuWiki date tags). The first
+read-only slice compares the configured version with the latest stable upstream
+release and reports whether the installed image matches the local reference.
+A mutable tag or published upstream version is not proof of an installed
+version, a reviewed compatible image, or authorization to install. Notes are
+bounded plain text with a fixed upstream link. No automatic network requests,
+asset downloads, or module mutation.
+
+Next: review exact image availability and per-module compatibility, show
+intervening release notes where available, then unify the guided update action.
+Offer Back up first (recommended), Skip backup and install, or Cancel; retain
+mandatory internal rollback protection where supported. Do not force Kopia
+configuration or silently skip a requested failed backup. Preserve existing
+per-module migration/recovery limits; no unsupported generic rollback promise.
