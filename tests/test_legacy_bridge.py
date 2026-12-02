@@ -7,25 +7,26 @@ import pytest
 from scripts import legacy_bridge as bridge
 
 TARGET_COMMIT="a"*40
-ROOT=Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-def sources(tmp_path):
+def sources(tmp_path,monkeypatch):
     historical=tmp_path/"historical"
     target=tmp_path/"target"
     for name in ("core","worker","modules/routing"):
         (historical/name).mkdir(parents=True)
     for name in ("core/Dockerfile","worker/Dockerfile","compose.yaml"):
         (historical/name).write_text("fixture\n")
-    script=(ROOT/"modules/routing/build.sh").read_bytes()
-    lines=script.splitlines(keepends=True)
-    old=b"".join(line for line in lines if not line.startswith((
-        b"# Bind the graph",b"# lifecycle. Hashes",b"source_sha=",b"source_md5=",
-        b'test "$source_sha"',b"printf '%s %s %s")))
-    (historical/"modules/routing/build.sh").write_bytes(old)
+    # The fixed historical/target Git identities are exercised by the
+    # one-time branch workflow. Unit tests use synthetic bytes so unrelated
+    # future routing changes do not break the general regression suite.
+    old=historical/"modules/routing/build.sh"
+    old.write_bytes(b"#!/bin/sh\n# historical fixture\n")
     shutil.copytree(historical,target)
-    (target/"modules/routing/build.sh").write_bytes(script)
+    new=target/"modules/routing/build.sh"
+    new.write_bytes(b"#!/bin/sh\n# reviewed target fixture\n")
+    monkeypatch.setattr(bridge,"OLD_BLOB",bridge.git_blob(old))
+    monkeypatch.setattr(bridge,"NEW_BLOB",bridge.git_blob(new))
     (target/"core/VERSION").write_text("1.1.0\n")
     installed=tmp_path/"installed"
     shutil.copytree(historical,installed)
