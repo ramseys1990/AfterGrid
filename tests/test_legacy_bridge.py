@@ -25,6 +25,7 @@ def sources(tmp_path,monkeypatch):
     shutil.copytree(historical,target)
     new=target/"modules/routing/build.sh"
     new.write_bytes(b"#!/bin/sh\n# reviewed target fixture\n")
+    monkeypatch.setattr(bridge,"HISTORICAL_SOURCE_SHA256",bridge.update.candidate_source_digest(historical))
     monkeypatch.setattr(bridge,"OLD_BLOB",bridge.git_blob(old))
     monkeypatch.setattr(bridge,"NEW_BLOB",bridge.git_blob(new))
     (target/"core/VERSION").write_text("1.1.0\n")
@@ -127,3 +128,14 @@ def test_transition_failed_replace_keeps_original(sources,monkeypatch):
         bridge._transition_routing_script(installed,historical,target,forward=True)
     assert bridge.update.candidate_source_digest(installed)==before
     assert not list((installed/"modules/routing").glob(".aftergrid-routing-*"))
+
+
+def test_forged_historical_tree_refused_even_if_installed_matches(sources):
+    installed,historical,target=sources
+    for root in (historical,installed):
+        (root/"core/Dockerfile").write_text("unreviewed but matching old tree")
+    with pytest.raises(ValueError,match="Historical archive does not match"):
+        bridge.review_sources(installed,historical,target)
+    with pytest.raises(ValueError,match="Historical archive does not match"):
+        bridge._transition_routing_script(installed,historical,target,forward=True)
+    assert bridge.git_blob(installed/"modules/routing/build.sh")==bridge.OLD_BLOB
