@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -100,8 +99,8 @@ def main():
             assert docker("inspect","--format","{{.State.ExitCode}}",cid)=="0"
             compose(slot,"down")
         def database(folder):
-            path=folder/"data/data/grocy.db"
-            assert path.is_file() and not path.is_symlink()
+            path=folder/"data/grocy.db"
+            assert path.is_file() and not path.is_symlink(), "Expected Grocy database in native /config/data"
             assert not Path(str(path)+"-wal").exists() and not Path(str(path)+"-journal").exists()
             with sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1",uri=True) as con:
                 assert con.execute("PRAGMA quick_check").fetchall()==[("ok",)]
