@@ -680,3 +680,19 @@ normal updater scope after migration and verifies retained fixture graph bytes.
 Unit coverage adds an injected replace failure and refusal of restoration
 after unrelated source changes. These checks await execution; they are not
 a running legacy appliance migration or native core rollback test.
+
+The dedicated `tests/legacy_bridge_native_smoke.py` fixture builds actual
+historical core/worker images from the fixed Git tree, starts Kiwix and
+creates household state using historical HTTP endpoints. It admits idle
+maintenance, transitions the exact routing script, builds a synthetic stable
+candidate through the existing prepare/retain functions and runs the native
+isolated trial. An injected canonical probe failure must restore the prior
+images and source before the script is restored and maintenance released;
+a new explicit attempt then exercises successful promotion. The Kiwix
+container ID/start time and HTTP availability are observed throughout, as
+are retained fixture graph bytes. The historical portal lacks skip-backup
+admission, so CI supplies the exact skip marker after checking its real
+maintenance and worker job baseline. No native Valhalla graph, actual
+browser dispatch or public legacy migration command is exercised. The
+fixture restores the normal CI image tags afterwards. Results are pending;
+production execution remains disabled.
