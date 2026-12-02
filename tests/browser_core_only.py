@@ -411,6 +411,7 @@ def main():
                     page.set_viewport_size({"width":390,"height":844})
 
                     page.locator('[data-ag-section="system"]').click()
+                    page.locator('[data-ag-system-tab="health"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
                     page.locator('[data-ag-system-tab="core"]').click()
@@ -440,6 +441,35 @@ def main():
                     expect(page.locator("#core-update-release option")).to_have_text("AfterGrid 1.1.0")
                     shot("mobile-versioned-core-update")
                     page.unroute("**/api/admin/core-update/discover")
+                    update_modules=[
+                        {"id":"kiwix","name":"Kiwix","category":"Knowledge","description":"Articles","port":8081,"status":"running","installable":True},
+                        {"id":"homebox","name":"Homebox","category":"Inventory","description":"Inventory","port":8082,"status":"stopped","installable":True},
+                        {"id":"grocy","name":"Grocy","category":"Inventory","description":"Supplies","port":8083,"status":"not installed","installable":True}]
+                    page.route("**/api/modules",lambda route:route.fulfill(json=update_modules))
+                    page.evaluate("async()=>{await renderModules();}")
+                    expect(page.locator("#module-update-list article")).to_have_count(2)
+                    module_checks=[]
+                    def record_release_check(route):
+                        ident=route.request.url.split("/")[-2]
+                        module_checks.append(ident)
+                        route.fulfill(json={"configured_version":"1.0.0","installed_matches_reference":True,
+                            "latest_version":"1.1.0","comparison":"newer","notes":"<b>Module changelog</b>",
+                            "notes_truncated":False,"release_url":"https://github.com/kiwix/kiwix-tools/releases/tag/1.1.0"})
+                    page.route("**/api/admin/modules/*/release-check",record_release_check)
+                    page.locator("#module-update-check-all").click()
+                    expect(page.locator("#module-update-message")).to_have_text("Release checks finished. Review each result.")
+                    assert module_checks==["kiwix","homebox"]
+                    expect(page.locator('[data-release-info="kiwix"]')).to_contain_text("compatibility and image availability")
+                    page.locator('[data-release-info="kiwix"] summary').click()
+                    expect(page.locator('[data-release-info="kiwix"] .ag-release-notes')).to_have_text("<b>Module changelog</b>")
+                    expect(page.locator('[data-release-info="kiwix"] .ag-release-notes b')).to_have_count(0)
+                    shot("mobile-central-updates")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    shot("desktop-central-updates")
+                    page.set_viewport_size({"width":390,"height":844})
+                    page.unroute("**/api/admin/modules/*/release-check")
+                    page.unroute("**/api/modules")
+                    page.evaluate("async()=>{await renderModules();}")
                     prepare = page.locator("#core-update-prepare")
                     dialog = page.get_by_role("dialog", name="Prepare reviewed update")
                     cancel = dialog.get_by_role("button", name="Cancel")
