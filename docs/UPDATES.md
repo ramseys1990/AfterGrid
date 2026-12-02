@@ -653,3 +653,20 @@ identity and routing graph retention. The historical installed updater cannot
 supply its own release gate, so the bridge requires a separately reviewed
 bootstrap from the target's tools. Do not offer an untested console command
 or publish an update as compatible until that path has passed native tests.
+
+### Native registry availability (MU2 first slice)
+
+The existing explicit release check now resolves newer release labels to
+fixed repository and tag conventions for ten shipped native services. The
+worker verifies its configured reference, checks numeric/native version
+ordering, and reads registry manifests for its own supported platform using
+existing bounded Docker metadata inspection. It does not accept a caller's
+repository, image digest, URL or Docker options, pull layers, change local
+images, or authorize installation. A unique platform manifest establishes
+metadata availability only; a single unqualified manifest is unconfirmed,
+as are missing, ambiguous, busy or offline registry checks. Release notes
+remain usable when the registry check is unavailable. The portal distinguishes
+available images from AfterGrid compatibility approval without adding another
+button or background task. Native schema migration review, exact transition
+approval and runtime version/rollback acceptance remain separate. MicroTAK
+has no reviewed candidate image convention in this slice.
