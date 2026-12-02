@@ -1972,17 +1972,17 @@ def create_app(data_dir=None):
         try:active=maintenance()
         except (OSError,ValueError,TypeError):active={"phase":"invalid"}
         phase=active.get("phase") if active else "idle"
-        info={"activation_enabled":False,"releases":[],"candidate":None,"outcome":None}
+        info={"activation_enabled":False,"releases":[],"release_versions":{},"candidate":None,"outcome":None}
         if not (recovery_core_only or recovery_offline):
             try:
                 code,value=call("/core-update/status")
                 if code==200 and isinstance(value,dict):
-                    for key in ("activation_enabled","releases","candidate","outcome","prepare_state","apply_state"):
+                    for key in ("activation_enabled","releases","release_versions","candidate","outcome","prepare_state","apply_state"):
                         if key in value:info[key]=value[key]
             except WorkerUnavailable:pass
         if phase=="sealed" and active.get("core_update_outcome") in {"promoted","rolled_back"}:
             info["outcome"]=active["core_update_outcome"]
-        return {**info,"phase":phase,
+        return {**info,"installed_version":api.version,"phase":phase,
                 "maintenance_active":bool(active),"host_reconciliation_required":phase=="invalid" or (phase=="updating" and info.get("apply_state")!="running"),
                 "inventory_sha256":active.get("inventory_sha256") if active and phase=="sealed" else None,
                 "affected_services":["core","worker"],"optional_applications_stopped":False,
