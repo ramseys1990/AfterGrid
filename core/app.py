@@ -45,7 +45,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases, module_releases
 except ImportError:
     from worker_client import call, WorkerUnavailable, READER_LIMIT, upload_reader, download_reader
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -2246,6 +2246,21 @@ def create_app(data_dir=None):
         if code!=200:
             raise HTTPException(code if code in (404,503) else 502,"Local module version information unavailable")
         return result
+
+    @api.post("/api/admin/modules/{ident}/release-check")
+    def module_release_check(ident: str,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if recovery_core_only or recovery_offline:
+            raise HTTPException(409,"Upstream release discovery unavailable during recovery")
+        if ident not in module_releases.SOURCES:
+            raise HTTPException(404,"No reviewed upstream release source")
+        try:code,local=call("/versions/"+ident)
+        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
+        if code!=200 or not isinstance(local,dict):
+            raise HTTPException(503,"Local module version information unavailable")
+        try:return module_releases.discover(ident,local)
+        except ValueError:raise HTTPException(503,"Cannot check upstream releases right now") from None
 
     @api.get("/api/admin/modules/{ident}/update-eligibility")
     def module_update_eligibility(ident: str,request: Request):
