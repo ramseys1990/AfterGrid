@@ -124,6 +124,112 @@ def _transition_routing_script(installed,historical,target,*,forward):
     result=review_sources(installed,historical,target,routing_migrated=forward)
     return {**result,"routing_migrated":forward}
 
+
+def _skip_claim_value(capture,plan,digest,baseline,now,*,confirmed,backup_mode):
+    """Do not convert a failed or already sealed backup into a skip."""
+    if confirmed is not True or backup_mode!="skip":
+        raise ValueError("Explicit skip-backup choice required")
+    if (not isinstance(capture,dict) or set(capture)!={"format","phase","owner","modules","baseline_job"}
+        or type(capture["format"]) is not int or capture["format"]!=1
+        or capture["phase"]!="capturing" or capture["modules"]!=[]
+        or not isinstance(capture["owner"],str) or not update.SHA.fullmatch(capture["owner"])
+        or type(baseline) is not int or baseline<0 or type(capture["baseline_job"]) is not int
+        or capture["baseline_job"]!=baseline):
+        raise ValueError("Unchanged idle historical core-only capture required")
+    if not isinstance(digest,str) or not update.SHA.fullmatch(digest) or type(now) is not int or not plan["prepared_at"]<=now:
+        raise ValueError("Exact prepared candidate and claim time required")
+    return {"format":1,"phase":"updating","modules":[],"backup_mode":"skip",
+            "baseline_job":baseline,"candidate_sha256":digest,"claimed_at":now}
+
+
+def _claim_legacy_skip(root,historical,candidate,*,confirmed,backup_mode):
+    """Disposable acceptance only: replace the old capturing marker safely.
+
+    The old portal has no skip endpoint and capturing permits release or
+    backup requests. Stop only the known core container before the marker
+    compare-and-replace; the worker and independent apps stay running.
+    Never use this to convert a requested backup failure into a skip.
+    """
+    import time
+    root,candidate=update.disposable_trial_scope(root,candidate)
+    if confirmed is not True or backup_mode!="skip":
+        raise ValueError("Explicit skip-backup choice required")
+    review_sources(root,historical,candidate/"source",routing_migrated=True)
+    plan=update.read_json_private(candidate/"candidate.json")
+    retained=update.verify_retention(candidate,plan)
+    prior=update.live_core(root)
+    if prior!=plan["previous"] or update.check_scope(root,candidate/"source")!=plan["configuration"] or update.assets.local_docker()!=plan["platform"]:
+        raise ValueError("Prepared historical appliance identity changed")
+    digest=retained["candidate_sha256"]
+    marker=root/"data/core/recovery-maintenance.json"
+    capture=update.read_json_private(marker,8192)
+    def idle():
+        raw=update.assets.docker("exec",prior["worker"]["container"],"python3","-c",update.SKIP_IDLE,timeout=15)
+        if not raw.isdecimal():raise ValueError("Worker idle baseline unavailable")
+        return int(raw)
+    baseline=idle()
+    _skip_claim_value(capture,plan,digest,baseline,int(time.time()),confirmed=confirmed,backup_mode=backup_mode)
+    core=prior["core"]["container"]
+    def core_state():
+        raw=update.assets.docker("container","inspect","--format",
+            "{{json .Config.Labels}}|{{json .Image}}|{{json .State.Status}}",core)
+        labels,image,status=map(json.loads,raw.split("|"))
+        if (image!=prior["core"]["image"] or labels.get("com.docker.compose.project")!="aftergrid-core"
+            or labels.get("com.docker.compose.service")!="core"
+            or labels.get("com.docker.compose.project.working_dir")!=str(root)
+            or labels.get("com.docker.compose.project.config_files")!=str(root/"compose.yaml")):
+            raise ValueError("Historical core container identity changed")
+        return status
+    stopped=False
+    try:
+        if update.live_core(root)!=prior:raise ValueError("Historical core changed before admission")
+        update.scoped_compose(root,"stop","core")
+        stopped=True
+        if core_state()!="exited" or update.read_json_private(marker,8192)!=capture:
+            raise ValueError("Historical maintenance changed during admission")
+        # Do not permit another process to hold a writable bind to core data.
+        data=update.assets.real_directory(root/"data/core")
+        for cid in update.assets.docker("ps","-q","--no-trunc").splitlines():
+            if not update.SHA.fullmatch(cid):raise ValueError("Unexpected container identity")
+            for mount in json.loads(update.assets.docker("container","inspect","--format","{{json .Mounts}}",cid)):
+                if mount.get("Type")=="bind" and mount.get("RW"):
+                    source=Path(mount["Source"])
+                    if source==data or source in data.parents or data in source.parents:
+                        raise ValueError("Another container holds writable core data")
+        value=_skip_claim_value(capture,plan,digest,idle(),int(time.time()),
+                                confirmed=confirmed,backup_mode=backup_mode)
+        info=marker.lstat()
+        fd,tmp=tempfile.mkstemp(prefix=".legacy-skip-",dir=marker.parent)
+        try:
+            with os.fdopen(fd,"w") as out:
+                os.fchown(out.fileno(),info.st_uid,info.st_gid)
+                os.fchmod(out.fileno(),0o600)
+                json.dump(value,out)
+                out.flush()
+                os.fsync(out.fileno())
+            if (core_state()!="exited" or idle()!=baseline
+                or update.read_json_private(marker,8192)!=capture
+                or update.assets.sha256_file(candidate/"candidate.json")!=digest):
+                raise ValueError("Historical claim changed before replacement")
+            os.replace(tmp,marker)
+            update.sync_directory(marker.parent)
+        finally:Path(tmp).unlink(missing_ok=True)
+    finally:
+        # Restart the identical historical core, never recreate or pull.
+        # A durable updating marker survives failures for inspection.
+        if stopped:
+            if core_state()!="exited":raise ValueError("Historical core state ambiguous")
+            update.assets.docker("start",core,timeout=30)
+            deadline=time.monotonic()+120
+            while True:
+                try:
+                    if update.live_core(root)==prior:break
+                except (ValueError,OSError):pass
+                if time.monotonic()>=deadline:raise RuntimeError("Historical core restart not confirmed")
+                time.sleep(1)
+    return update.check_activation(root,candidate)
+
+
 def preflight(installed,old_archive,old_sha256,target_archive,target_commit,target_sha256):
     """Extract only reviewed build contexts privately; leave installation untouched."""
     with tempfile.TemporaryDirectory(prefix="aftergrid-legacy-review-") as tmp:
