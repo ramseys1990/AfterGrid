@@ -349,3 +349,23 @@ their commit hashes. Merely publishing a tag or listing a release is not
 execution authorization. Preserve local/offline use and core-only update
 scope; changes to optional module definitions still require separate
 compatibility and lifecycle review.
+
+### Maintainer release preparation
+
+1. Choose the next stable semantic version after reviewing the actual release
+   scope. Set `core/VERSION` and add the corresponding `## X.Y.Z` section
+   to `CHANGELOG.md` in a normal reviewed PR.
+2. Verify the exact main commit's relevant checks and compatibility before
+   preparing a release. Run **Prepare GitHub release draft** manually on
+   main with the matching stable version.
+3. The workflow validates the immutable commit archive against the checked-out
+   source tree and emits `aftergrid-release.json`, `aftergrid-source.tar.gz`
+   and release notes. It creates a draft named AfterGrid X.Y.Z only, never
+   changes a previous tag or publishes automatically. The write permission is
+   limited to the draft job.
+4. Review the draft, release notes, exact commit, digests and test evidence.
+   Publish explicitly when approved. A published release is not yet an
+   updater-approved executable target; existing production gates remain.
+
+The old v1.0.0 tag remains untouched. No new version is selected or released
+by adding this workflow. No release draft has been dispatched yet.
