@@ -653,3 +653,19 @@ identity and routing graph retention. The historical installed updater cannot
 supply its own release gate, so the bridge requires a separately reviewed
 bootstrap from the target's tools. Do not offer an untested console command
 or publish an update as compatible until that path has passed native tests.
+
+### Installed worker dispatch acceptance (U6)
+
+A separate exclusive disposable fixture now builds source copies with a
+fixture-only enabled release gate, private root/staging paths and local
+publisher metadata/archive transport. The real administrator HTTP endpoints
+perform discovery, candidate preparation, optional verified Kopia capture,
+exact apply admission, detached worker executor dispatch and maintenance
+release/cleanup twice. No fixture-created maintenance marker or executor
+stand-in is used. It checks runtime and installed source versions, retained
+household state, unchanged Kiwix/Kopia container IDs and start times, and
+Kiwix HTTP availability. The second update checks that no backup jobs were
+created. The regular source and release gate remain unchanged. It runs via
+the existing guided CI entry point on non-export runs. Native results are
+pending; the fixture substitutes publisher transport and exercises the HTTP
+path, not browser DOM clicks or real GitHub release publication.

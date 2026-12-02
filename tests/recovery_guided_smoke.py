@@ -1017,3 +1017,8 @@ print(j)
 if __name__=="__main__":
     if len(sys.argv) not in (2,3):raise SystemExit("Pinned ZIM fixture and optional private CI export path required")
     main(sys.argv[1],sys.argv[2] if len(sys.argv)==3 else None)
+    # PR acceptance: exercise real installed worker dispatch in a fresh
+    # disposable source copy. Keep the disconnected export workflow separate.
+    if len(sys.argv)==2:
+        from native_worker_dispatch_smoke import main as dispatch_acceptance
+        dispatch_acceptance(sys.argv[1])
