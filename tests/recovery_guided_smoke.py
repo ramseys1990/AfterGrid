@@ -417,16 +417,6 @@ def main(fixture,exported=None):
                     # host; browser admission itself has separate API tests.
                     assert promote and release_version is not None
                     assert call(old,"/api/admin/core-update/status")["phase"]=="idle"
-                if release_version is not None:
-                    assert call(old,"/api/status")["version"]==release_version
-                    assert core_update.source_version(original)==release_version
-                    if skip_backup:
-                        evidence=json.loads((candidate/"promotion.json").read_text())["backup_evidence"]
-                        assert evidence=={"backup_evidence_checked":False,"backup_mode":"skip"}
-                        assert max((row["id"] for row in call(old,"/api/admin/jobs")),default=0)==baseline
-                    observe_apps()
-                    print("Disposable semantic upgrade "+installed_version+" -> "+release_version+
-                          (" without a new Kopia backup" if skip_backup else " with verified Kopia backup")+" passed.",flush=True)
                     jobs=call(old,"/api/admin/jobs")
                     assert not any(row["state"] in {"queued","running"} for row in jobs)
                     baseline=max((row["id"] for row in jobs),default=0)
@@ -518,6 +508,16 @@ def main(fixture,exported=None):
                     marker.write_text(json.dumps(value))
                 call(old,"/api/admin/recovery-maintenance/release",{"confirmed":True})
                 assert call(old,"/api/admin/core-update/status")["phase"]=="idle"
+                if release_version is not None:
+                    assert call(old,"/api/status")["version"]==release_version
+                    assert core_update.source_version(original)==release_version
+                    if skip_backup:
+                        evidence=json.loads((candidate/"promotion.json").read_text())["backup_evidence"]
+                        assert evidence=={"backup_evidence_checked":False,"backup_mode":"skip"}
+                        assert max((row["id"] for row in call(old,"/api/admin/jobs")),default=0)==baseline
+                    observe_apps()
+                    print("Disposable semantic upgrade "+installed_version+" -> "+release_version+
+                          (" without a new Kopia backup" if skip_backup else " with verified Kopia backup")+" passed.",flush=True)
             run_trial()
             run_trial(fail=True)
             run_trial(interrupt=True)
