@@ -31,6 +31,8 @@ def portal(tmp_path, monkeypatch):
             return 200, [{"id": 5, "state": "succeeded"}]
         if path == "/recovery-manifest":
             return 200, inventory
+        if path == "/core-update/cleanup":
+            return dispatch.get("cleanup_code",200), {"retired":True,"candidate_sha256":DIGEST,"outcome":"promoted"}
         if path == "/core-update/discover":
             return 200, {"activation_enabled":True,"approved_version":"1.10.0"}
         if path == "/core-update/status":
@@ -156,3 +158,16 @@ def test_skip_requires_explicit_choice_and_exact_prepared_candidate(portal,chang
     assert client.post("/api/admin/core-update/apply",json=payload,headers=ORIGIN).status_code==409
     assert not marker.exists()
     assert not any(p=="/core-update/apply" for p,_ in calls)
+
+
+@pytest.mark.parametrize("cleanup_code",[200,409])
+def test_finish_terminal_maintenance_requires_cleanup(portal,cleanup_code):
+    client,calls,_,dispatch,marker,_=portal
+    sign_in(client)
+    dispatch["cleanup_code"]=cleanup_code
+    marker.write_text(json.dumps({"format":1,"phase":"sealed","modules":[],
+        "core_update_outcome":"promoted","core_update_candidate_sha256":DIGEST}))
+    response=client.post("/api/admin/recovery-maintenance/release",headers=ORIGIN,json={"confirmed":True})
+    assert response.status_code==cleanup_code
+    assert ("/core-update/cleanup",{"candidate_sha256":DIGEST}) in calls
+    assert marker.exists()==(cleanup_code!=200)
