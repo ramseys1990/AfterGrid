@@ -324,3 +324,28 @@ The existing worker starts a fixed short-lived preparation container (network ac
 Fresh install/resume provisions the private /opt/aftergrid-updates sibling; older installations may require explicit support migration before this feature is released. It must be root-owned mode 0700 and not a symlink. No new permanent container or broad host write bind is added. Both the release flag and approval list remain disabled/empty. A reviewed release must preserve the terminal status protocol, unchanged Compose and module scope, and compatible state schema. This is not a general arbitrary-release updater.
 
 Before enabling any release, run the focused regressions and full native acceptance for the exact stacked changes, including browser authentication/CSRF, prepared release identity, protected backups, successful browser dispatch with portal reconnection, independent native app availability, forced schema failure and prior-state rollback, receipt replay refusal, and interrupted preparation/capture/restore behavior. Test the target release with real images and verify successful maintenance completion after restart. No live update or native validation of this new browser path has yet been performed. Keep manual support recovery for ambiguous failures; never bypass the release gate or maintenance marker.
+
+## Core semantic versions and GitHub releases
+
+The existing published GitHub tag `v1.0.0` is a historical release; its
+portal still reports `0.8.26-dev`. Do not retag it or claim that old images
+report a corrected version. Subsequent releases must set `core/VERSION`
+to the exact stable X.Y.Z value before the release commit is tested and
+tagged. Development builds retain their explicit -dev suffix.
+
+The versioned updater selects a human-readable AfterGrid version while
+submitting the same exact reviewed commit and preserving archive/source
+SHA-256, fresh protected backups, isolated trial and recovery gates. Each
+approved record now requires a unique stable version plus the two exact
+digests. Candidate source version must match before build and activation.
+Unknown or unversioned legacy approvals are not selectable. No new
+production approval is supplied and the execution gate stays disabled.
+
+Next: prepare versioned GitHub releases with exact commit-bound metadata,
+changelog and a reviewed publication step; then connect a bounded, fixed
+repository release discovery and separately reviewed future-release admission
+so an installed updater can discover new releases without already containing
+their commit hashes. Merely publishing a tag or listing a release is not
+execution authorization. Preserve local/offline use and core-only update
+scope; changes to optional module definitions still require separate
+compatibility and lifecycle review.

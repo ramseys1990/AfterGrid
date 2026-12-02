@@ -628,10 +628,16 @@ async function refreshCoreUpdate(){
     controls.hidden=!r.activation_enabled&&!terminal;
     const selected=select.value;
     select.replaceChildren();
-    for(const commit of r.releases||[]){
-      const option=document.createElement("option");option.value=commit;option.textContent=commit.slice(0,12);select.append(option);
+    const stableVersion=/^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
+    const releases=(r.releases||[]).filter(commit=>/^[a-f0-9]{40}$/.test(commit)&&stableVersion.test(r.release_versions?.[commit]||""));
+    for(const commit of releases){
+      const version=r.release_versions[commit];
+      const option=document.createElement("option");option.value=commit;option.textContent="AfterGrid "+version;select.append(option);
     }
-    if((r.releases||[]).includes(selected))select.value=selected;
+    if(releases.includes(selected))select.value=selected;
+    $("core-update-installed").textContent=r.installed_version||"Unknown";
+    const candidateVersion=r.candidate?.version;
+    $("core-update-prepared").textContent=stableVersion.test(candidateVersion||"")?"Prepared update: AfterGrid "+candidateVersion:"";
     $("core-update-prepare").disabled=coreUpdateBusy||!r.activation_enabled||!select.value||r.maintenance_active||!!r.prepare_state||!!r.candidate;
     $("core-update-backup").disabled=coreUpdateBusy||!r.activation_enabled||!r.candidate||r.prepare_state!=="finished"||r.maintenance_active||!!r.apply_state||!!r.outcome;
     $("core-update-apply").disabled=coreUpdateBusy||!r.activation_enabled||!r.candidate||r.prepare_state!=="finished"||r.phase!=="sealed"||!r.inventory_sha256||!!r.apply_state||!!r.outcome;
@@ -646,7 +652,7 @@ async function refreshCoreUpdate(){
       :r.phase==="sealed"&&r.candidate?"Protected recovery inventory sealed. Review and install the prepared update."
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
       :r.candidate?"Reviewed candidate prepared. Create and verify protected core backups."
-      :r.activation_enabled?"Choose a reviewed release to prepare.":"Core update activation is not released. Your applications remain independently managed.";
+      :r.activation_enabled?(releases.length?"Choose a reviewed version to prepare.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
   }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin)result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";}
   finally{button.disabled=false;}
 }
@@ -665,7 +671,8 @@ async function coreUpdateAction(fn){
 }
 $("core-update-prepare").addEventListener("click",async event=>{
   const commit=$("core-update-release").value;
-  if(!reviewedUpdate?.releases?.includes(commit)||!await confirmCoreUpdate(event.currentTarget,"Download and build this exact reviewed release? Your running applications will not be stopped."))return;
+  const version=reviewedUpdate?.release_versions?.[commit];
+  if(!reviewedUpdate?.releases?.includes(commit)||! /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/.test(version||"")||!await confirmCoreUpdate(event.currentTarget,"Prepare AfterGrid "+version+"? Your running applications will not be stopped."))return;
   await coreUpdateAction(async()=>{
     await api("/api/admin/core-update/prepare",{commit,confirmed:true});
   });

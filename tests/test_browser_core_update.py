@@ -19,12 +19,18 @@ def test_browser_release_gate_never_touches_docker(monkeypatch):
 
 def test_only_exact_reviewed_release_is_offered(monkeypatch):
     monkeypatch.setattr(update,"PRODUCTION_EXECUTION_ENABLED",True)
+    def row(version):return {"version":version,"archive_sha256":"b"*64,"source_sha256":"c"*64}
     monkeypatch.setattr(update,"APPROVED_CORE_RELEASES",{
-        "a"*40:{"archive_sha256":"b"*64,"source_sha256":"c"*64},
-        "b"*40:{"archive_sha256":"d"*64},
-        "main":{"archive_sha256":"b"*64,"source_sha256":"c"*64},
-        "c"*40:{"archive_sha256":"bad","source_sha256":"c"*64}})
-    assert update.browser_releases()==["a"*40]
+        "a"*40:row("1.2.0"),"b"*40:row("1.10.0"),
+        "c"*40:{"archive_sha256":"d"*64,"source_sha256":"c"*64},
+        "main":row("9.0.0"),"d"*40:row("01.2.0"),"e"*40:row("1.3.0-dev"),
+        "f"*40:{**row("1.3.0"),"archive_sha256":"bad"},
+        "1"*40:row("1.4.0"),"2"*40:row("1.4.0")})
+    assert update.browser_releases()==["b"*40,"a"*40]
+    monkeypatch.setattr(update,"browser_candidate",lambda:(_ for _ in ()).throw(FileNotFoundError()))
+    status=update.browser_status()
+    assert status["release_versions"]=={"b"*40:"1.10.0","a"*40:"1.2.0"}
+    assert status["activation_enabled"] is True
 
 
 def test_worker_refuses_path_url_or_extra_fields_before_docker(monkeypatch):
