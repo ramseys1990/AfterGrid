@@ -295,12 +295,19 @@ def apply_reviewed(call,old_archive,old_sha256,target_archive,target_commit,targ
             update.shutil.copytree(historical,retained)
             update.sync_directory(staging)
         call("/api/admin/recovery-maintenance/begin",{"confirmed":True,"modules":[]})
-        if update.live_core(root)!=prior:
-            raise ValueError("Historical core changed during admission")
+        marker=root/"data/core/recovery-maintenance.json"
+        capture=update.read_json_private(marker,8192)
+        baseline=update.assets.docker("exec",prior["worker"]["container"],"python3","-c",update.SKIP_IDLE,timeout=15)
+        if (update.live_core(root)!=prior or capture.get("phase")!="capturing" or capture.get("modules")!=[]
+            or not baseline.isdecimal() or type(capture.get("baseline_job")) is not int
+            or capture["baseline_job"]!=int(baseline)):
+            raise ValueError("Local historical maintenance or worker identity changed")
         _transition_routing_script(root,historical,target,forward=True)
         candidate=update.prepare(root,staging,Path(target_archive),target_commit,target_sha256,
                                  expected_version=record["version"],future_approval=record)
         update.production_scope(root,candidate)
+        if update.read_json_private(marker,8192)!=capture:
+            raise ValueError("Historical maintenance changed during preparation")
         update.retain_previous(root,candidate)
         digest=update.assets.sha256_file(candidate/"candidate.json")
         update.write_private_json(receipt,{"candidate":candidate.name,"candidate_sha256":digest})
@@ -369,3 +376,4 @@ if __name__=="__main__":
         except Exception:
             parser.exit(1,"Migration not confirmed. Inspect maintenance and retained update evidence before any retry.\n")
         print(json.dumps(result,sort_keys=True))
+        if result["outcome"]!="promoted":raise SystemExit(1)
