@@ -27,7 +27,7 @@ import recovery_assets as assets
 from recovery_core_smoke import BASE,call,client
 from recovery_guided_smoke import post_job,reader_fixture
 
-VERSION="1.1.0"
+VERSION="1.0.1"
 
 
 def main(old_archive,target_archive,target_commit,fixture):
@@ -58,7 +58,7 @@ def main(old_archive,target_archive,target_commit,fixture):
         tool=target/"worker/core_update_tools.py"
         replace_once(tool,'ROOT=Path("/opt/aftergrid")',f"ROOT=Path({str(root)!r})")
         replace_once(tool,'STAGING=Path("/opt/aftergrid-updates")',f"STAGING=Path({str(staging)!r})")
-        replace_once(tool,"PRODUCTION_EXECUTION_ENABLED=False","PRODUCTION_EXECUTION_ENABLED=True")
+        assert "PRODUCTION_EXECUTION_ENABLED=True" in tool.read_text()
         commit=hashlib.sha1((target_commit+":legacy-native:"+VERSION).encode()).hexdigest()
         archive=tmp/"target-fixture.tar.gz"
         with tarfile.open(archive,"w:gz") as tar:
