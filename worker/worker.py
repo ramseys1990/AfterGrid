@@ -1775,6 +1775,76 @@ def registry_report(ident):
     finally:
         REGISTRY_LOCK.release()
 
+
+# Read-only upstream tag conventions for the shipped native definitions.
+# A release tag is not an approved image. Unknown conventions are refused;
+# the caller cannot provide a repository, URL, digest or Docker arguments.
+_NATIVE_RELEASE_NUMBER=r"(?:0|[1-9][0-9]{0,5})"
+_NATIVE_RELEASE_SEMVER=_NATIVE_RELEASE_NUMBER+r"\."+_NATIVE_RELEASE_NUMBER+r"\."+_NATIVE_RELEASE_NUMBER
+NATIVE_RELEASE_IMAGES={
+    "kiwix":("ghcr.io/kiwix/kiwix-serve","",_NATIVE_RELEASE_SEMVER),
+    "homebox":("ghcr.io/sysadminsmedia/homebox","",_NATIVE_RELEASE_SEMVER),
+    "grocy":("lscr.io/linuxserver/grocy","v",_NATIVE_RELEASE_SEMVER+r"-ls"+_NATIVE_RELEASE_NUMBER),
+    "media":("jellyfin/jellyfin","",_NATIVE_RELEASE_NUMBER+r"\."+_NATIVE_RELEASE_NUMBER+r"(?:\."+_NATIVE_RELEASE_NUMBER+r")?"),
+    "kolibri":("ghcr.io/learningequality/kolibri","",_NATIVE_RELEASE_SEMVER),
+    "meshmonitor":("ghcr.io/yeraze/meshmonitor","",_NATIVE_RELEASE_SEMVER),
+    "kopia":("kopia/kopia","",_NATIVE_RELEASE_SEMVER),
+    "maps":("maptiler/tileserver-gl-light","v",_NATIVE_RELEASE_SEMVER),
+    "routing":("ghcr.io/valhalla/valhalla","",_NATIVE_RELEASE_SEMVER),
+    "notes":("dokuwiki/dokuwiki","",r"[0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?"),
+}
+
+
+def native_release_reference(ident,version,configured):
+    """Translate only an exact newer release label for a known publisher."""
+    if ident not in NATIVE_RELEASE_IMAGES:raise ValueError("No reviewed image tag convention")
+    repository,prefix,pattern=NATIVE_RELEASE_IMAGES[ident]
+    if not isinstance(version,str) or len(version)>64 or not re.fullmatch(pattern,version):
+        raise ValueError("Unexpected upstream version")
+    if not isinstance(configured,str):raise ValueError("Configured reference unavailable")
+    match=re.fullmatch(re.escape(repository+":"+prefix)+r"("+pattern+r")(?:@sha256:[a-f0-9]{64})?",configured)
+    if not match:raise ValueError("Configured reference differs from reviewed tag convention")
+    def key(label):
+        if ident=="notes":
+            from datetime import date
+            return (date.fromisoformat(label[:10]).toordinal(),ord(label[10:]) if len(label)>10 else 0)
+        parts=tuple(map(int,re.findall(r"[0-9]+",label)))
+        return parts+(0,)*(3-len(parts))
+    if key(version)<=key(match[1]):raise ValueError("Expected strictly newer upstream release")
+    return repository+":"+prefix+version
+
+
+def native_release_image_report(ident,version):
+    """No pull or approval; observe platform-specific registry metadata only."""
+    result={"status":"unavailable","platform":None,"config_digest":None,
+            "platform_manifest_digest":None,"compatibility_review_required":True,"activation_enabled":False}
+    if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+        return {**result,"status":"recovery_disabled"}
+    if ident not in NATIVE_RELEASE_IMAGES:
+        return {**result,"status":"not_reviewed"}
+    if not REGISTRY_LOCK.acquire(blocking=False):
+        return {**result,"status":"busy"}
+    try:
+        try:
+            rows=version_report(ident)["services"]
+            if len(rows)!=1 or rows[0]["service"]!=ident:
+                raise ValueError("Expected one reviewed native service")
+            target=native_release_reference(ident,version,rows[0]["configured_image"])
+            env=compose_env(ident)
+            def read(argv):
+                return subprocess.run(argv,env=env,capture_output=True,text=True,timeout=6,check=True).stdout.strip()
+            platform=read(["docker","version","--format","{{.Server.Os}}/{{.Server.Arch}}"])
+            if platform not in {"linux/amd64","linux/arm64"}:raise ValueError("Unsupported platform")
+            result["platform"]=platform
+            config,selected=registry_config_digest(target,platform,read)
+            result.update(status="available" if selected else "platform_unconfirmed",
+                          config_digest=config,platform_manifest_digest=selected,checked_reference=target)
+        except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError,RuntimeError):
+            pass
+        return result
+    finally:
+        REGISTRY_LOCK.release()
+
 IMAGE_ID_PATTERN=r"sha256:[a-f0-9]{64}"
 
 def approved_update_candidate(ident):
@@ -2891,7 +2961,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(409,{"detail":"Reader transfer refused; check storage and active jobs"})
         if RECOVERY_CORE_ONLY:
             return self.send_json(409,{"detail":"Core-only recovery disables module actions"})
-        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/core-update/cleanup","/jobs", "/jobs/batch", "/registry-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
+        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/core-update/cleanup","/jobs", "/jobs/batch", "/registry-check", "/native-release-image-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
             return self.send_json(404, {"detail": "Unknown endpoint"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -2921,6 +2991,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(200,update_eligibility("kiwix",online=True))
             if self.path=="/backup-policy/retention":
                 return self.send_json(202,{"id":enqueue_retention(body)})
+            if self.path == "/native-release-image-check":
+                if (not isinstance(body,dict) or set(body)!={"module","version"}
+                    or not isinstance(body["module"],str) or not isinstance(body["version"],str)
+                    or body["module"] not in catalog()):
+                    raise ValueError("Unsupported release image check")
+                return self.send_json(200,native_release_image_report(body["module"],body["version"]))
             if self.path == "/registry-check":
                 if not isinstance(body,dict) or set(body)!={"module"} or not isinstance(body["module"],str) or body["module"] not in catalog():
                     raise ValueError("Unsupported module")

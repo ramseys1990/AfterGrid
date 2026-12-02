@@ -3,8 +3,8 @@ import re
 from datetime import date
 from http.client import HTTPException as TransportError
 
-try:from . import marketplace, core_releases
-except ImportError:import marketplace, core_releases
+try:from . import marketplace, core_releases, native_setup
+except ImportError:import marketplace, core_releases, native_setup
 
 # Image publisher and release publisher are fixed per shipped definition.
 # Never derive an outbound request from a caller's URL, tag, image or label.
@@ -80,3 +80,35 @@ def discover(ident,local):
             "latest_version":latest,"comparison":"newer" if latest_key>configured_key else "current" if latest_key==configured_key else "ahead",
             "published_at":published,"notes":text,"notes_truncated":len(notes)>core_releases.NOTES_LIMIT,
             "release_url":"https://github.com/"+repo+"/releases/tag/"+tag}
+
+
+def runtime_version(ident,local):
+    """Observed native application version, distinct from image tag or ID.
+
+    Start with Jellyfin's existing fixed public information endpoint; no
+    native credentials, generic URLs, or additional service. Unsupported
+    applications remain unconfirmed rather than guessing from an image tag.
+    """
+    result={"status":"not_supported","version":None,"matches_configured":None}
+    if ident!="media":return result
+    result["status"]="unavailable"
+    try:
+        rows=local["services"]
+        if len(rows)!=1 or rows[0].get("service")!="media":
+            return result
+        row=rows[0]
+        images=row.get("installed_image_ids")
+        if not isinstance(images,list) or len(images)!=1 or not isinstance(images[0],str) or not re.fullmatch(r"sha256:[a-f0-9]{64}",images[0]):
+            return result
+        reference=row.get("configured_image")
+        match=re.fullmatch(r"jellyfin/jellyfin:([^@\s]+)(?:@sha256:[a-f0-9]{64})?",reference or "")
+        if not match:return result
+        _,configured=version(match[1],"jellyfin")
+        client=native_setup.NativeClient("media")
+        try:value=client.request("/System/Info/Public")
+        finally:client.close()
+        if not isinstance(value,dict):return result
+        observed,key=version(value.get("Version"),"jellyfin")
+        return {"status":"observed","version":observed,"matches_configured":key==configured}
+    except (native_setup.SetupError,TransportError,OSError,ValueError,TypeError,KeyError):
+        return result

@@ -454,12 +454,15 @@ def main():
                         module_checks.append(ident)
                         route.fulfill(json={"configured_version":"1.0.0","installed_matches_reference":True,
                             "latest_version":"1.1.0","comparison":"newer","notes":"<b>Module changelog</b>",
-                            "notes_truncated":False,"release_url":"https://github.com/kiwix/kiwix-tools/releases/tag/1.1.0"})
+                            "notes_truncated":False,"release_url":"https://github.com/kiwix/kiwix-tools/releases/tag/1.1.0",
+                            "image_review":{"status":"available" if ident=="kiwix" else "unavailable",
+                                "activation_enabled":False,"compatibility_review_required":True}})
                     page.route("**/api/admin/modules/*/release-check",record_release_check)
                     page.locator("#module-update-check-all").click()
                     expect(page.locator("#module-update-message")).to_have_text("Release checks finished. Review each result.")
                     assert module_checks==["kiwix","homebox"]
-                    expect(page.locator('[data-release-info="kiwix"]')).to_contain_text("compatibility and image availability")
+                    expect(page.locator('[data-release-info="kiwix"]')).to_contain_text("AfterGrid compatibility review is still required.")
+                    expect(page.locator('[data-release-info="homebox"]')).to_contain_text("Image availability could not be confirmed.")
                     page.locator('[data-release-info="kiwix"] summary').click()
                     expect(page.locator('[data-release-info="kiwix"] .ag-release-notes')).to_have_text("<b>Module changelog</b>")
                     expect(page.locator('[data-release-info="kiwix"] .ag-release-notes b')).to_have_count(0)

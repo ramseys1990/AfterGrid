@@ -709,3 +709,22 @@ Kiwix populated catalog and exact ZIM bytes. The second update checks that no ba
 created. The regular source and release gate remain unchanged. It runs via
 the existing guided CI entry point on non-export runs. Native Core run 46940177190 (job 143672293457) passed both sequences, with and without new Kopia backup; PR #184 merged as 4e31cb81. The the fixture substitutes publisher transport and exercises the HTTP
 path, not browser DOM clicks or real GitHub release publication.
+
+### Native registry availability (MU2 first slice)
+
+The existing explicit release check now resolves newer release labels to
+fixed repository and tag conventions for ten shipped native services. The
+worker verifies its configured reference, checks numeric/native version
+ordering, and reads registry manifests for its own supported platform using
+existing bounded Docker metadata inspection. It does not accept a caller's
+repository, image digest, URL or Docker options, pull layers, change local
+images, or authorize installation. A unique platform manifest establishes
+metadata availability only; a single unqualified manifest is unconfirmed,
+as are missing, ambiguous, busy or offline registry checks. Release notes
+remain usable when the registry check is unavailable. The portal distinguishes
+available images from AfterGrid compatibility approval without adding another
+button or background task. Native schema migration review, exact transition
+approval and runtime version/rollback acceptance remain separate. MicroTAK
+has no reviewed candidate image convention in this slice.
+
+Core run 46940359242 (job 143672934963) passed 664 tests and full guided recovery/lifecycle acceptance; Production UI run 46940359212 passed. Earlier community native test failed downloading CyberChef from GHCR (EOF). Actual Jellyfin public runtime version retrieval is advisory and fails closed; no native module activation is authorized.
