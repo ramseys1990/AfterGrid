@@ -2083,6 +2083,16 @@ def create_app(data_dir=None):
         active=maintenance()
         if not payload.confirmed or not active or active["phase"]=="updating":raise HTTPException(409,"Confirm existing maintenance release; update holds require host reconciliation")
         maintenance_idle()
+        if active.get("core_update_outcome") in {"promoted","rolled_back"}:
+            candidate=active.get("core_update_candidate_sha256")
+            if not isinstance(candidate,str) or not re.fullmatch(r"[a-f0-9]{64}",candidate):
+                raise HTTPException(409,"Terminal candidate identity unavailable")
+            try:code,result=call("/core-update/cleanup",{"candidate_sha256":candidate},timeout=75)
+            except WorkerUnavailable:raise HTTPException(503,"Update cleanup not confirmed; maintenance remains held") from None
+            if (code!=200 or not isinstance(result,dict) or result.get("retired") is not True
+                or result.get("candidate_sha256")!=candidate or result.get("outcome")!=active["core_update_outcome"]
+                or maintenance()!=active):
+                raise HTTPException(409,"Update cleanup not confirmed; maintenance remains held")
         maintenance_path.unlink()
         return {"active":False}
 

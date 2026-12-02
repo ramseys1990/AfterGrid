@@ -513,6 +513,51 @@ regressions exercise cancellation, guided skip and failed backup refusal;
 native successive update and rollback acceptance is still required before
 enabling production execution.
 
+### Successive native upgrade acceptance
+
+The existing exclusive disposable guided recovery fixture now builds two
+distinct candidate versions from its reviewed build context, promotes them
+in sequence, verifies runtime and installed source versions after recreation,
+and observes Kiwix and Kopia container identity and reader availability
+throughout. The first upgrade uses real protected snapshots and isolated
+verification. The second uses the exact skip-backup maintenance marker and
+requires the unchanged worker job baseline plus native local checkpoint
+and promotion evidence. Prior interrupted rollback tests remain in place.
+
+The skip marker is constructed by the disposable fixture, not a production
+browser request. Browser admission, guided choices and terminal executor
+cleanup have separate regression coverage. This test does not publish
+synthetic versions or turn on production execution. The native run must pass
+before claiming the successive version transition verified.
+
+### Terminal cleanup for consecutive core updates
+
+Finish maintenance now requires successful retirement of the exact completed
+browser transaction when a verified promotion or rollback marker is present.
+The fixed offline helper checks the candidate digest, terminal dispatch and
+promotion journals, source transition, unchanged configuration and currently
+healthy core/worker image identities. It removes only successfully exited
+prepare/apply executors whose exact container ID, name, previous worker image
+and command match the completed transaction. It never force-removes a
+container, prunes an image, deletes a candidate directory or touches an
+independent application.
+
+The active candidate receipt is renamed to a digest-specific completed
+receipt in private staging. The old offer is cleared, so the next update
+requires an explicit release check. All prior source trees, image archives,
+checkpoints and journals remain available; their storage retention policy is
+a separate concern. A repeat cleanup after an interrupted response may use
+the already retired receipt while the matching terminal maintenance marker
+still exists. The portal releases maintenance only after the worker confirms
+the exact retired candidate and outcome. Ambiguous or failed transactions
+remain held for inspection. An explicitly rechecked release after rollback
+is not an automatic retry.
+
+This implements terminal cleanup, not evidence of successive real upgrades.
+Native two-upgrade acceptance and rollback, including optional backup paths,
+remain mandatory before production activation. The gate and remote approval
+record remain disabled/empty.
+
 ## Shared core and native application update experience
 
 Operator-approved direction: version and release notes first, advanced Docker
