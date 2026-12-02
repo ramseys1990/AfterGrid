@@ -81,7 +81,7 @@ def main():
         def start(slot,image):
             override.write_text(json.dumps({"services":{"grocy":{"image":image[0],"pull_policy":"never"}}}))
             compose(slot,"up","-d","--no-build","--pull","never","--wait","--wait-timeout","120")
-            cid=compose(slot,"ps","-q","grocy")
+            cid=docker("ps","-q","--no-trunc","--filter","label=com.docker.compose.project="+NAME,"--filter","label=com.docker.compose.service=grocy")
             assert re.fullmatch(r"[a-f0-9]{64}",cid)
             assert docker("inspect","--format","{{.Image}}",cid)==image[1]
             deadline=time.monotonic()+120
@@ -95,7 +95,7 @@ def main():
             raise RuntimeError("Native Grocy did not become ready")
         def stop(slot):
             compose(slot,"stop","grocy")
-            cid=compose(slot,"ps","-aq","grocy")
+            cid=docker("ps","-aq","--no-trunc","--filter","label=com.docker.compose.project="+NAME,"--filter","label=com.docker.compose.service=grocy")
             assert docker("inspect","--format","{{.State.Status}}",cid)=="exited"
             assert docker("inspect","--format","{{.State.ExitCode}}",cid)=="0"
             compose(slot,"down")
