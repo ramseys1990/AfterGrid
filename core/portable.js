@@ -30,7 +30,7 @@
    const available=state?.available??[];
    const keys=new Set(available.map(key));selected=new Set([...selected].filter(x=>keys.has(x)));
    for(const item of available){
-     const label=document.createElement("label"),input=document.createElement("input");
+     const label=document.createElement("label"),input=document.createElement("input");label.className="ag-check-row";
      input.type="checkbox";input.checked=selected.has(key(item));
      input.addEventListener("change",()=>{if(input.checked){if(selected.size>=16){input.checked=false;return;}selected.add(key(item));}else selected.delete(key(item));controls();});
      label.append(input,document.createTextNode(" "+item.name+" · "+fmt(item.size_bytes)));box.append(label);

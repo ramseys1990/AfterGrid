@@ -320,3 +320,28 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 
 .ag-geography-result{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.35rem 0}.ag-geography-result small{color:var(--ag-muted);overflow-wrap:anywhere}.ag-geography-result button{width:auto;min-height:40px;text-align:left}
 .ag-release-notes{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+
+/* Small, consistent form and list layouts from the rendered UI review. */
+p a{display:inline;margin:0}
+.ag-check-row{display:flex;align-items:center;gap:8px;min-height:44px;line-height:1.4}
+.ag-check-row>input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;margin:0;padding:0}
+.ag-market-heading-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.ag-market-heading-actions button{min-height:44px;padding:8px 12px;font-size:.85rem}
+#ag-marketplace .ag-section-heading{flex-wrap:wrap}
+#theme-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+#theme-list article{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:6px}
+#theme-list article h3,#theme-list article p{margin:0}
+#theme-list article .ag-theme-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:8px}
+#theme-list article button,#theme-refresh{font-size:.85rem;padding:8px 12px;background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border)}
+#theme-list article .ag-theme-remove{color:var(--ag-error);border-color:var(--ag-error-border)}
+#contributor-form .ag-form-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#contributor-form .ag-form-fields label{min-width:0}
+#contributor-form #contributor-content,#contributor-form #contributor-zim,#contributor-form #contributor-map,#contributor-form #contributor-routing,#contributor-form #contributor-collection{display:grid;gap:12px}
+#contributor-form select{width:100%}
+@media(max-width:600px){
+  #ag-marketplace .ag-section-heading{align-items:flex-start;gap:8px}
+  #ag-marketplace .ag-section-heading h2{width:100%}
+  .ag-market-heading-actions{width:100%;justify-content:flex-start}
+  .ag-market-heading-actions button{flex:1 1 0;min-width:0}
+  #theme-list,#contributor-form .ag-form-fields{grid-template-columns:minmax(0,1fr)}
+}

@@ -10,7 +10,7 @@
   }
   function button(parent,label,fn){
     const b=document.createElement("button");b.type="button";b.textContent=label;
-    b.addEventListener("click",async()=>{b.disabled=true;try{await fn();}catch(e){message(e.message);}finally{b.disabled=false;}});parent.append(b);
+    b.addEventListener("click",async()=>{b.disabled=true;try{await fn();}catch(e){message(e.message);}finally{b.disabled=false;}});parent.append(b);return b;
   }
   function download(pkg){
     const url=URL.createObjectURL(new Blob([JSON.stringify(pkg,null,2)],{type:"application/json"}));
@@ -26,9 +26,11 @@
       const card=document.createElement("article"),h=document.createElement("h3"),p=document.createElement("p");
       h.textContent=item.name;p.textContent=(item.builtin?"Built-in":"Local package · "+item.p.version+" · "+item.p.author+" · "+item.p.license)+(data.default===item.id?" · Installation default":"");
       card.append(h,p);
-      if(item.p){const d=document.createElement("p");d.textContent=item.p.theme.description;card.append(d);button(card,"Export JSON",()=>download(item.p));}
-      else button(card,"Export starting palette",async()=>{const pkg=await request("/api/themes/template/"+item.id);download(pkg);});
-      if(admin&&!item.builtin)button(card,"Remove theme",async()=>{if(!await confirmPortalAction("Remove this local theme? Browsers using it will fall back on their next refresh. No application data is removed."))return;await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");});
+      if(item.p){const d=document.createElement("p");d.textContent=item.p.theme.description;card.append(d);}
+      const actions=document.createElement("div");actions.className="ag-theme-card-actions";card.append(actions);
+      if(item.p)button(actions,"Export JSON",()=>download(item.p));
+      else button(actions,"Export starting palette",async()=>{const pkg=await request("/api/themes/template/"+item.id);download(pkg);});
+      if(admin&&!item.builtin)button(actions,"Remove theme",async()=>{if(!await confirmPortalAction("Remove this local theme? Browsers using it will fall back on their next refresh. No application data is removed."))return;await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");}).classList.add("ag-theme-remove");
       list.append(card);const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);
     }
     select.value=data.default;studioOptions();renderStudio();$("theme-admin").hidden=!admin;$("theme-guest").hidden=!!status.admin;

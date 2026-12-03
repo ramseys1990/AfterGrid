@@ -1,21 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AfterGrid · Portable resources</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/custom-themes.css"><script defer src="/appearance.js"></script><script defer src="/portable.js"></script></head>
-<body class="ag-themes"><header><a href="/">AfterGrid</a><strong>Portable resources</strong></header><main>
+<body class="ag-themes"><header class="ag-tool-header"><a class="ag-tool-brand" href="/" aria-label="AfterGrid home"><svg aria-hidden="true" viewBox="0 0 40 40" width="38" height="38"><path d="M20 2.5 36.5 12v16L20 37.5 3.5 28V12Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 29 20 9l12 20h-7l-5-9-5 9Z" fill="currentColor"/><path d="M17 32h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>After<span class="ag-brand-accent">Grid</span></span></a><strong class="ag-tool-title">Portable resources</strong></header><main>
 <h1>Transfer offline resources</h1><p>Export selected installed themes and reference archives, then move the ZIP by USB or LAN to another compatible AfterGrid appliance.</p>
 <p id="portable-status" role="status">Checking administrator access…</p>
 <section id="portable-admin" hidden>
 <p>Only transfer resources you have permission to share. This is not a backup: no credentials, household data, app images, maps or routing data are included in the resource ZIP. If Kiwix is missing on the destination, transfer its application separately below.</p>
 <section><h2>Export</h2><form id="portable-export-form">
 <div id="portable-available"></div><p id="portable-selection" role="status"></p>
-<label><input type="checkbox" id="portable-rights"> I have permission to redistribute the selected resources.</label>
+<label class="ag-check-row"><input type="checkbox" id="portable-rights"> I have permission to redistribute the selected resources.</label>
 <div class="controls"><button type="submit" id="portable-prepare" disabled>Prepare ZIP</button></div></form>
 <div id="portable-export-staged" hidden><p id="portable-export-size"></p><a href="/api/admin/portable/download" id="portable-download">Download ZIP</a> <button type="button" id="portable-clear-export">Clear prepared transfer</button></div></section>
 <details id="portable-reader-section"><summary>Transfer Kiwix application (optional)</summary>
 <p>Use this only when the destination does not have Kiwix installed. Prepare the reader ZIP on a compatible internet-connected appliance, then move it with your resource ZIP. Import verifies the reviewed image locally and installs Kiwix without downloading anything.</p>
 <p id="reader-transfer-status" role="status">Open to check reader transfer availability.</p>
 <div id="reader-transfer-controls" hidden>
-<form id="reader-export-form"><label><input type="checkbox" id="reader-rights"> I have permission to redistribute the Kiwix image and meet its upstream license obligations.</label>
+<form id="reader-export-form"><label class="ag-check-row"><input type="checkbox" id="reader-rights"> I have permission to redistribute the Kiwix image and meet its upstream license obligations.</label>
 <button type="submit" id="reader-prepare" disabled>Prepare Kiwix ZIP</button></form>
 <div id="reader-export-staged" hidden><a id="reader-download" href="/api/admin/portable-reader/download">Download Kiwix ZIP</a> <button type="button" id="reader-clear-export">Clear temporary ZIP</button></div>
 <form id="reader-upload-form"><label>Select Kiwix ZIP<input id="reader-file" type="file" accept=".zip,application/zip"></label><button type="submit" id="reader-upload" disabled>Upload Kiwix ZIP</button></form>
