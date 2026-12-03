@@ -52,7 +52,7 @@ function revealResource(target){
   if(portalSelection==="resources"&&id)selectResource(id);
 }
 const systemSections=[["core","Updates"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
-const activitySections=[["install","Installation"],["jobs","Recent jobs"],["all","All"]];
+const activitySections=[["install","Installation"],["jobs","Recent jobs"],["notifications","Notifications"],["all","All"]];
 let systemSelection="core",activitySelection="jobs";
 function syncMaintenanceViews(){
   const active=portalSelection==="system"&&!!status?.admin,activity=portalSelection==="activity"&&!!status?.admin;
@@ -67,6 +67,7 @@ function syncMaintenanceViews(){
     }
     for(const b of nav.children)b.setAttribute("aria-pressed",String(b.dataset[attr]===selection));
   }
+  updateNotificationLabels();
   const sys=active?systemSelection:"all",job=activity?activitySelection:"all",backup=["health","coverage","policies","schedules","recovery"].includes(sys);
   for(const node of $("dashboard").querySelectorAll("[data-ag-system]"))node.toggleAttribute("data-ag-maintenance-hidden",sys!=="all"&&(node.dataset.agSystem==="backup"?!backup:node.dataset.agSystem!==sys));
   for(const node of $("backup-manager").querySelectorAll("[data-ag-backup]"))node.toggleAttribute("data-ag-maintenance-hidden",sys!=="all"&&node.dataset.agBackup!==sys);
@@ -375,7 +376,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){resetNotificationFeed();renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -671,13 +672,26 @@ async function checkModuleRelease(id,button,root,owner){
   button.disabled=true;root.textContent="Checking upstream releases…";
   try{
     const result=await api("/api/admin/modules/"+id+"/release-check",{});
-    if(status?.admin&&owner.isConnected)renderModuleRelease(result,root);
-  }catch(e){if(status?.admin&&owner.isConnected)root.textContent="Unable to check upstream releases. Your installed application is unchanged.";}
+    if(status?.admin&&owner.isConnected){
+      renderModuleRelease(result,root);
+      const name=owner.querySelector("h4")?.textContent||id;
+      const notice=result.comparison==="newer"?result.image_review?.update_available
+        ?"Update available: "+result.latest_version
+        :"Newer release "+result.latest_version+"; update readiness not confirmed"
+        :result.comparison==="current"?"Configured version matches latest release"
+        :result.comparison==="ahead"?"Configured version ahead of latest release":"Release comparison unavailable";
+      setUpdateNotice("modules",name+": "+notice,id);
+    }
+  }catch(e){if(status?.admin&&owner.isConnected){
+    root.textContent="Unable to check upstream releases. Your installed application is unchanged.";
+    setUpdateNotice("modules",id+": Release check unavailable",id);
+  }}
   finally{button.disabled=false;}
 }
 function renderModuleUpdateDashboard(modules){
   const root=$("module-update-list"),all=$("module-update-check-all");
   const installed=status?.admin?modules.filter(m=>m.status!=="not installed"&&releaseModuleIds.has(m.id)):[];
+  for(const id of updateNotices.modules.keys())if(!installed.some(m=>m.id===id))updateNotices.modules.delete(id);
   const signature=JSON.stringify(installed.map(m=>[m.id,m.name,m.status]));
   if(signature===moduleUpdateSignature&&status?.admin)return;
   moduleUpdateSignature=signature;moduleUpdateGeneration++;
@@ -758,7 +772,8 @@ async function refreshCoreUpdate(){
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
       :r.candidate?"Update ready. Select Install update to continue."
       :r.activation_enabled?(releases.length?"Choose a version to install.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
-  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin)result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";}
+    setUpdateNotice("core",result.textContent);
+  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";setUpdateNotice("core",result.textContent);}}
   finally{button.disabled=false;}
 }
 $("core-update-refresh").addEventListener("click",refreshCoreUpdate);
@@ -781,7 +796,8 @@ $("core-update-discover").addEventListener("click",async()=>{
     if(r.approval_status==="unavailable")message.textContent+=" Update approval could not be checked.";
     else if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
       message.textContent+=" Not yet approved for installation through this updater.";
-  }catch(e){if(status?.admin)message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";}
+    setUpdateNotice("release",message.textContent);
+  }catch(e){if(status?.admin){message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";setUpdateNotice("release",message.textContent);}}
   finally{button.disabled=false;}
 });
 function confirmCoreUpdate(trigger,message){
@@ -1436,8 +1452,11 @@ function pollFocusKey(root){
 }
 let downloadRenderSignature="";
 async function renderDownloads(){
-  const rows=await api("/api/admin/content/downloads");
+  let rows;
+  try{rows=await api("/api/admin/content/downloads");}
+  catch(e){setNotificationSource("downloads",null);throw e;}
   if(!status?.admin)return;
+  setNotificationSource("downloads",rows);
   const root=$("downloads"),signature=JSON.stringify(rows);
   if(signature===downloadRenderSignature)return;
   const focused=pollFocusKey(root);
@@ -1491,8 +1510,11 @@ async function renderInstallationSummary(){
   }catch(e){installationRenderSignature="";if(status?.admin){const focused=pollFocusKey(root);root.textContent="Installation summary unavailable: "+e.message;restorePollFocus(root,focused);}}
 }
 async function renderJobs(){
-  const jobs=await api("/api/admin/jobs");
+  let jobs;
+  try{jobs=await api("/api/admin/jobs");}
+  catch(e){setNotificationSource("jobs",null);throw e;}
   if(!status?.admin)return false;
+  setNotificationSource("jobs",jobs);
   const parent=$("jobs");
   const signature=JSON.stringify(jobs.map(j=>[j.id,j.state]));
   const changed=signature!==jobSignature;
@@ -1519,6 +1541,134 @@ async function renderJobs(){
   restorePollFocus(parent,focused);
   return changed;
 }
+
+// Derive recent notifications from already-polled durable records. Never persist
+// labels, logs, paths or credentials in browser storage; only opaque read IDs.
+const notificationReadKey="aftergrid-notification-read-v1";
+const notificationSources={jobs:null,downloads:null,maps:null,routing:null};
+// Update notices reflect the existing explicit checks, never a new polling service.
+const updateNotices={core:null,release:null,modules:new Map()};
+function renderUpdateNotices(){
+  if(!status?.admin)return;
+  $("ag-update-notice-core").textContent=updateNotices.core||"Core update status not checked.";
+  $("ag-update-notice-release").textContent=updateNotices.release||"Core release discovery not checked.";
+  const root=$("ag-update-notice-modules"),lines=[...updateNotices.modules.values()].map(value=>{
+    const line=document.createElement("p");line.textContent=value;return line;
+  });
+  if(!lines.length){const line=document.createElement("p");line.textContent="Application releases not checked in this session.";lines.push(line);}
+  root.replaceChildren(...lines);
+}
+function setUpdateNotice(kind,value,id){
+  if(!status?.admin)return;
+  const text=value+" · Checked "+new Date().toLocaleString();
+  if(kind==="modules")updateNotices.modules.set(id,text);
+  else updateNotices[kind]=text;
+  renderUpdateNotices();
+}
+function clearUpdateNotices(){
+  updateNotices.core=null;updateNotices.release=null;updateNotices.modules.clear();
+  $("ag-update-notice-core").textContent="Core update status not checked.";
+  $("ag-update-notice-release").textContent="Core release discovery not checked.";
+  $("ag-update-notice-modules").replaceChildren();
+  $("ag-update-notices").open=false;
+}
+$("ag-update-notice-open").addEventListener("click",()=>{if(status?.admin){selectSystem("core");$("portal-main").focus();}});
+
+const notificationSourceLabels={jobs:"job history",downloads:"content downloads",maps:"map operations",routing:"routing data"};
+const notificationId=/^[a-f0-9]{64}$/;
+let notificationRead=new Set(),notificationSignature="";
+try{
+  const saved=JSON.parse(localStorage.getItem(notificationReadKey));
+  if(Array.isArray(saved))notificationRead=new Set(saved.filter(x=>typeof x==="string"&&notificationId.test(x)).slice(-120));
+}catch{}
+function notificationItems(){
+  if(!status?.admin)return [];
+  const entries=new Map();
+  for(const [source,rows] of Object.entries(notificationSources)){
+    for(const row of (rows||[])){
+      if(!row||!notificationId.test(row.notification_id||""))continue;
+      const states=source==="jobs"?["succeeded","failed","interrupted"]:["complete","pack-complete","failed"];
+      if(!states.includes(row.state))continue;
+      const stamp=source==="jobs"?row.created:source==="downloads"?row.updated:row.notification_time;
+      if(!Number.isSafeInteger(stamp)||stamp<0)continue;
+      entries.set(row.notification_id,{id:row.notification_id,source,stamp,state:row.state,
+        title:source==="jobs"?String(row.module||"Application")+" · "+String(row.action||"Operation").replaceAll("-"," "):source==="maps"?"Map operation":source==="routing"?"Routing data":String(row.name||"Content archive"),
+        detail:String((source==="jobs"?row.stage:row.detail)||"").slice(0,300)});
+    }
+  }
+  return [...entries.values()].sort((a,b)=>b.stamp-a.stamp||a.id.localeCompare(b.id)).slice(0,60);
+}
+function updateNotificationLabels(){
+  const count=notificationItems().filter(x=>!notificationRead.has(x.id)).length;
+  const tab=$("ag-activity-tabs").querySelector('[data-ag-activity-tab="notifications"]');
+  if(tab)tab.textContent=count?"Notifications ("+count+")":"Notifications";
+  const nav=$("ag-navigation").querySelector('[data-ag-section="activity"]');
+  if(nav){
+    let marker=nav.querySelector(".ag-notification-count");
+    if(!marker){marker=document.createElement("span");marker.className="ag-notification-count";nav.append(marker);}
+    marker.hidden=!count;marker.textContent=String(count);
+    nav.setAttribute("aria-label",count?"Activity, "+count+" unread notifications":"Activity");
+  }
+}
+function setNotificationSource(source,rows){
+  if(!status?.admin)return;
+  notificationSources[source]=Array.isArray(rows)?rows:null;
+  renderNotifications();
+}
+function resetNotificationFeed(){
+  for(const source of Object.keys(notificationSources))notificationSources[source]=null;
+  clearUpdateNotices();
+  notificationSignature="";
+  $("ag-notification-list").replaceChildren();
+  $("ag-notification-status").textContent="";
+  $("ag-notification-read-all").disabled=true;
+  updateNotificationLabels();
+}
+function markNotificationRead(ids){
+  for(const id of ids){notificationRead.delete(id);notificationRead.add(id);}
+  notificationRead=new Set([...notificationRead].slice(-120));
+  try{localStorage.setItem(notificationReadKey,JSON.stringify([...notificationRead]));}catch{}
+  renderNotifications();
+}
+function renderNotifications(){
+  if(!status?.admin){resetNotificationFeed();return;}
+  renderUpdateNotices();
+  const items=notificationItems(),unavailable=Object.entries(notificationSources).filter(([,rows])=>rows===null).map(([source])=>notificationSourceLabels[source]);
+  const unread=items.filter(x=>!notificationRead.has(x.id));
+  updateNotificationLabels();
+  const message=(unavailable.length?"Unavailable or not checked: "+unavailable.join(", ")+". ":"")+(items.length?unread.length+" unread · "+items.length+" recent":unavailable.length?"No records available yet.":"No recent results.");
+  $("ag-notification-status").textContent=message;
+  const all=$("ag-notification-read-all");all.disabled=!unread.length;
+  const signature=JSON.stringify([items,unread.map(x=>x.id)]);
+  if(signature===notificationSignature)return;
+  notificationSignature=signature;
+  const root=$("ag-notification-list"),focus=root.contains(document.activeElement)?document.activeElement.dataset.notificationFocus:null;
+  root.replaceChildren();
+  for(const item of items){
+    const row=document.createElement("article"),title=document.createElement("strong"),meta=document.createElement("p"),detail=document.createElement("p"),actions=document.createElement("div"),open=document.createElement("button");
+    row.dataset.notificationId=item.id;row.dataset.unread=String(!notificationRead.has(item.id));
+    title.textContent=item.title;
+    const state={succeeded:"Completed",complete:item.source==="routing"?"Source staged":item.source==="maps"?"Operation completed":"Content ready","pack-complete":"Map pack completed",failed:"Failed",interrupted:"Interrupted"}[item.state];
+    meta.textContent=(notificationRead.has(item.id)?"Read":"Unread")+" · "+state+" · "+(item.source==="jobs"?"Started ":"Updated ")+new Date(item.stamp*1000).toLocaleString();
+    if(["failed","interrupted"].includes(item.state))meta.className="ag-notification-error";
+    detail.textContent=item.detail;actions.className="controls";
+    open.type="button";open.className="ag-action-secondary";open.textContent={jobs:"View recent jobs",downloads:"View downloads",maps:"View map downloads",routing:"View routing data"}[item.source];
+    open.dataset.notificationFocus=item.id+"-open";
+    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="jobs")selectActivity("jobs");else selectResource(item.source==="routing"?"routing":item.source==="maps"?"maps":"downloads");$("portal-main").focus();});
+    actions.append(open);
+    if(!notificationRead.has(item.id)){
+      const read=document.createElement("button");read.type="button";read.className="ag-action-secondary";read.textContent="Mark read";read.dataset.notificationFocus=item.id+"-read";
+      read.addEventListener("click",()=>{if(status?.admin)markNotificationRead([item.id]);});actions.append(read);
+    }
+    row.append(title,meta,detail,actions);root.append(row);
+  }
+  if(focus){
+    const next=[...root.querySelectorAll("button")].find(b=>b.dataset.notificationFocus===focus)||[...root.querySelectorAll("button")].find(b=>b.dataset.notificationFocus===focus.replace(/-read$/,"-open"));
+    next?.focus({preventScroll:true});
+  }
+}
+$("ag-notification-read-all").addEventListener("click",()=>{if(status?.admin)markNotificationRead(notificationItems().map(x=>x.id));});
+
 let polling=false;
 const pollStatus=document.createElement("p");
 pollStatus.id="ag-poll-status";
@@ -1762,8 +1912,11 @@ $("inventory-connect").addEventListener("submit",async event=>{
   finally{button.disabled=false;}
 });
 async function refreshMaps(){
-  const result=await api("/api/admin/maps");
+  let result;
+  try{result=await api("/api/admin/maps");}
+  catch(e){setNotificationSource("maps",null);throw e;}
   if(!status?.admin)return;
+  setNotificationSource("maps",[result]);
   const root=$("map-status");root.replaceChildren();
   const state=document.createElement("p");state.textContent="Map operation: "+result.state+" — "+(result.detail||"");root.append(state);
   if(result.estimate_bytes!==undefined){
@@ -1826,7 +1979,11 @@ $("map-download").addEventListener("click",async()=>{
   try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
 });
 async function refreshRoutingData(){
-  const r=await api("/api/admin/routing-data");if(!status?.admin)return;
+  let r;
+  try{r=await api("/api/admin/routing-data");}
+  catch(e){setNotificationSource("routing",null);throw e;}
+  if(!status?.admin)return;
+  setNotificationSource("routing",[r]);
   const select=$("routing-estimate").elements.region;
   if(!select.options.length)for(const item of r.regions)option(select,item.id,item.name);
   const root=$("routing-status");root.replaceChildren();

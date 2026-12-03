@@ -519,6 +519,15 @@ def main():
                     assert primary.evaluate("e => getComputedStyle(e).backgroundColor") != secondary.evaluate("e => getComputedStyle(e).backgroundColor")
                     assert secondary.evaluate("e => getComputedStyle(e).textTransform") == "none"
                     shot("mobile-central-updates")
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    page.locator("#ag-update-notices summary").click()
+                    expect(page.locator("#ag-update-notice-release")).to_contain_text("Not yet approved")
+                    expect(page.locator("#ag-update-notice-modules")).to_contain_text("Kiwix: Update available: 1.1.0")
+                    expect(page.locator("#ag-update-notice-modules")).to_contain_text("Homebox: Newer release 1.1.0; update readiness not confirmed")
+                    shot("mobile-notification-update-status")
+                    page.locator("#ag-update-notice-open").click()
+                    expect(page.locator('[data-ag-system-tab="core"]')).to_have_attribute("aria-pressed","true")
                     page.set_viewport_size({"width":1440,"height":900})
                     shot("desktop-central-updates")
                     page.set_viewport_size({"width":390,"height":844})
@@ -877,9 +886,25 @@ def main():
                     page.goto(BASE)
                     expect(page.locator('[data-ag-section="system"]')).to_be_visible(timeout=20000)
                     job = {"id": 1, "module": "kiwix", "action": "install", "state": "failed",
-                           "stage": "Initial failure", "log": "Original log", "total": 2, "completed": 1}
+                           "stage": "Initial failure", "log": "Original log", "total": 2, "completed": 1,
+                           "created": 1780000000, "notification_id": "e"*64}
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[job]))
                     page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    feed=page.locator("#ag-notification-list")
+                    expect(feed).to_contain_text("Initial failure")
+                    expect(feed).not_to_contain_text("Original log")
+                    expect(page.locator("#ag-notification-status")).to_contain_text("1 unread")
+                    shot("mobile-notifications")
+                    feed.get_by_role("button",name="Mark read",exact=True).click()
+                    expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
+                    assert page.evaluate("JSON.parse(localStorage.getItem('aftergrid-notification-read-v1'))")==["e"*64]
+                    page.reload()
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    expect(feed).to_contain_text("Initial failure")
+                    expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
+                    page.locator('[data-ag-activity-tab="jobs"]').click()
                     retry = page.get_by_role("button", name="Retry this application")
                     output = page.locator("#jobs details")
                     output.locator("summary").click()
@@ -902,6 +927,17 @@ def main():
                     assert poll_status.evaluate("e => getComputedStyle(e).color") == page.locator("#error").evaluate("e => getComputedStyle(e).color")
                     assert poll_status.evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
                     expect(page.locator("#downloads")).to_contain_text("Independent download")
+                    # Latest map/routing status joins the feed without another poller.
+                    page.route("**/api/admin/maps", lambda route: route.fulfill(json={
+                        "state":"failed","detail":"Map fixture failed","notification_id":"a"*64,
+                        "notification_time":1780000001,"files":[],"free_bytes":1000}))
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    expect(page.locator("#ag-notification-list")).to_contain_text("Map fixture failed")
+                    expect(page.locator("#ag-notification-status")).to_contain_text("job history")
+                    page.locator("#ag-notification-list").get_by_role("button",name="View map downloads").click()
+                    expect(page.locator('[data-ag-resource-tab="maps"]')).to_have_attribute("aria-pressed","true")
+                    page.unroute("**/api/admin/maps")
                     page.unroute("**/api/admin/jobs")
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[]))
                     expect(poll_status).not_to_contain_text("activity")
@@ -911,6 +947,7 @@ def main():
                     expect(page.locator("#auth")).to_have_text("Administrator login")
                     expect(page.locator('[data-ag-section="system"]')).to_have_count(0)
                     expect(page.locator('[data-ag-section="marketplace"]')).to_have_count(0)
+                    expect(page.locator("#ag-notification-list article")).to_have_count(0)
                     expect(page.locator("#ag-marketplace")).to_be_hidden()
                     page.locator("#ag-search-open").click()
                     page.locator("#ag-search-query").fill("offline help")
