@@ -3,6 +3,10 @@
 Fetch all referenced indexes from the same immutable source commit; keep the
 prior cache if any retrieval or validation fails. No new network service.
 """
+import logging
+import sqlite3
+from urllib.error import HTTPError, URLError
+
 try:
     from . import marketplace as m, marketplace_content as mc, collection_index as col
 except ImportError:
@@ -64,33 +68,61 @@ def review(con,ident,release,checksum,core_version,optional):
     return plan
 
 def fresh_indexes(db):
-    with db() as con:
-        prior=(cached(con),m.cached(con),mc.cached(con))
-    commit=m.resolve_commit()
-    _,collections=retrieve(prior[0],commit)
-    themes=prior[1]["index"] if prior[1] and prior[1]["commit"]==commit else m.validate(m.parse(m.fetch(m.RAW_BASE+commit+"/catalog/index.json",m.MAX_BYTES)))
-    _,content=mc.retrieve(prior[2],commit)
-    # M1 theme source digests hash original formatted manifest bytes, unlike
-    # canonical content manifests. Verify referenced themes against immutable
-    # source commits before accepting a new coherent cached collection view.
-    # Only fixed IDs/versions validated by the existing index can form paths.
-    theme_refs={(x["id"],x["version"],x["manifest_sha256"])
-        for e in collections["catalog"]["packages"] for x in e["manifest"]["items"] if x["type"]=="theme"}
-    unchanged=all(p and p["commit"]==commit for p in prior)
-    for entry in ([] if unchanged else themes["catalog"]["packages"]):
-        manifest=entry["manifest"]
-        identity=(*m.key(manifest),entry["manifest_sha256"])
-        if identity not in theme_refs:continue
-        source=m.fetch(m.RAW_BASE+entry["source_commit"]+"/themes/"+manifest["id"]+"/"+manifest["version"]+"/manifest.json",16384)
-        if m.digest(source)!=entry["manifest_sha256"] or m.parse(source,16384)!=manifest:
-            m.fail("Theme source manifest differs from reviewed listing")
-    # All cache transitions are checked in one existing SQLite transaction.
-    with db() as con:
-        con.execute("BEGIN IMMEDIATE")
-        store(con,commit,collections)
-        m.store(con,commit,themes)
-        mc.store(con,commit,content)
-    return commit,collections,themes,content
+    stage="cached indexes"
+    try:
+        with db() as con:
+            prior=(cached(con),m.cached(con),mc.cached(con))
+        stage="branch reference"
+        commit=m.resolve_commit()
+        stage="collection index"
+        _,collections=retrieve(prior[0],commit)
+        stage="theme index"
+        themes=prior[1]["index"] if prior[1] and prior[1]["commit"]==commit else m.validate(m.parse(m.fetch(m.RAW_BASE+commit+"/catalog/index.json",m.MAX_BYTES)))
+        stage="content index"
+        _,content=mc.retrieve(prior[2],commit)
+        # M1 theme source digests hash original formatted manifest bytes, unlike
+        # canonical content manifests. Verify referenced themes against immutable
+        # source commits before accepting a new coherent cached collection view.
+        # Only fixed IDs/versions validated by the existing index can form paths.
+        stage="theme manifest"
+        theme_refs={(x["id"],x["version"],x["manifest_sha256"])
+            for e in collections["catalog"]["packages"] for x in e["manifest"]["items"] if x["type"]=="theme"}
+        unchanged=all(p and p["commit"]==commit for p in prior)
+        for entry in ([] if unchanged else themes["catalog"]["packages"]):
+            manifest=entry["manifest"]
+            identity=(*m.key(manifest),entry["manifest_sha256"])
+            if identity not in theme_refs:continue
+            source=m.fetch(m.RAW_BASE+entry["source_commit"]+"/themes/"+manifest["id"]+"/"+manifest["version"]+"/manifest.json",16384)
+            if m.digest(source)!=entry["manifest_sha256"] or m.parse(source,16384)!=manifest:
+                m.fail("Theme source manifest differs from reviewed listing")
+        # All cache transitions are checked in one existing SQLite transaction.
+        stage="cache transaction"
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            store(con,commit,collections)
+            m.store(con,commit,themes)
+            mc.store(con,commit,content)
+        return commit,collections,themes,content
+    except (ValueError,OSError,sqlite3.Error,m.TransportError) as exc:
+        # Log only fixed stages and bounded failure categories. Never log
+        # exception messages, request URLs, response bodies or local paths.
+        cause=exc
+        if isinstance(exc.__cause__, (OSError,m.TransportError)):
+            cause=exc.__cause__
+        if isinstance(cause,HTTPError):
+            kind="http"
+            status=cause.code if type(cause.code) is int and 100<=cause.code<=599 else 0
+        else:
+            status=0
+            if isinstance(cause,TimeoutError):kind="timeout"
+            elif isinstance(cause,URLError) and isinstance(cause.reason,TimeoutError):kind="timeout"
+            elif isinstance(cause,sqlite3.Error):kind="sqlite"
+            elif isinstance(cause,m.TransportError):kind="transport"
+            elif isinstance(cause,OSError):kind="io"
+            else:kind="validation"
+        logging.getLogger("aftergrid.marketplace").warning(
+            "Collection refresh failure: stage=%s kind=%s http_status=%d",stage,kind,status)
+        raise
 
 
 def selected_entries(plan,themes,content):

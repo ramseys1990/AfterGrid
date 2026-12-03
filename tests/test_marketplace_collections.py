@@ -169,3 +169,32 @@ def test_collection_confirm_prerequisite_retry_and_offline(tmp_path,monkeypatch)
         assert (content_dir/"knots.zim").read_bytes()==b"abc"
         assert (content_dir/"climate.zim.part").read_bytes()==b"de"
         assert len(jobs)==1 and len(manager.list())==2
+
+
+@pytest.mark.parametrize("error,kind,status",[
+    (ValueError("private-response-body"),"validation",0),
+    (OSError("private-local-path"),"io",0),
+    (TimeoutError("private-host"),"timeout",0),
+    (sqlite3.OperationalError("private-db-path"),"sqlite",0),
+])
+def test_refresh_diagnostic_is_bounded(database,monkeypatch,caplog,error,kind,status):
+    def fail():
+        raise error
+    monkeypatch.setattr(m,"resolve_commit",fail)
+    with pytest.raises(type(error)):
+        mc.fresh_indexes(database)
+    assert f"stage=branch reference kind={kind} http_status={status}" in caplog.text
+    assert "private-" not in caplog.text
+    with database() as con:
+        assert mc.cached(con) is None
+
+
+def test_refresh_http_diagnostic_does_not_log_url(database,monkeypatch,caplog):
+    from urllib.error import HTTPError
+    def fail():
+        raise HTTPError("https://private-url.invalid/token",502,"private-body",{},None)
+    monkeypatch.setattr(m,"resolve_commit",fail)
+    with pytest.raises(HTTPError):
+        mc.fresh_indexes(database)
+    assert "stage=branch reference kind=http http_status=502" in caplog.text
+    assert "private-" not in caplog.text
