@@ -390,7 +390,7 @@ async function renderModules(){
             catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
-        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"||mod.community_review?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
+        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"||mod.id==="grocy"||mod.community_review?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
         backupTitle.textContent="Backup source plan";
         const backupButton=document.createElement("button"),backupInfo=document.createElement("div");
@@ -657,7 +657,7 @@ function renderModuleRelease(result,root){
   if(result.comparison==="newer"){
     const review=result.image_review;
     line("Newer upstream release published.");
-    line(review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
+    line(result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version?"Reviewed update available. A verified backup is required.":review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
       :review?.status==="not_reviewed"?"This application's image naming convention is not yet reviewed."
       :"Image availability could not be confirmed. Your installed application is unchanged.");
   }else line(result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
@@ -669,6 +669,15 @@ function renderModuleRelease(result,root){
   notes.append(heading,body);
   renderReleaseHistory(result,notes,"configured version");
   notes.append(link);root.append(notes);
+  if(result.module==="grocy"&&result.comparison==="newer"&&result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version){
+    const update=document.createElement("button");update.type="button";update.textContent="Install update";
+    update.addEventListener("click",async()=>{
+      if(!await confirmPortalAction("Update Grocy to "+result.latest_version+"? Grocy will briefly stop while AfterGrid creates and verifies a protected backup. Other applications stay running.", "Install update",update))return;
+      update.disabled=true;
+      try{await api("/api/admin/modules/grocy/guided-update",{confirmed:true});line("Update started. Check Activity for progress.");await renderJobs();}
+      catch(e){line(e.message);update.disabled=false;}
+    });root.append(update);
+  }
 }
 async function checkModuleRelease(id,button,root,owner){
   if(!status?.admin||button.disabled||!releaseModuleIds.has(id))return;

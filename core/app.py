@@ -2290,6 +2290,11 @@ def create_app(data_dir=None):
         try:result=module_releases.discover(ident,local)
         except ValueError:raise HTTPException(503,"Cannot check upstream releases right now") from None
         result["runtime_version"]=module_releases.runtime_version(ident,local)
+        if ident=="grocy" and result["comparison"]=="newer" and maintenance() is None:
+            try:
+                code,offer=call("/update-eligibility/grocy",timeout=45)
+                if code==200 and isinstance(offer,dict):result["guided_update"]=offer.get("guided_update")
+            except WorkerUnavailable:pass
         # A newer published release is advisory. Check the fixed image
         # naming convention through the worker; failure preserves notes.
         if result["comparison"]=="newer":
@@ -2314,6 +2319,7 @@ def create_app(data_dir=None):
         if active:
             result["status"]="blocked"
             result["blockers"]=[*result["blockers"],"Recovery maintenance active or unavailable"]
+            if ident=="grocy":result["guided_update"]={"status":"unavailable"}
         return result
 
     @api.post("/api/admin/modules/{ident}/update-eligibility")
@@ -2403,6 +2409,18 @@ def create_app(data_dir=None):
         try:code,result=call("/update-preparation",payload.model_dump(exclude={"confirmed"}))
         except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
         if code!=202:raise HTTPException(code if code in {400,409} else 502,"Approved update preparation unavailable")
+        return result
+
+    @api.post("/api/admin/modules/grocy/guided-update",status_code=202)
+    def queue_grocy_update(payload: RepositoryConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not payload.confirmed or recovery_core_only or recovery_offline:
+            raise HTTPException(409,"Confirm the reviewed update and verified backup")
+        maintenance_idle()
+        try:code,result=call("/jobs",{"module":"grocy","action":"grocy-update","backup_confirmed":True})
+        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
+        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Reviewed Grocy update unavailable")
         return result
 
     @api.post("/api/admin/modules/kiwix/guarded-update",status_code=202)
@@ -2503,6 +2521,8 @@ def create_app(data_dir=None):
         if action=="update":
             if ident=="routing":
                 raise HTTPException(409,"Routing updates require separate graph migration validation")
+            if ident=="grocy":
+                raise HTTPException(409,"Use the reviewed update in System > Updates")
             if not options or not options.backup_confirmed:
                 raise HTTPException(409,"Confirm a current application-consistent backup before updating")
             payload["backup_confirmed"]=True
