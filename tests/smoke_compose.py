@@ -602,6 +602,43 @@ assert module("meshmonitor")["status"]=="stopped"
 action("start","meshmonitor")
 assert module("meshmonitor")["status"]=="running"
 assert mesh_login(creds["initial_password"])["success"]
+# MeshMonitor v4.18.0 supports global darkTheme independently from
+# appearanceMode, lightTheme and the two map tileset preferences.
+# Exercise only a built-in dark palette on this disposable private fixture.
+def mesh_settings():
+    with native.open(meshbase+"/api/settings",timeout=20) as res:
+        return json.load(res)
+def mesh_dark_theme(value):
+    with native.open(meshbase+"/api/csrf-token",timeout=20) as res:
+        csrf=json.load(res)["csrfToken"]
+    req=urllib.request.Request(meshbase+"/api/settings",
+        data=json.dumps({"darkTheme":value}).encode(),
+        headers={"Origin":meshbase,"Content-Type":"application/json","X-CSRF-Token":csrf})
+    with native.open(req,timeout=20) as res:
+        assert res.status==200
+protected_keys=("appearanceMode","lightTheme","theme","mapTileset","mapTilesetLight","mapTilesetDark")
+initial=mesh_settings()
+protected={key:initial.get(key) for key in protected_keys}
+# Absent setting means the upstream effective default, mocha. On reset
+# restore that value explicitly; do not delete all native global settings.
+original=initial.get("darkTheme") or "mocha"
+del initial
+chosen="nord" if original!="nord" else "dracula"
+try:
+    mesh_dark_theme(chosen)
+    assert mesh_settings().get("darkTheme")==chosen
+    assert {key:mesh_settings().get(key) for key in protected_keys}==protected
+    action("restart","meshmonitor")
+    native=urllib.request.build_opener(urllib.request.ProxyHandler({}),
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    assert mesh_login(creds["initial_password"])["success"]
+    assert mesh_settings().get("darkTheme")==chosen
+    assert {key:mesh_settings().get(key) for key in protected_keys}==protected
+finally:
+    mesh_dark_theme(original)
+    assert mesh_settings().get("darkTheme")==original
+    assert {key:mesh_settings().get(key) for key in protected_keys}==protected
+print("MeshMonitor global dark palette persisted after restart and reset; map settings unchanged.",flush=True)
 verify_managed("meshmonitor","SQLite integrity and expected schema passed")
 assert mesh_login(creds["initial_password"])["success"]
 action("uninstall","meshmonitor")
