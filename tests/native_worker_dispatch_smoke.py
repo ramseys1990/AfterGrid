@@ -38,7 +38,7 @@ def fixture_source(root,staging,first,second):
     tool=root/"worker/core_update_tools.py"
     replace_once(tool,'ROOT=Path("/opt/aftergrid")',f"ROOT=Path({str(root)!r})")
     replace_once(tool,'STAGING=Path("/opt/aftergrid-updates")',f"STAGING=Path({str(staging)!r})")
-    replace_once(tool,"PRODUCTION_EXECUTION_ENABLED=False","PRODUCTION_EXECUTION_ENABLED=True")
+    assert "PRODUCTION_EXECUTION_ENABLED=True" in tool.read_text()
     # The helper mounts its private staging directory. Supply fixed local
     # publisher responses there, retaining the real resolver/validation.
     approval=root/"worker/core_release_approval.py"

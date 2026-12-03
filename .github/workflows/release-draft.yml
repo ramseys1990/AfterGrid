@@ -1,5 +1,12 @@
 name: Prepare GitHub release draft
 on:
+  push:
+    branches: [main]
+    paths: ['releases/core-update.json']
+  workflow_run:
+    workflows: [Core checks, Production UI checks]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -8,25 +15,57 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: aftergrid-release-draft
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.admission.outputs.ready }}
+      version: ${{ steps.admission.outputs.version }}
+      commit: ${{ steps.admission.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Admit only the exact validated main release
+        id: admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUESTED: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          version=$(cat core/VERSION)
+          # Automatic draft preparation is narrowly scoped to the next release.
+          # Future releases continue using the explicit workflow dispatch.
+          if [[ "$EVENT" == workflow_run && "$version" != 1.0.1 ]]; then exit 0; fi
+          if [[ "$EVENT" == workflow_dispatch && "$version" != "$REQUESTED" ]]; then exit 1; fi
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          [[ "$commit" == "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" ]] || exit 0
+          for workflow in ci.yml production-ui.yml; do
+            runs=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?head_sha=$commit&event=push&status=success&per_page=10" --jq '.workflow_runs | length')
+            if [[ "$runs" == 0 ]]; then echo "Exact main checks not complete"; exit 0; fi
+          done
+          if gh release view "v$version" >/dev/null 2>&1; then echo "Release already exists"; exit 0; fi
+          printf 'ready=true\nversion=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.admission.outputs.ready == 'true'
         with:
           python-version: '3.12'
       - name: Verify exact release source and generate evidence
+        if: steps.admission.outputs.ready == 'true'
         env:
-          VERSION: ${{ inputs.version }}
-          COMMIT: ${{ github.sha }}
+          VERSION: ${{ steps.admission.outputs.version }}
+          COMMIT: ${{ steps.admission.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -43,12 +82,14 @@ jobs:
             --version "$VERSION" --commit "$COMMIT"
           cp "$RUNNER_TEMP/aftergrid-source.tar.gz" "$RUNNER_TEMP/release-evidence/aftergrid-source.tar.gz"
       - uses: actions/upload-artifact@v4
+        if: steps.admission.outputs.ready == 'true'
         with:
           name: reviewed-release-input
           path: ${{ runner.temp }}/release-evidence/
           if-no-files-found: error
   draft:
     needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -62,8 +103,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ inputs.version }}
-          COMMIT: ${{ github.sha }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
@@ -72,9 +113,64 @@ jobs:
           test "$(jq -r .version evidence/aftergrid-release.json)" = "$VERSION"
           test "$(jq -r .commit evidence/aftergrid-release.json)" = "$COMMIT"
           test "$(sha256sum evidence/aftergrid-source.tar.gz | cut -d ' ' -f 1)" = "$(jq -r .archive_sha256 evidence/aftergrid-release.json)"
+          test "$COMMIT" = "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
           # Fail closed if a tag or release exists; never overwrite historical releases.
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists"; exit 1; fi
           tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
           if grep -Fxq "refs/tags/v$VERSION" <<< "$tags"; then echo "Tag already exists"; exit 1; fi
           gh release create "v$VERSION" --draft --target "$COMMIT" --title "AfterGrid $VERSION" \
             --notes-file evidence/release-notes.md evidence/aftergrid-release.json evidence/aftergrid-source.tar.gz
+
+  publish-approved:
+    # A separately reviewed approval record merged into main is the explicit
+    # publication decision. Nothing is published by a PR or by draft creation.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish only the exact approved draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          record=releases/core-update.json
+          if [[ "$(jq -r .release "$record")" == null ]]; then exit 0; fi
+          version=$(jq -er .release.version "$record")
+          commit=$(jq -er .release.commit "$record")
+          archive=$(jq -er .release.archive_sha256 "$record")
+          source=$(jq -er .release.source_sha256 "$record")
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          [[ "$commit" =~ ^[a-f0-9]{40}$ && "$archive" =~ ^[a-f0-9]{64}$ && "$source" =~ ^[a-f0-9]{64}$ ]]
+          jq -e 'keys == ["format","release"] and .format == 1 and (.release | keys) == ["archive_sha256","commit","source_sha256","version"]' "$record" >/dev/null
+          test "$(git rev-parse HEAD)" = "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+          # Resolve exactly one official draft/published release by its version.
+          # An authenticated list also includes drafts whose tag does not yet exist.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -s --arg tag "v$version" '[.[][] | select(.tag_name == $tag)] | if length == 1 then .[0] else error("Expected one release") end' > release.json
+          jq -e --arg commit "$commit" --arg digest "sha256:$archive" '
+            .prerelease == false and .target_commitish == $commit and
+            ([.assets[] | select(.name == "aftergrid-source.tar.gz")] | length == 1) and
+            ([.assets[] | select(.name == "aftergrid-source.tar.gz" and .state == "uploaded" and .digest == $digest)] | length == 1)
+          ' release.json >/dev/null
+          mkdir evidence
+          gh release download "v$version" --pattern aftergrid-release.json --dir evidence
+          jq -e --arg version "$version" --arg commit "$commit" --arg archive "$archive" --arg source "$source" '
+            . == {version:$version,tag:("v"+$version),commit:$commit,archive_sha256:$archive,source_sha256:$source}
+          ' evidence/aftergrid-release.json >/dev/null
+          tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v$version")
+          # Never publish if a pre-existing tag points anywhere else.
+          jq -s -e --arg tag "refs/tags/v$version" --arg commit "$commit" '
+            [.[][] | select(.ref == $tag)] | length == 0 or (length == 1 and .[0].object.type == "commit" and .[0].object.sha == $commit)
+          ' <<< "$tags" >/dev/null
+          test "$(git rev-parse HEAD)" = "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$(jq -r .draft release.json)" == true ]]; then
+            gh release edit "v$version" --draft=false
+          fi
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/v$version" --jq '.object.sha')" = "$commit"
+          gh api "repos/$GH_REPO/releases/tags/v$version" --jq '.draft' | grep -Fx false

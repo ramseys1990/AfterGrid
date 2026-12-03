@@ -776,3 +776,17 @@ image restarted on the untouched original data, not the candidate's migrated
 copy. This is compatibility evidence, not yet a guided application update
 or a Kopia restore test. Keep the shipped Compose definition unchanged until
 the reviewed manual update flow works. Defer further candidate expansion.
+
+### Stable v1.0.1 release closeout
+
+The historical host command passed native acceptance in Core 46984665024
+(698 tests) and #188 was merged. The next stable release is v1.0.1, not a
+retag of historical v1.0.0. The release candidate enables the existing
+reviewed execution code but does not authorize any unreviewed release.
+The approval document remains empty until the draft is checked. The existing
+GitHub release workflow prepares the v1.0.1 draft only when the exact main
+commit has passed Core and Production UI push checks. Separately review and
+merge the exact version, commit, archive SHA-256 and source SHA-256 into
+`releases/core-update.json`. The workflow publishes only the matching draft
+and verifies the resulting lightweight tag. No live installation changes
+or unapproved execution are implied by merging the release candidate.
