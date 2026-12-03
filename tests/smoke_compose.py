@@ -222,7 +222,7 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
                 cid=subprocess.check_output(["docker","ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-"+ident],text=True).strip()
                 assert cid
                 return cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()
-            unchanged={ident:identity(ident) for ident in ("kiwix","kopia")}
+            unchanged={ident:identity(ident) for ident in ("notes","kopia")}
             job=api("/api/admin/modules/grocy/guided-update",{"confirmed":True})["id"]
             wait_job(job,"guided Grocy update")
             result=next(j for j in api("/api/admin/jobs") if j["id"]==job)
