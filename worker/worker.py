@@ -276,6 +276,7 @@ GROCY_BASE="lscr.io/linuxserver/grocy:v4.7.1-ls352"
 def grocy_update_record():
     # Persist selection in the existing worker SQLite database; its normal
     # recovery export and core-update checkpoint already retain this table.
+    if not (STATE/"jobs.sqlite3").exists():return None
     with db() as conn:
         row=conn.execute("SELECT j.state,p.evidence FROM jobs j JOIN update_preparations p ON p.job=j.id WHERE j.module='grocy' AND j.action='grocy-update' ORDER BY j.id DESC LIMIT 1").fetchone()
     if not row or row["evidence"] is None:return None
@@ -307,7 +308,7 @@ def grocy_update_admission(ident,action):
     record=grocy_update_record()
     if action=="grocy-update" and record is not None:
         raise ValueError("Grocy transition already attempted")
-    if record is not None and record[0]!="succeeded" and action not in {"stop","snapshot","verify-snapshot"}:
+    if record is not None and record[0]!="succeeded" and action not in {"stop","verify-snapshot"}:
         raise ValueError("Grocy update not confirmed; inspect protected backup before changing application")
 
 
