@@ -8,9 +8,13 @@
     for(const section of document.querySelectorAll("[data-ag-comms-section]"))section.toggleAttribute("data-ag-comms-hidden",id!=="all"&&section.dataset.agCommsSection!==id);
     for(const button of $("ag-comms-tabs").querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.agCommsTab===id));
   }
-  for(const button of $("ag-comms-tabs").querySelectorAll("button"))button.addEventListener("click",()=>selectComms(button.dataset.agCommsTab));
+  let selectedByUser=false;
+  for(const button of $("ag-comms-tabs").querySelectorAll("button"))button.addEventListener("click",()=>{
+    selectedByUser=true;selectComms(button.dataset.agCommsTab);
+  });
   selectComms(mobileComms.matches?"plans":"all");
-  mobileComms.addEventListener("change",()=>selectComms(mobileComms.matches?"plans":"all"));
+  // Responsive defaults apply until the user chooses a section.
+  mobileComms.addEventListener("change",()=>{if(!selectedByUser)selectComms(mobileComms.matches?"plans":"all");});
   async function api(path,body){
     const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const data=await r.json();if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed");return data;

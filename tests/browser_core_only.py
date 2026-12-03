@@ -943,6 +943,12 @@ def main():
                                 shot(label+"-"+theme+"-"+mode)
                                 page.locator("#ag-appearance summary").click()
                         page.keyboard.press("Escape")
+                    # Search should dim the page behind the modal in normal appearance.
+                    page.locator("#ag-search-open").click()
+                    expect(page.locator("#ag-search-query")).to_be_focused()
+                    assert page.locator("#ag-search-dialog").evaluate("e => getComputedStyle(e, '::backdrop').backgroundColor") == "rgba(0, 0, 0, 0.64)"
+                    shot("desktop-search-modal")
+                    page.keyboard.press("Escape")
                     page.emulate_media(color_scheme="dark", forced_colors="active", reduced_motion="reduce")
                     page.locator("#ag-appearance summary").click()
                     page.locator("#ag-mode").select_option("system")
