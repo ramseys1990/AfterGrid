@@ -1013,3 +1013,32 @@ def test_kiwix_cached_install_skips_pull_but_not_readiness(tmp_path,monkeypatch)
     assert row["completed"]==row["total"]==4
     assert calls==[("config","-q"),("up","-d","--wait","--wait-timeout","90","--pull","never"),("ready",)]
     assert "no download needed" in row["log"]
+
+
+def test_native_restore_progress_uses_actual_job(tmp_path,monkeypatch):
+    """Exercise real verification control flow, not a stub of the whole function."""
+    from types import SimpleNamespace
+    from pathlib import Path
+    monkeypatch.setattr(worker,"STATE",tmp_path)
+    monkeypatch.setattr(worker,"MODULES",Path(__file__).resolve().parents[1]/"modules")
+    worker.init()
+    capture=worker.enqueue("kopia","core-snapshot")
+    worker.log(capture,"Core database export snapshot: "+"a"*32+";")
+    worker.change(capture,state="succeeded")
+    job=worker.enqueue("kopia","core-verify-snapshot",source_job=capture)
+    monkeypatch.setattr(worker,"kopia_status",lambda:{"connection":"connected"})
+    monkeypatch.setattr(worker,"restore_manifest",lambda *args:"fixture-root")
+    monkeypatch.setattr(worker,"compose_env",lambda ident:{})
+    monkeypatch.setattr(worker,"command",lambda ident,*args:list(args))
+    checked=[]
+    def run(argv,**kwargs):
+        if "check-export-marker" in argv:return SimpleNamespace(stdout=str(capture).encode())
+        if "check-database" in argv:return SimpleNamespace(stdout=b"fixture")
+        if "clear-scheduled-verification" in argv:checked.append("cleanup")
+        return SimpleNamespace(stdout=b"")
+    monkeypatch.setattr(worker.subprocess,"run",run)
+    monkeypatch.setattr(worker,"check_restored_core",lambda data:checked.append(data))
+    worker.execute(worker.jobs()[0])
+    row=next(row for row in worker.jobs() if row["id"]==job)
+    assert row["state"]=="succeeded" and row["completed"]==row["total"]==4,row
+    assert checked==[b"fixture","cleanup"]

@@ -1607,14 +1607,14 @@ def verify_snapshot(job,ident,exact_source_job=None):
     def execute(*args,timeout=20):
         return subprocess.run(command("kopia","exec","-T","kopia",*args),env=env,
                               capture_output=True,timeout=timeout,check=True).stdout
-    change(completed=1,stage="Prepare private restore directory")
+    change(job,completed=1,stage="Prepare private restore directory")
     try:
         execute("/bin/sh","-c",'test -d /restore && test ! -L /restore && umask 077 && mkdir "$1"',"restore-target",target)
         log(job,"\nIsolated restore directory: "+target+"\n")
-        change(completed=2,stage="Restore managed snapshot into isolated storage")
+        change(job,completed=2,stage="Restore managed snapshot into isolated storage")
         execute("timeout","--kill-after=10s","300s","/bin/kopia","restore","--no-overwrite-files",
                 "--no-overwrite-symlinks","--no-ignore-permission-errors",root,target+"/data",timeout=330)
-        change(completed=3,stage="Verify restored application data")
+        change(job,completed=3,stage="Verify restored application data")
         if ident=="worker":
             marker=execute("/bin/sh","-c",
                 'p="$1/data"; f="$p/job-id"; test -d "$1" && test ! -L "$1" && test -d "$p" && test ! -L "$p" && test -f "$f" && test ! -L "$f" && test "$(stat -c %s "$f")" -le 19 && cat "$f"',
@@ -1692,7 +1692,7 @@ def verify_snapshot(job,ident,exact_source_job=None):
     log(job,"\nSnapshot "+snapshot_id+" restored; "+result+". Native application startup not tested.\n")
     if ident=="homebox":log(job,"Homebox worker API-key pepper is outside this snapshot; exact recovery not verified.\n")
     if ident=="meshmonitor":log(job,"MeshMonitor generated credentials are outside this snapshot; exact recovery not verified.\n")
-    change(completed=4,state="succeeded",stage="Isolated restore and application data check passed")
+    change(job,completed=4,state="succeeded",stage="Isolated restore and application data check passed")
 
 
 def backup_sources(config, root):
