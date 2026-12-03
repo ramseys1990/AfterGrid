@@ -657,7 +657,7 @@ function renderModuleRelease(result,root){
   if(result.comparison==="newer"){
     const review=result.image_review;
     line("Newer upstream release published.");
-    line(review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
+    line(result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version?"Reviewed update available. A verified backup is required.":review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
       :review?.status==="not_reviewed"?"This application's image naming convention is not yet reviewed."
       :"Image availability could not be confirmed. Your installed application is unchanged.");
   }else line(result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
