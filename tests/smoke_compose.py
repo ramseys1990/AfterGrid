@@ -147,6 +147,61 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
         assert module(ident)["status"]=="not installed"
         action("install",ident)
     assert module(ident)["status"]=="running"
+    if ident=="homebox":
+        # Fresh CI account only; initial registration is still loopback-only.
+        email="appearance@example.invalid"
+        password="disposable-homebox-appearance-password"
+        assert api("/api/admin/modules/homebox/native-setup",{
+            "mode":"create","username":email,"name":"Appearance CI",
+            "password":password,"confirmed":True})["ok"]
+        from playwright.sync_api import sync_playwright, expect
+        from browser_maps import capture
+        from urllib.parse import urlsplit
+        homebox_base="http://127.0.0.1:8082"
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True,args=["--disable-background-networking"])
+            def native_profile(width):
+                context=browser.new_context(viewport={"width":width,"height":900},service_workers="block")
+                # Browser requests only; this is not server egress isolation.
+                context.route("**/*",lambda route: route.continue_()
+                    if (urlsplit(route.request.url).scheme,urlsplit(route.request.url).netloc)
+                        ==("http","127.0.0.1:8082") else route.abort())
+                page=context.new_page()
+                page.goto(homebox_base+"/")
+                page.locator("#login-form input[name=username]").fill(email)
+                page.locator("#login-form input[name=password]").fill(password)
+                page.locator("#login-form button[type=submit]").click()
+                page.wait_for_url("**/home",timeout=30000)
+                page.goto(homebox_base+"/profile")
+                expect(page.locator('[data-set-theme="night"]')).to_be_visible(timeout=30000)
+                return context,page
+            def choose_theme(page,value):
+                with page.expect_response(lambda response:
+                    urlsplit(response.url).path=="/api/v1/users/self/settings"
+                    and response.request.method=="PUT" and response.ok,timeout=30000):
+                    page.locator('[data-set-theme="'+value+'"]').click()
+                expect(page.locator("html")).to_have_attribute("data-theme",value)
+            try:
+                context,page=native_profile(1280)
+                # The fixture is a new account in a fresh browser context.
+                expect(page.locator("html")).to_have_attribute("data-theme","homebox")
+                choose_theme(page,"night")
+                capture(page,"native-homebox-night-desktop")
+                context.close()
+                action("restart","homebox")
+                context,page=native_profile(390)
+                # New browser storage: the preference must come from native
+                # authenticated account settings rather than the first context.
+                expect(page.locator("html")).to_have_attribute("data-theme","night",timeout=30000)
+                capture(page,"native-homebox-night-mobile")
+                choose_theme(page,"homebox")
+                context.close()
+                context,page=native_profile(1280)
+                expect(page.locator("html")).to_have_attribute("data-theme","homebox",timeout=30000)
+                context.close()
+            finally:
+                browser.close()
+        print("Homebox native profile theme, fresh-session sync, restart and reset passed.",flush=True)
     if ident=="kopia":
         import base64
         credentials=api("/api/admin/kopia/credentials",{})
