@@ -1530,7 +1530,8 @@ async function renderJobs(){
 // Derive recent notifications from already-polled durable records. Never persist
 // labels, logs, paths or credentials in browser storage; only opaque read IDs.
 const notificationReadKey="aftergrid-notification-read-v1";
-const notificationSources={jobs:null,downloads:null};
+const notificationSources={jobs:null,downloads:null,maps:null,routing:null};
+const notificationSourceLabels={jobs:"job history",downloads:"content downloads",maps:"map operations",routing:"routing data"};
 const notificationId=/^[a-f0-9]{64}$/;
 let notificationRead=new Set(),notificationSignature="";
 try{
@@ -1543,12 +1544,12 @@ function notificationItems(){
   for(const [source,rows] of Object.entries(notificationSources)){
     for(const row of (rows||[])){
       if(!row||!notificationId.test(row.notification_id||""))continue;
-      const states=source==="jobs"?["succeeded","failed","interrupted"]:["complete","failed"];
+      const states=source==="jobs"?["succeeded","failed","interrupted"]:["complete","pack-complete","failed"];
       if(!states.includes(row.state))continue;
-      const stamp=source==="jobs"?row.created:row.updated;
+      const stamp=source==="jobs"?row.created:source==="downloads"?row.updated:row.notification_time;
       if(!Number.isSafeInteger(stamp)||stamp<0)continue;
       entries.set(row.notification_id,{id:row.notification_id,source,stamp,state:row.state,
-        title:source==="jobs"?String(row.module||"Application")+" · "+String(row.action||"Operation").replaceAll("-"," "):String(row.name||"Content archive"),
+        title:source==="jobs"?String(row.module||"Application")+" · "+String(row.action||"Operation").replaceAll("-"," "):source==="maps"?"Map operation":source==="routing"?"Routing data":String(row.name||"Content archive"),
         detail:String((source==="jobs"?row.stage:row.detail)||"").slice(0,300)});
     }
   }
@@ -1572,7 +1573,7 @@ function setNotificationSource(source,rows){
   renderNotifications();
 }
 function resetNotificationFeed(){
-  notificationSources.jobs=null;notificationSources.downloads=null;
+  for(const source of Object.keys(notificationSources))notificationSources[source]=null;
   notificationSignature="";
   $("ag-notification-list").replaceChildren();
   $("ag-notification-status").textContent="";
@@ -1587,7 +1588,7 @@ function markNotificationRead(ids){
 }
 function renderNotifications(){
   if(!status?.admin){resetNotificationFeed();return;}
-  const items=notificationItems(),unavailable=Object.entries(notificationSources).filter(([,rows])=>rows===null).map(([source])=>source==="jobs"?"job history":"content downloads");
+  const items=notificationItems(),unavailable=Object.entries(notificationSources).filter(([,rows])=>rows===null).map(([source])=>notificationSourceLabels[source]);
   const unread=items.filter(x=>!notificationRead.has(x.id));
   updateNotificationLabels();
   const message=(unavailable.length?"Unavailable or not checked: "+unavailable.join(", ")+". ":"")+(items.length?unread.length+" unread · "+items.length+" recent":unavailable.length?"No records available yet.":"No recent results.");
@@ -1602,13 +1603,13 @@ function renderNotifications(){
     const row=document.createElement("article"),title=document.createElement("strong"),meta=document.createElement("p"),detail=document.createElement("p"),actions=document.createElement("div"),open=document.createElement("button");
     row.dataset.notificationId=item.id;row.dataset.unread=String(!notificationRead.has(item.id));
     title.textContent=item.title;
-    const state={succeeded:"Completed",complete:"Content ready",failed:"Failed",interrupted:"Interrupted"}[item.state];
+    const state={succeeded:"Completed",complete:item.source==="routing"?"Source staged":item.source==="maps"?"Operation completed":"Content ready","pack-complete":"Map pack completed",failed:"Failed",interrupted:"Interrupted"}[item.state];
     meta.textContent=(notificationRead.has(item.id)?"Read":"Unread")+" · "+state+" · "+(item.source==="jobs"?"Started ":"Updated ")+new Date(item.stamp*1000).toLocaleString();
     if(["failed","interrupted"].includes(item.state))meta.className="ag-notification-error";
     detail.textContent=item.detail;actions.className="controls";
-    open.type="button";open.className="ag-action-secondary";open.textContent=item.source==="jobs"?"View recent jobs":"View downloads";
+    open.type="button";open.className="ag-action-secondary";open.textContent={jobs:"View recent jobs",downloads:"View downloads",maps:"View map downloads",routing:"View routing data"}[item.source];
     open.dataset.notificationFocus=item.id+"-open";
-    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="jobs")selectActivity("jobs");else selectResource("downloads");$("portal-main").focus();});
+    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="jobs")selectActivity("jobs");else selectResource(item.source==="routing"?"routing":item.source==="maps"?"maps":"downloads");$("portal-main").focus();});
     actions.append(open);
     if(!notificationRead.has(item.id)){
       const read=document.createElement("button");read.type="button";read.className="ag-action-secondary";read.textContent="Mark read";read.dataset.notificationFocus=item.id+"-read";
@@ -1866,8 +1867,11 @@ $("inventory-connect").addEventListener("submit",async event=>{
   finally{button.disabled=false;}
 });
 async function refreshMaps(){
-  const result=await api("/api/admin/maps");
+  let result;
+  try{result=await api("/api/admin/maps");}
+  catch(e){setNotificationSource("maps",null);throw e;}
   if(!status?.admin)return;
+  setNotificationSource("maps",[result]);
   const root=$("map-status");root.replaceChildren();
   const state=document.createElement("p");state.textContent="Map operation: "+result.state+" — "+(result.detail||"");root.append(state);
   if(result.estimate_bytes!==undefined){
@@ -1930,7 +1934,11 @@ $("map-download").addEventListener("click",async()=>{
   try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
 });
 async function refreshRoutingData(){
-  const r=await api("/api/admin/routing-data");if(!status?.admin)return;
+  let r;
+  try{r=await api("/api/admin/routing-data");}
+  catch(e){setNotificationSource("routing",null);throw e;}
+  if(!status?.admin)return;
+  setNotificationSource("routing",[r]);
   const select=$("routing-estimate").elements.region;
   if(!select.options.length)for(const item of r.regions)option(select,item.id,item.name);
   const root=$("routing-status");root.replaceChildren();
