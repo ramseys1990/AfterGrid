@@ -208,7 +208,7 @@ jobs:
         timeout-minutes: 20
         env:
           AFTERGRID_UI_SCREENSHOTS: ${{ runner.temp }}/native-ui-screenshots
-          AFTERGRID_GROCY_GUIDED_TEST: ${{ (startsWith(github.head_ref, 'updates/grocy-guided-') || startsWith(github.ref, 'refs/heads/updates/grocy-guided-')) && '1' || '0' }}
+          AFTERGRID_GROCY_GUIDED_TEST: ${{ (startsWith(github.head_ref, 'updates/grocy-guided-') || startsWith(github.ref, 'refs/heads/updates/grocy-guided-') || startsWith(github.head_ref, 'releases/') || startsWith(github.ref, 'refs/heads/releases/')) && '1' || '0' }}
         shell: bash
         run: |
           set -euo pipefail

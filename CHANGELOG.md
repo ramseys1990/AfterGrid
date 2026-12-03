@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+- Add the first reviewed guided native application update for Grocy on amd64 (4.7.1-ls352 to 4.7.1-ls353), with protected Kopia backup, isolated restore verification and exact image validation.
+- Preserve the reviewed image selection across restarts and pause normal Grocy lifecycle actions if migration cannot be confirmed. Recover the matching prior image and backup rather than automatically downgrading migrated data.
+- Keep core updates independent, with the existing choice to create or skip a new backup. Other application versions remain advisory until reviewed.
+
 ## 1.0.1
 - Show stable core release versions and official GitHub changelogs in System > Updates.
 - Prepare and install reviewed core updates with a choice to create a verified Kopia backup or skip a new backup. Independent applications remain running. Local rollback checkpoints are retained in either case.

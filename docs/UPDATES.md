@@ -790,3 +790,9 @@ merge the exact version, commit, archive SHA-256 and source SHA-256 into
 `releases/core-update.json`. The workflow publishes only the matching draft
 and verifies the resulting lightweight tag. No live installation changes
 or unapproved execution are implied by merging the release candidate.
+
+### v1.0.1 published and v1.0.2 preparation
+
+The v1.0.1 draft and exact source/archive evidence were prepared in run 47002267798; approval #191 merged and publication 47008584992 passed. The tag resolves to 812fcff668280c988ee9ad17ef1ecadf7f9710f4. Physical appliance activation remains unverified.
+
+PR #190 merged the first guided Grocy update. Both native runs (47005407912, 47005401017) passed protected Kopia capture, isolated verification, exact image selection, restart persistence and preservation of independent applications (706 Python tests passed, one skipped in each). This is the reviewed amd64 ls352-to-ls353 transition only. It requires a verified backup; the core updater's optional backup choice is unchanged. v1.0.2 is the next release candidate, not yet published or approved. Do not change the existing v1.0.1 tag or approval until the new release evidence is independently verified.
