@@ -362,3 +362,12 @@ button.ag-action-secondary{background:var(--ag-panel);color:var(--ag-text);borde
 #ag-poll-status{color:var(--ag-error);border:1px solid var(--ag-error-border);border-radius:var(--ag-radius);padding:10px 12px;font-size:.85rem;line-height:1.45;overflow-wrap:anywhere}
 button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-color:var(--ag-error-border)}
 .ag-communications #plan,.ag-communications #device{margin-top:1rem}
+
+/* Keep unread history in Activity rather than adding crowded mobile header controls. */
+#ag-navigation button[data-ag-section=activity]{position:relative}
+.ag-notification-count{position:absolute;top:3px;right:3px;min-width:19px;line-height:19px;border-radius:10px;text-align:center;font-size:.7rem;background:var(--ag-accent);color:var(--ag-onAccent)}
+#ag-notification-list{display:grid;gap:8px;margin-top:12px}
+#ag-notification-list article{padding:12px;min-width:0;overflow-wrap:anywhere}
+#ag-notification-list article[data-unread=true]{border-inline-start:3px solid var(--ag-accent)}
+#ag-notification-list p{font-size:.85rem;margin:.35rem 0}
+#ag-notification-list .ag-notification-error{color:var(--ag-error)}
