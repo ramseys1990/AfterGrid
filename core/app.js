@@ -390,7 +390,7 @@ async function renderModules(){
             catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
-        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"||mod.id==="grocy"||mod.community_review?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
+        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart","uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
         backupTitle.textContent="Backup source plan";
         const backupButton=document.createElement("button"),backupInfo=document.createElement("div");
@@ -607,9 +607,8 @@ async function renderModules(){
             }
             if(action==="unshare"&&!await confirmPortalAction("Return to loopback-only access? This recreates and starts the application while keeping its data."))return;
             if(action==="uninstall"&&!await confirmPortalAction("Remove this application's containers? Its data will be retained."))return;
-            if(action==="update"&&!await confirmPortalAction("Confirm you have a current application-consistent backup and can restore it. This pulls only the reviewed configured image, may interrupt service, and cannot automatically roll back data migrations. Continue?"))return;
             b.disabled=true;error("");
-            try{await api("/api/admin/modules/"+mod.id+"/"+action,action==="update"?{backup_confirmed:true}:{});await renderJobs();await renderModules();}
+            try{await api("/api/admin/modules/"+mod.id+"/"+action,{});await renderJobs();await renderModules();}
             catch(e){error(e.message);}finally{b.disabled=false;}
           });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:action==="update"?maintenanceControls:controls).append(b);
         }
@@ -657,7 +656,7 @@ function renderModuleRelease(result,root){
   if(result.comparison==="newer"){
     const review=result.image_review;
     line("Newer upstream release published.");
-    line(result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version?"Reviewed update available. A verified backup is required.":review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
+    line(review?.update_available?"Update available from the application publisher.":review?.status==="available"?"Image available, but this application is not ready to update."
       :review?.status==="not_reviewed"?"This application's image naming convention is not yet reviewed."
       :"Image availability could not be confirmed. Your installed application is unchanged.");
   }else line(result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
@@ -669,13 +668,22 @@ function renderModuleRelease(result,root){
   notes.append(heading,body);
   renderReleaseHistory(result,notes,"configured version");
   notes.append(link);root.append(notes);
-  if(result.module==="grocy"&&result.comparison==="newer"&&result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version){
+  if(result.comparison==="newer"&&result.image_review?.update_available){
     const update=document.createElement("button");update.type="button";update.textContent="Install update";
-    update.addEventListener("click",async()=>{
-      if(!await confirmPortalAction("Update Grocy to "+result.latest_version+"? Grocy will briefly stop while AfterGrid creates and verifies a protected backup. Other applications stay running.", "Install update",update))return;
-      update.disabled=true;
-      try{await api("/api/admin/modules/grocy/guided-update",{confirmed:true});line("Update started. Check Activity for progress.");await renderJobs();}
-      catch(e){line(e.message);update.disabled=false;}
+    update.addEventListener("click",()=>{
+      const choice=document.createElement("div");choice.className="controls";
+      const prompt=document.createElement("p");prompt.textContent="Back up before updating to "+result.latest_version+"? The application will restart. Other applications stay running.";
+      choice.append(prompt);update.hidden=true;
+      const submit=async backup=>{
+        if(!await confirmPortalAction(backup?"Create a Kopia backup, then install the upstream update?":"Install without a new backup? Follow the publisher’s upgrade instructions; database changes may not be reversible.","Install update"))return;
+        for(const b of choice.querySelectorAll("button"))b.disabled=true;
+        try{await api("/api/admin/modules/"+result.module+"/update",{version:result.latest_version,backup});choice.remove();line("Update started. Check Activity for progress.");await renderJobs();}
+        catch(e){line(e.message);for(const b of choice.querySelectorAll("button"))b.disabled=false;}
+      };
+      if(result.image_review.backup_supported){const b=document.createElement("button");b.textContent="Back up and update";b.onclick=()=>submit(true);choice.append(b);}
+      else {const p=document.createElement("p");p.textContent="Managed backup is unavailable for this application. Use its native backup instructions.";choice.append(p);}
+      const skip=document.createElement("button");skip.textContent="Update without backup";skip.onclick=()=>submit(false);choice.append(skip);
+      const cancel=document.createElement("button");cancel.textContent="Cancel";cancel.onclick=()=>{choice.remove();update.hidden=false;};choice.append(cancel);root.append(choice);
     });root.append(update);
   }
 }

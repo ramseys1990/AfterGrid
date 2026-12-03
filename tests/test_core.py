@@ -197,6 +197,7 @@ def test_version_access_and_manual_update_confirmation(tmp_path,monkeypatch):
     calls=[]
     def fake(path,payload=None):
         calls.append((path,payload))
+        if path=="/jobs" and payload is None:return 200,[]
         return (200,{"registry_checked":False}) if path.startswith("/versions/") else (202,{"id":1})
     monkeypatch.setattr(core_app,"call",fake)
     (tmp_path/"setup-token").write_text("token")
@@ -206,11 +207,11 @@ def test_version_access_and_manual_update_confirmation(tmp_path,monkeypatch):
         assert c.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=ORIGIN).status_code==201
         assert c.get(path+"versions").json()=={"registry_checked":False}
         assert c.post(path+"update",json={},headers=ORIGIN).status_code==409
-        assert c.post(path+"update",json={"backup_confirmed":"true"},headers=ORIGIN).status_code==422
-        assert c.post(path+"update",json={"backup_confirmed":True}).status_code==403
-        assert c.post("/api/admin/modules/routing/update",json={"backup_confirmed":True},headers=ORIGIN).status_code==409
-        assert c.post(path+"update",json={"backup_confirmed":True},headers=ORIGIN).status_code==202
-        assert calls==[("/versions/kiwix",None),("/jobs",{"module":"kiwix","action":"update","backup_confirmed":True})]
+        assert c.post(path+"update",json={"version":"3.8.3","backup":"true"},headers=ORIGIN).status_code==422
+        assert c.post(path+"update",json={"version":"3.8.3","backup":False}).status_code==403
+        assert c.post("/api/admin/modules/routing/update",json={"version":"3.6.0","backup":False},headers=ORIGIN).status_code==409
+        assert c.post(path+"update",json={"version":"3.8.3","backup":False},headers=ORIGIN).status_code==202
+        assert calls[-1]==("/jobs",{"module":"kiwix","action":"update","version":"3.8.3","backup":False})
 
 
 def test_registry_check_requires_admin_and_same_origin(tmp_path,monkeypatch):
