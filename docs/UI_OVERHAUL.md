@@ -186,3 +186,14 @@ Operator approved 2026-12-02 after v1.0.2 publication. Track [#199](https://gith
 - [ ] P4 — Record rendered before/after results and focused browser regressions at mobile/tablet/desktop widths, all four built-in themes in both appearances and representative custom theme, guest/admin, core-only/populated, keyboard and offline scenarios. Keep permission/lifecycle regression checks; distinguish implementation from actual visual and physical-device verification. Refresh README screenshots if affected. Close when concrete findings are fixed or separately deferred with a reason.
 
 Run the polish pass after release bookkeeping and before adding new UI features. Do not imply that untested screens or hardware have been validated.
+
+### Initial source-review findings (P1/P2/P3; rendered validation pending)
+
+| Finding | Location | Correction | Evidence needed |
+|---|---|---|---|
+| Search modal backdrop selector repeats the pseudo-element; browser ignores the rule. | Portal search, style.css | Use one ::backdrop selector and preserve dialog focus/keyboard behavior. | Browser computed backdrop and rendered modal screenshot. |
+| A breakpoint change switches Communications to its default tab even after explicit selection. | Communications/PACE | Preserve the user's selected tab; apply responsive defaults only before manual selection. | Real PACE unsaved input and selected tab survive viewport change. |
+| A breakpoint change hides or switches active map tools after explicit selection. | Maps | Preserve selected tool; resize existing map without replacing it. | Real map canvas, route input and selected tab survive resize. |
+| Standalone Maps, Communications, Themes and Contributor have different header/chrome styles from the portal. | Tool pages | Review current screenshots and align shared visual language in a subsequent small slice. | Before/after desktop/mobile captures; no map interaction regression. |
+
+Source inspection identifies candidates, not completed visual acceptance. First three corrections and targeted assertions are in the initial polish branch. Full rendered route/theme matrix and physical review are still outstanding.

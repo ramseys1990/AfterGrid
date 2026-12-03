@@ -16,9 +16,15 @@
     for(const button of toolTabs.querySelectorAll("button"))button.setAttribute("aria-pressed",String(button.dataset.agMapTab===id));
     requestAnimationFrame(()=>map?.resize());
   }
-  for(const button of toolTabs.querySelectorAll("button"))button.addEventListener("click",()=>selectMapTools(button.dataset.agMapTab));
+  let selectedByUser=false;
+  for(const button of toolTabs.querySelectorAll("button"))button.addEventListener("click",()=>{
+    selectedByUser=true;selectMapTools(button.dataset.agMapTab);
+  });
   selectMapTools(mobileMap.matches?"map":"all");
-  mobileMap.addEventListener("change",()=>selectMapTools(mobileMap.matches?"map":"all"));
+  mobileMap.addEventListener("change",()=>{
+    if(!selectedByUser)selectMapTools(mobileMap.matches?"map":"all");
+    else requestAnimationFrame(()=>map?.resize());
+  });
   try{
     const picker=document.getElementById("map-archive-select");
     const params=new URLSearchParams(location.search);
