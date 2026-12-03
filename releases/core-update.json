@@ -1,4 +1,9 @@
 {
   "format": 1,
-  "release": null
+  "release": {
+    "version": "1.0.1",
+    "commit": "812fcff668280c988ee9ad17ef1ecadf7f9710f4",
+    "archive_sha256": "73a4aa9509d86a696855f0872f9f9688c74afeb10ac6bae33920d7932720b09a",
+    "source_sha256": "fb708930f3a2d29c51d7ebd6f8e1623afdc145738c1d2e370ddc246317560c6e"
+  }
 }
