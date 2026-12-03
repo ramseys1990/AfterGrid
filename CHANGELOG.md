@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+- Update supported installed applications through one shared Docker Compose workflow using stable upstream image versions and official release notes.
+- Choose whether to create a Kopia backup before updating. A failed requested backup stops the update; an explicit skip is allowed. Only the selected application is recreated, and its selected image persists across restarts.
+- Remove the separate Grocy and Kiwix updater pilots, their redundant scheduling and approval controls, and application-specific migration and rollback execution. Preserve historical recovery records and existing backup/restore tools.
+- Keep core updates independent. Upstream publishers own application migration and recovery instructions; a successful container startup does not certify database compatibility. Routing graph changes and unsupported image conventions remain outside this shared path.
+
 ## 1.0.1
 - Show stable core release versions and official GitHub changelogs in System > Updates.
 - Prepare and install reviewed core updates with a choice to create a verified Kopia backup or skip a new backup. Independent applications remain running. Local rollback checkpoints are retained in either case.
