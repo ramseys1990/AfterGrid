@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Simplify release preparation with an explicit semantic version bump and automatic draft preparation after exact-main validation.
+
 ## 1.0.2
 - Update supported installed applications through one shared Docker Compose workflow using stable upstream image versions and official release notes.
 - Choose whether to create a Kopia backup before updating. A failed requested backup stops the update; an explicit skip is allowed. Only the selected application is recreated, and its selected image persists across restarts.
