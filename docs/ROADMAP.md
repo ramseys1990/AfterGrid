@@ -39,6 +39,14 @@ Operator-requested 2026-11-29: [G1–G6 plan and checklist](GEOGRAPHIC_DISCOVERY
 
 - [ ] **Capacity-aware large regional routing datasets — [issue #124](https://github.com/ramseys1990/AfterGrid/issues/124).** Operator approved support for all five official Geofabrik combined US extracts (US Midwest, US Northeast, US Pacific, US South and US West), and other larger provider-defined extracts when measured hardware capacity permits. Present these alongside, not as silent replacements for, editable AfterGrid packs; the live polygon review (run 46346584548) found no exact match across 45 comparisons. Use fresh native metadata, explicit download confirmation, validated source checksums, disk/peak-memory/build-time measurements, retained graph rollback and isolated Kopia restore. Increase the existing 2 GiB single-source or 32 MiB multi-source pilot limits only following separate measured acceptance. Keep low-resource defaults and smaller-region alternatives; no new service, automatic large downloads or claim of universal continent/world graph support. This is a future enhancement, not an additional G1–G6 or M2 release gate.
 
+## Near-term post-v1.0.2 priorities — operator-approved 2026-12-02
+
+1. Finish release housekeeping and single-source version automation ([#196](https://github.com/ramseys1990/AfterGrid/issues/196)). One explicit patch/minor/major bump, matching changelog and generated draft, exact-main validation and separate publication approval. Keep the existing release workflow and do not add a release service.
+2. **UI consistency and usability polish ([#199](https://github.com/ramseys1990/AfterGrid/issues/199)).** Audit the actual current portal and correct inconsistencies before introducing dashboard customization and notifications. See the [polish checklist](UI_OVERHAUL.md#post-release-ui-consistency-and-usability-polish). This is a focused refinement, not another redesign.
+3. Continue the separately tracked optional usability enhancements below: dashboard customization, notification center, offline help, native module appearance and installable web experience. Marketplace physical acceptance, intermittent refresh investigation, community application security review and larger regional datasets remain independently tracked; do not block unrelated development on deferred hardware.
+
+Release version numbers are selected according to actual changes and compatibility, not assigned in advance.
+
 ## Optional usability enhancements — post-1.0
 
 Operator-approved additions to the roadmap. These are separately tracked future enhancements, not new 1.0 gates; basic accessible navigation, favorites, truthful status, job progress, documentation and four core themes remain in Phase 4. Sequence the following alongside the proposed 1.1–1.6 marketplace releases according to dependencies and maintainer capacity, without assigning mandatory release dates.
