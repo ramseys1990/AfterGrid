@@ -294,7 +294,11 @@ def grocy_override():
     # configuration. Recreate from SQLite after a worker recovery.
     path=STATE/"grocy-reviewed-image.json"
     value={"services":{"grocy":{"image":GROCY_REFERENCE}}}
-    portable_reader.atomic_json(path,value)
+    if path.exists() or path.is_symlink():
+        info=path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_mode&0o077 or info.st_size>4096 or json.loads(path.read_text())!=value:
+            raise ValueError("Invalid Grocy image selection")
+    else:portable_reader.atomic_json(path,value)
     return path
 
 
@@ -342,7 +346,7 @@ def guided_grocy_update(job):
             raise RuntimeError("Clean Grocy shutdown not confirmed")
         change(job,completed=2,stage="Create protected Grocy backup")
         sid=native_snapshot("grocy",protect=True)
-        log(job,"\\nProtected pre-update Grocy snapshot: "+sid+"; verification pending.\\n")
+        log(job,"\nProtected pre-update Grocy snapshot: "+sid+"; verification pending.\n")
         verify_snapshot(job,"grocy",snapshot_override=sid)
         _,stats=read_snapshot_manifest(SNAPSHOT_SOURCES["grocy"],sid)
         if stats.get("aftergrid_pinned") is not True or not cleanly_stopped("grocy"):
@@ -363,7 +367,7 @@ def guided_grocy_update(job):
         change(job,completed=6,state="succeeded",stage="Grocy updated; protected backup verified")
     except Exception:
         if selected:
-            log(job,"\\nUpdate not confirmed. Keep the reviewed image selection; do not downgrade migrated data. Recover matching prior image and protected snapshot with host support.\\n")
+            log(job,"\nUpdate not confirmed. Keep the reviewed image selection; do not downgrade migrated data. Recover matching prior image and protected snapshot with host support.\n")
         elif stopped:
             run(job,"grocy","start")
             wait_ready("grocy")
@@ -622,6 +626,7 @@ def enqueue_batch(token, selection):
         for ident in selection:
             community_admission(ident,"install")
             kiwix_lifecycle_admission(ident,"install")
+            grocy_update_admission(ident,"install")
         ids = []
         for ident in selection:
             cursor = conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES (?,'install','queued','Queued',?)",
@@ -1997,7 +2002,9 @@ def approved_update_candidate(ident):
 def update_eligibility(ident,online=False,own_job=None):
     """Advisory only: no backup, pull, Compose mutation or update admission."""
     if ident not in catalog():raise ValueError("Unknown module")
-    if ident=="grocy":return {"module":ident,"guided_update":grocy_update_offer(),"pilot_supported":False,"automatic_execution_enabled":False}
+    if ident=="grocy":
+        offer=grocy_update_offer()
+        return {"module":ident,"guided_update":offer,"status":offer["status"],"blockers":[],"pilot_supported":False,"automatic_execution_enabled":False}
     result={"module":ident,"pilot_supported":ident=="kiwix","automatic_execution_enabled":False,
             "registry_checked":False,"status":"unsupported pilot","candidate":None,"blockers":[],
             "checked_at":int(time.time())}
