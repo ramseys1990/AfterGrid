@@ -238,6 +238,17 @@ select,textarea{font:inherit;color:var(--ag-text);background:var(--ag-panel);bor
 .ag-overview-message:empty{display:none}
 .ag-portal #preparedness-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}
 #preparedness-grid article{display:flex;flex-direction:column;gap:8px;padding:15px;min-height:134px}
+.ag-dashboard-customize{margin:.5rem 0 1rem;padding:8px 12px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);background:var(--ag-panel)}
+.ag-dashboard-customize>summary{cursor:pointer;font-size:.88rem;font-weight:650;min-height:28px;line-height:28px}
+#ag-dashboard-options{display:grid;gap:6px}
+.ag-dashboard-option{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;border-top:1px solid var(--ag-border)}
+.ag-dashboard-option>label{min-width:0;overflow-wrap:anywhere}
+.ag-dashboard-move{display:flex;gap:4px;flex:none}
+.ag-dashboard-move button{min-width:44px;min-height:44px;padding:6px 9px;font-size:.8rem}
+#ag-dashboard-feedback{font-size:.85rem;margin:.5rem 0 0}
+#ag-dashboard-feedback:empty{display:none}
+@media(max-width:850px){.ag-dashboard-customize>summary{min-height:44px;line-height:44px}}
+
 #preparedness-grid h3{display:flex;align-items:center;gap:9px;margin:0;font-size:1.02rem}
 #preparedness-grid h3 svg,#catalog h3 svg{width:24px;height:24px;color:var(--ag-accent);flex:none}
 #preparedness-grid p{font-size:.82rem;line-height:1.4;margin:0;min-height:1.4em}
