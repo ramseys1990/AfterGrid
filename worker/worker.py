@@ -36,7 +36,7 @@ COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","uns
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
 ROUTING_ACTIONS = {"prepare-graph", "activate-graph", "rollback-graph", "archive-original", "archive-replacement"}
-ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest"} | ROUTING_ACTIONS
+ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest", "grocy-update"} | ROUTING_ACTIONS
 ROOT = os.environ.get("AFTERGRID_ROOT", "/opt/aftergrid")
 BIND = os.environ.get("AFTERGRID_BIND", "127.0.0.1")
 LAN_BIND = os.environ.get("AFTERGRID_LAN_BIND") or BIND
@@ -264,6 +264,112 @@ def exact_local_image(ref,image_id):
         raise RuntimeError("Exact local image identity unavailable") from None
 
 
+
+# First independently reviewed database-backed application transition.
+# Native amd64 compatibility: #187, run 46960042956. No arbitrary image input.
+GROCY_PREVIOUS="sha256:5df3dabde93ae4831493c5a5fb8fb6f27a3cc4d78f9ea4acda420e5b1c95b44a"
+GROCY_TARGET="sha256:099aa799aeab3595b6467f610d3f9f8183a2b092d8e1550903011610ff48c8f5"
+GROCY_REFERENCE="lscr.io/linuxserver/grocy:v4.7.1-ls353@sha256:51e27435a92331529979c9eedd0527a781ee0adec92df462d2b856a49c383c3d"
+GROCY_BASE="lscr.io/linuxserver/grocy:v4.7.1-ls352"
+
+
+def grocy_update_record():
+    # Persist selection in the existing worker SQLite database; its normal
+    # recovery export and core-update checkpoint already retain this table.
+    with db() as conn:
+        row=conn.execute("SELECT j.state,p.evidence FROM jobs j JOIN update_preparations p ON p.job=j.id WHERE j.module='grocy' AND j.action='grocy-update' ORDER BY j.id DESC LIMIT 1").fetchone()
+    if not row or row["evidence"] is None:return None
+    value=json.loads(row["evidence"])
+    if (not isinstance(value,dict) or set(value)!={"image","previous","snapshot_id"}
+        or value["image"]!=GROCY_TARGET or value["previous"]!=GROCY_PREVIOUS
+        or not isinstance(value["snapshot_id"],str) or not re.fullmatch(r"[a-f0-9]{32,64}",value["snapshot_id"])):
+        raise ValueError("Invalid Grocy update recovery evidence")
+    return row["state"],value
+
+
+def grocy_override():
+    record=grocy_update_record()
+    if record is None:return None
+    # Compose reads this fixed generated override, never browser-supplied
+    # configuration. Recreate from SQLite after a worker recovery.
+    path=STATE/"grocy-reviewed-image.json"
+    value={"services":{"grocy":{"image":GROCY_REFERENCE}}}
+    portable_reader.atomic_json(path,value)
+    return path
+
+
+def grocy_update_admission(ident,action):
+    if ident!="grocy" or RECOVERY_OFFLINE:return
+    record=grocy_update_record()
+    if action=="grocy-update" and record is not None:
+        raise ValueError("Grocy transition already attempted")
+    if record is not None and record[0]!="succeeded" and action not in {"stop","snapshot","verify-snapshot"}:
+        raise ValueError("Grocy update not confirmed; inspect protected backup before changing application")
+
+
+def grocy_update_offer():
+    result={"status":"unavailable","version":"4.7.1-ls353","backup_required":True}
+    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:return result
+    try:
+        if grocy_update_record() is not None:return result
+        row,=version_report("grocy")["services"]
+        platform=subprocess.run(["docker","version","--format","{{.Server.Os}}/{{.Server.Arch}}"],
+            capture_output=True,text=True,check=True,timeout=4).stdout.strip()
+        if (platform=="linux/amd64" and row["service"]=="grocy" and row["configured_image"]==GROCY_BASE
+            and row["installed_image_ids"]==[GROCY_PREVIOUS] and state("grocy")=="running"
+            and kopia_status()["connection"]=="connected"):
+            result["status"]="ready"
+    except (OSError,ValueError,RuntimeError,KeyError,TypeError,subprocess.SubprocessError,sqlite3.Error):pass
+    return result
+
+
+def guided_grocy_update(job):
+    if grocy_update_offer()["status"]!="ready":
+        raise ValueError("Reviewed Grocy transition requires the exact running image and connected Kopia")
+    change(job,state="running",total=6,completed=0,stage="Download reviewed Grocy image")
+    subprocess.run(["docker","pull",GROCY_REFERENCE],capture_output=True,check=True,timeout=900)
+    exact_local_image(GROCY_REFERENCE,GROCY_TARGET)
+    exact_local_image(GROCY_PREVIOUS,GROCY_PREVIOUS)
+    if grocy_update_offer()["status"]!="ready":
+        raise ValueError("Grocy identity changed before backup")
+    change(job,completed=1,stage="Stop Grocy for consistent backup")
+    selected=False
+    stopped=False
+    try:
+        run(job,"grocy","stop","--timeout","60")
+        stopped=True
+        if not cleanly_stopped("grocy"):
+            raise RuntimeError("Clean Grocy shutdown not confirmed")
+        change(job,completed=2,stage="Create protected Grocy backup")
+        sid=native_snapshot("grocy",protect=True)
+        log(job,"\\nProtected pre-update Grocy snapshot: "+sid+"; verification pending.\\n")
+        verify_snapshot(job,"grocy",snapshot_override=sid)
+        _,stats=read_snapshot_manifest(SNAPSHOT_SOURCES["grocy"],sid)
+        if stats.get("aftergrid_pinned") is not True or not cleanly_stopped("grocy"):
+            raise RuntimeError("Grocy backup or shutdown no longer confirmed")
+        change(job,completed=4,stage="Select reviewed image and start Grocy")
+        exact_local_image(GROCY_REFERENCE,GROCY_TARGET)
+        with db() as conn:
+            conn.execute("INSERT INTO update_preparations(job,request,evidence) VALUES (?,?,?)",
+                         (job,"{}",json.dumps({"image":GROCY_TARGET,"previous":GROCY_PREVIOUS,"snapshot_id":sid})))
+        selected=True
+        # The durable selection precedes recreation. Never downgrade a
+        # potentially migrated database on failure.
+        run(job,"grocy","up","-d","--wait","--wait-timeout","90","--pull","never")
+        wait_ready("grocy")
+        row,=version_report("grocy")["services"]
+        if row["installed_image_ids"]!=[GROCY_TARGET] or row["configured_image"]!=GROCY_REFERENCE:
+            raise RuntimeError("Grocy target image not confirmed")
+        change(job,completed=6,state="succeeded",stage="Grocy updated; protected backup verified")
+    except Exception:
+        if selected:
+            log(job,"\\nUpdate not confirmed. Keep the reviewed image selection; do not downgrade migrated data. Recover matching prior image and protected snapshot with host support.\\n")
+        elif stopped:
+            run(job,"grocy","start")
+            wait_ready("grocy")
+        raise
+
+
 def command(ident, *args):
     if ident not in catalog():
         raise ValueError("Unknown module")
@@ -278,6 +384,9 @@ def command(ident, *args):
         cmd.extend(("--file",str(override)))
         if args and args[0] in {"pull","build"}:raise ValueError("Offline recovery forbids image downloads and builds")
         if args and args[0]=="up":args=(*args,"--no-build")
+    elif ident=="grocy":
+        override=grocy_override()
+        if override:cmd.extend(("--file",str(override)))
     elif ident=="kiwix":
         hold=kiwix_rollback_override()
         if hold:
@@ -441,6 +550,9 @@ def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=Fals
     if RECOVERY_CORE_ONLY:raise ValueError("Core-only recovery disables module actions")
     if RECOVERY_OFFLINE:offline_admission(ident,action)
     kiwix_lifecycle_admission(ident,action)
+    grocy_update_admission(ident,action)
+    if action=="grocy-update" and (ident!="grocy" or backup_confirmed is not True or grocy_update_offer()["status"]!="ready"):
+        raise ValueError("Confirm reviewed Grocy update and protected backup")
     manifest = catalog().get(ident)
     if not manifest or action not in ACTIONS:
         raise ValueError("Unsupported module or action")
@@ -450,7 +562,7 @@ def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=Fals
         raise ValueError("Application snapshot not yet supported")
     if action in ("initialize-repository","core-snapshot","core-verify-snapshot","worker-snapshot","worker-verify-snapshot","recovery-manifest") and ident!="kopia":
         raise ValueError("Kopia-only action")
-    if action == "update" and (backup_confirmed is not True or ident == "routing"):
+    if action == "update" and (backup_confirmed is not True or ident in {"routing","grocy"}):
         raise ValueError("Update requires backup confirmation and a supported module")
     if action in ROUTING_ACTIONS and ident != "routing":
         raise ValueError("Routing-only action")
@@ -1496,11 +1608,18 @@ def worker_export_checksum(source_job):
     if not match:raise RuntimeError("Worker snapshot has no recorded export digest; create a new managed snapshot")
     return match.group(1)
 
-def verify_snapshot(job,ident,exact_source_job=None):
+def verify_snapshot(job,ident,exact_source_job=None,*,snapshot_override=None):
     if ident not in {"core","worker"} and ident not in SNAPSHOT_SOURCES:raise ValueError("Unsupported restore verification")
-    change(job,state="running",total=4,completed=0,stage="Locate latest managed snapshot")
+    if snapshot_override is not None:
+        if ident!="grocy" or exact_source_job is not None or not re.fullmatch(r"[a-f0-9]{32,64}",snapshot_override):
+            raise ValueError("Invalid internal Grocy verification")
+    def progress(**fields):
+        if snapshot_override is not None:
+            if "stage" in fields:change(job,stage=fields["stage"])
+        else:change(job,**fields)
+    progress(state="running",total=4,completed=0,stage="Locate latest managed snapshot")
     if kopia_status()["connection"]!="connected":raise RuntimeError("Connect Kopia repository first")
-    source_job,snapshot_id=managed_snapshot_record(ident) if exact_source_job is None else managed_snapshot_record(ident,exact_source_job)
+    source_job,snapshot_id=(job,snapshot_override) if snapshot_override is not None else (managed_snapshot_record(ident) if exact_source_job is None else managed_snapshot_record(ident,exact_source_job))
     expected_checksum=worker_export_checksum(source_job) if ident=="worker" else None
     root=restore_manifest(ident,snapshot_id)
     # Each verification gets a new private directory, never a live data mount.
@@ -1509,14 +1628,14 @@ def verify_snapshot(job,ident,exact_source_job=None):
     def execute(*args,timeout=20):
         return subprocess.run(command("kopia","exec","-T","kopia",*args),env=env,
                               capture_output=True,timeout=timeout,check=True).stdout
-    change(job,completed=1,stage="Prepare private restore directory")
+    progress(completed=1,stage="Prepare private restore directory")
     try:
         execute("/bin/sh","-c",'test -d /restore && test ! -L /restore && umask 077 && mkdir "$1"',"restore-target",target)
         log(job,"\nIsolated restore directory: "+target+"\n")
-        change(job,completed=2,stage="Restore managed snapshot into isolated storage")
+        progress(completed=2,stage="Restore managed snapshot into isolated storage")
         execute("timeout","--kill-after=10s","300s","/bin/kopia","restore","--no-overwrite-files",
                 "--no-overwrite-symlinks","--no-ignore-permission-errors",root,target+"/data",timeout=330)
-        change(job,completed=3,stage="Verify restored application data")
+        progress(completed=3,stage="Verify restored application data")
         if ident=="worker":
             marker=execute("/bin/sh","-c",
                 'p="$1/data"; f="$p/job-id"; test -d "$1" && test ! -L "$1" && test -d "$p" && test ! -L "$p" && test -f "$f" && test ! -L "$f" && test "$(stat -c %s "$f")" -le 19 && cat "$f"',
@@ -1583,7 +1702,7 @@ def verify_snapshot(job,ident,exact_source_job=None):
                 result+="; content metadata verified" if has_metadata else "; legacy export without content metadata evidence"
     except (OSError,subprocess.SubprocessError,ValueError):
         raise RuntimeError("Isolated restore or application data check failed; inspect private restore directory") from None
-    if exact_source_job is not None:
+    if exact_source_job is not None or snapshot_override is not None:
         # Only the exclusively created verification directory. Successful
         # scheduled restores must not accumulate private data indefinitely.
         # Failed verification retains its directory for inspection.
@@ -1594,7 +1713,7 @@ def verify_snapshot(job,ident,exact_source_job=None):
     log(job,"\nSnapshot "+snapshot_id+" restored; "+result+". Native application startup not tested.\n")
     if ident=="homebox":log(job,"Homebox worker API-key pepper is outside this snapshot; exact recovery not verified.\n")
     if ident=="meshmonitor":log(job,"MeshMonitor generated credentials are outside this snapshot; exact recovery not verified.\n")
-    change(job,completed=4,state="succeeded",stage="Isolated restore and application data check passed")
+    progress(completed=4,state="succeeded",stage="Isolated restore and application data check passed")
 
 
 def backup_sources(config, root):
@@ -1878,6 +1997,7 @@ def approved_update_candidate(ident):
 def update_eligibility(ident,online=False,own_job=None):
     """Advisory only: no backup, pull, Compose mutation or update admission."""
     if ident not in catalog():raise ValueError("Unknown module")
+    if ident=="grocy":return {"module":ident,"guided_update":grocy_update_offer(),"pilot_supported":False,"automatic_execution_enabled":False}
     result={"module":ident,"pilot_supported":ident=="kiwix","automatic_execution_enabled":False,
             "registry_checked":False,"status":"unsupported pilot","candidate":None,"blockers":[],
             "checked_at":int(time.time())}
@@ -2707,6 +2827,10 @@ def execute(row):
             if ident!="kiwix":raise ValueError("Unsupported reader transfer")
             reader_transfer_job(job,action)
             return
+        if action=="grocy-update":
+            if ident!="grocy":raise ValueError("Unsupported guided update")
+            guided_grocy_update(job)
+            return
         if action=="resolve-rollback":
             if ident!="kiwix":raise ValueError("Unsupported rollback resolution")
             resolve_reader_hold(job)
@@ -2724,6 +2848,7 @@ def execute(row):
         community_admission(ident,action)
         if RECOVERY_OFFLINE:offline_admission(ident,action)
         kiwix_lifecycle_admission(ident,action)
+        grocy_update_admission(ident,action)
         pin_args={}
         if action in {"snapshot","core-snapshot","worker-snapshot","content-snapshot"} and protected_snapshot_requested(job):
             if RECOVERY_OFFLINE or ident=="tak":raise ValueError("Protected capture unavailable")
