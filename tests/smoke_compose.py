@@ -835,6 +835,7 @@ with sync_playwright() as pw:
         page.locator("#txtManualPassword").fill("disposable-media-test-password")
         page.locator(".manualLoginForm button[type=submit]").click()
         expect(page.locator("#loginPage")).to_be_hidden(timeout=30000)
+        page.wait_for_url("**/home*",timeout=30000)
         user_id=session["User"]["Id"]
         display=media_base+"/web/index.html#/mypreferencesdisplay?userId="+user_id
         key=user_id+"-appTheme"
@@ -842,33 +843,46 @@ with sync_playwright() as pw:
             return page.evaluate("(key) => localStorage.getItem(key)",key)
         def display_picker():
             page.goto(display)
-            picker=page.locator('[role=combobox][aria-labelledby="display-settings-theme-label"]')
-            expect(picker).to_be_visible(timeout=30000)
-            return picker
-        def choose_native(picker,value):
+            # The pinned client supports both modern and legacy layout
+            # routes. Test whichever real native picker is rendered.
+            modern=page.locator('#displayPreferencesPage [role=combobox][aria-labelledby="display-settings-theme-label"]:visible')
+            legacy=page.locator("#displayPreferencesPage #selectTheme:visible")
+            expect(modern.or_(legacy).first).to_be_visible(timeout=30000)
+            if legacy.is_visible():
+                expect(legacy.locator("option").first).to_be_attached(timeout=30000)
+                return legacy,"legacy"
+            return modern,"modern"
+        def theme_options(picker,layout):
+            if layout=="legacy":
+                return picker.locator("option").evaluate_all(
+                    "(nodes) => nodes.map(n => ({value:n.value, selected:n.selected}))")
             picker.click()
-            page.locator('[role=option][data-value="'+value+'"]').click()
-            page.locator("#displayPreferencesPage button[type=submit]").click()
+            values=page.locator('[role=option][data-value]').evaluate_all(
+                "(nodes) => nodes.map(n => ({value:n.dataset.value, selected:n.getAttribute('aria-selected') === 'true'}))")
+            page.keyboard.press("Escape")
+            return values
+        def choose_native(picker,layout,value):
+            if layout=="legacy":
+                picker.select_option(value)
+            else:
+                picker.click()
+                page.locator('[role=option][data-value="'+value+'"]').click()
+            page.locator("#displayPreferencesPage button[type=submit]:visible").click()
             page.wait_for_function("([k,v]) => localStorage.getItem(k) === v",arg=[key,value],timeout=30000)
-        picker=display_picker()
-        picker.click()
-        values=page.locator('[role=option][data-value]').evaluate_all(
-            "(nodes) => nodes.map(n => ({value:n.dataset.value, selected:n.getAttribute('aria-selected') === 'true'}))")
-        page.keyboard.press("Escape")
+        picker,layout=display_picker()
+        values=theme_options(picker,layout)
         original=next(x["value"] for x in values if x["selected"])
         chosen=next(x["value"] for x in values if x["value"]!=original)
-        choose_native(picker,chosen)
+        choose_native(picker,layout,chosen)
         assert stored_theme()==chosen
         capture(page,"native-jellyfin-theme-desktop")
         action("restart","media")
         page.set_viewport_size({"width":390,"height":844})
-        picker=display_picker()
+        picker,layout=display_picker()
         assert stored_theme()==chosen
-        picker.click()
-        expect(page.locator('[role=option][data-value="'+chosen+'"]')).to_have_attribute("aria-selected","true")
-        page.keyboard.press("Escape")
+        assert any(x["value"]==chosen and x["selected"] for x in theme_options(picker,layout))
         capture(page,"native-jellyfin-theme-mobile")
-        choose_native(picker,original)
+        choose_native(picker,layout,original)
         assert stored_theme()==original
     finally:
         context.close()
