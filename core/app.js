@@ -1445,7 +1445,7 @@ async function renderJobs(){
 let polling=false;
 const pollStatus=document.createElement("p");
 pollStatus.id="ag-poll-status";
-pollStatus.className="status";
+pollStatus.className="ag-refresh-notice";
 pollStatus.setAttribute("role","status");
 pollStatus.hidden=true;
 $("error").after(pollStatus);
