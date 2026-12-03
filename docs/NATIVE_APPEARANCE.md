@@ -42,9 +42,11 @@ Use the exact installed version in a designated disposable appliance. Record ima
 | Candidate | Pin-specific appearance test | Restart/offline | Restore/reset |
 | --- | --- | --- | --- |
 | Homebox | Pending | Pending | Pending |
-| Grocy | Pending | Pending | Pending |
+| Grocy | Exact v4.7.1 API and configuration reviewed; disposable preference test added, result pending | Native restart test added; visual/no-WAN test pending | Reset assertion added; isolated restore pending |
 | MeshMonitor | Pending | Pending | Pending |
 | Jellyfin | Pending | Pending | Pending |
 | DokuWiki title (optional) | Pending | Pending | Pending |
 
-No native appearance runtime tests were performed for this initial inventory. The existing native lifecycle tests do not establish appearance persistence or matching. U5 remains open until supported options are exercised and unsupported options are explicitly recorded; defer automatic theme synchronization, forks, reverse-proxy rewriting, arbitrary CSS/JS and new services.
+Grocy's pinned [configuration](https://github.com/grocy/grocy/blob/v4.7.1/config-dist.php) and [OpenAPI contract](https://github.com/grocy/grocy/blob/v4.7.1/grocy.openapi.json) confirm per-user night mode (`on`, `off`, `follow-system`) and its native setting endpoint. The disposable lifecycle test changes the preference, restarts Grocy, reads it with a fresh session and restores the original setting. No production theme integration or extra dependency was added. Its runner result remains pending; this test does not establish visual contrast, full offline browser operation or isolated restore. For MeshMonitor, upstream [global settings](https://meshmonitor.org/features/global-settings) and [map documentation](https://meshmonitor.org/features/maps) indicate installation-wide theme behavior from 4.17 and separate light/dark tileset preferences from 4.13. Treat the theme as a shared administrator choice, and verify both map preferences before switching.
+
+No completed native appearance runtime result was recorded for this initial inventory. The existing native lifecycle tests do not establish appearance persistence or matching. U5 remains open until supported options are exercised and unsupported options are explicitly recorded; defer automatic theme synchronization, forks, reverse-proxy rewriting, arbitrary CSS/JS and new services.
