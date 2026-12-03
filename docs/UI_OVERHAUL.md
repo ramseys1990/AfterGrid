@@ -210,3 +210,9 @@ Inspected the actual Production UI screenshot artifact (run 47033596989, artifac
 - Portable resources and native setup still use legacy headers: extend the branded standalone header without changing access or native account setup.
 
 Corrections are staged on the rendered-layout polish branch with browser geometry assertions. Reinspect after screenshots arrive; real populated native PACE/Maps acceptance and remaining page/theme matrix still open. No deployed system changes.
+
+### Second rendered review — action hierarchy
+
+Retrieved the #203 Production UI artifact 15685937926 (run 47035000237, 56 captures). Both PR and push Production UI checks passed. Inspected the updated Marketplace, regional search, Theme Studio, contributor, portable resource, central updates and recovery captures: equal Marketplace actions, inline link, aligned checkboxes, theme card gaps, full-width mobile fields and shared standalone headers are visible. The full-page sticky-header positions and mocked update/worker data are fixture artifacts, not production defects. Native setup/PACE/maps and populated coverage still require their native results.
+
+Remaining observed issues: non-primary refresh/cancel/skip/navigation controls compete with primary actions; automatic title-casing overrides authored sentence-case labels; the transient activity refresh failure uses the same green status text as Core online. Corrected these on a focused follow-on branch using existing palette tokens; preserve explicit warnings, backup choices and confirmation behavior. Added browser style assertions for primary/secondary distinction and refresh-failure feedback. After-render verification pending.

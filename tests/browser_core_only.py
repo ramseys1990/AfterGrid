@@ -480,6 +480,10 @@ def main():
                     expect(page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Back up and update")).to_be_visible()
                     expect(page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Update without backup")).to_be_visible()
                     page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Cancel").click()
+                    primary=page.locator("#core-update-discover")
+                    secondary=page.locator("#core-update-refresh")
+                    assert primary.evaluate("e => getComputedStyle(e).backgroundColor") != secondary.evaluate("e => getComputedStyle(e).backgroundColor")
+                    assert secondary.evaluate("e => getComputedStyle(e).textTransform") == "none"
                     shot("mobile-central-updates")
                     page.set_viewport_size({"width":1440,"height":900})
                     shot("desktop-central-updates")
@@ -861,6 +865,8 @@ def main():
                     ]))
                     poll_status = page.locator("#ag-poll-status")
                     expect(poll_status).to_contain_text("Could not refresh activity")
+                    assert poll_status.evaluate("e => getComputedStyle(e).color") == page.locator("#error").evaluate("e => getComputedStyle(e).color")
+                    assert poll_status.evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
                     expect(page.locator("#downloads")).to_contain_text("Independent download")
                     page.unroute("**/api/admin/jobs")
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[]))
