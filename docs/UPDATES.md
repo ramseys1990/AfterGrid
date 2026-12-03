@@ -790,3 +790,7 @@ merge the exact version, commit, archive SHA-256 and source SHA-256 into
 `releases/core-update.json`. The workflow publishes only the matching draft
 and verifies the resulting lightweight tag. No live installation changes
 or unapproved execution are implied by merging the release candidate.
+
+### Superseding design: shared Compose-native module updates
+
+The operator has directed that the bespoke Grocy and other module-specific updater approach be replaced before v1.0.2 publication. Use the existing worker queue and Compose project to pull the selected stable publisher image, recreate the module, and verify startup. Reuse release discovery and existing optional Kopia backup controls. A requested backup failure must not silently continue. The application publisher, not AfterGrid, owns supported migration paths and schema changes. Do not build a general migration engine, maintain an individual approval list for every image version, or promise automatic database rollback. Recovery uses matching prior image/data and upstream guidance. Keep existing installed selections and unrelated content/recovery features intact. Core updates remain separate. This is a design decision, not implementation or acceptance evidence; see the shared updater checklist in ROADMAP.md.
