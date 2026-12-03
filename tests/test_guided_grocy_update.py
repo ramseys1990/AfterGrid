@@ -58,3 +58,27 @@ def test_backup_failure_never_selects_candidate(monkeypatch):
     monkeypatch.setattr(w,"verify_snapshot",fail)
     with pytest.raises(RuntimeError,match="verification failed"):w.guided_grocy_update(1)
     assert events==["stop","start","ready"]
+
+
+@pytest.mark.parametrize("extra,expected", [
+    ({"backup_confirmed":True},202),
+    ({},400),
+    ({"backup_confirmed":False},400),
+    ({"backup_confirmed":1},400),
+    ({"backup_confirmed":True,"image":"arbitrary"},400),
+])
+def test_guided_update_worker_request_contract(monkeypatch,extra,expected):
+    import io
+    monkeypatch.setattr(w,"RECOVERY_CORE_ONLY",False)
+    calls=[]
+    def enqueue(*args):
+        calls.append(args)
+        return 42
+    monkeypatch.setattr(w,"enqueue",enqueue)
+    body=json.dumps({"module":"grocy","action":"grocy-update",**extra}).encode()
+    responses=[]
+    request=SimpleNamespace(path="/jobs",headers={"Content-Length":str(len(body))},
+                            rfile=io.BytesIO(body),send_json=lambda status,value:responses.append((status,value)))
+    w.Handler.do_POST(request)
+    assert responses[0][0]==expected
+    assert calls==([("grocy","grocy-update",True,None,False)] if expected==202 else [])
