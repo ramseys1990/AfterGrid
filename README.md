@@ -112,6 +112,8 @@ No mandatory cloud account, identity provider, custom DNS or separate login serv
 | Capability | What it provides |
 | --- | --- |
 | Local web portal | Responsive household and administrator experiences, desktop sidebar and mobile bottom tabs |
+| Personal dashboard | Arrange or hide resource cards in your browser, with accessible controls and reset |
+| Activity and help | Recent administrator job and content results, local read status, and searchable bundled offline help |
 | Application management | Optional app catalog, install/start/stop/restart/remove operations and persistent job progress |
 | Local access | Shared read-only LAN resources with authenticated administration and native app security |
 | Household organization | Household directory, ownership and storage locations, administrator inventory views |
@@ -162,7 +164,7 @@ Offline does not mean independent of electricity, functioning hardware, your LAN
 - Optional modules use independent Compose projects, persistent storage and reviewed lifecycle actions.
 - No default public exposure, cloud-account requirement or telemetry from the core.
 
-The default LAN HTTP connection is unencrypted. Do not port-forward AfterGrid or native applications directly to the public internet. Use a trusted network and suitable secure access arrangements. For durable QR labels, plan a stable local address or hostname. See [LAN access and stable URLs](docs/LAN_ACCESS.md).
+Open AfterGrid’s normal LAN address from a browser bookmark or home-screen shortcut; no separate app is required. Physical shortcut acceptance remains open. A shortcut does not make the server accessible away from its network. The default LAN HTTP connection is unencrypted. Do not port-forward AfterGrid or native applications directly to the public internet. Use a trusted network and suitable secure access arrangements. For durable QR labels, plan a stable local address or hostname. See [LAN access and stable URLs](docs/LAN_ACCESS.md).
 
 ### Backup and recovery
 
@@ -179,8 +181,7 @@ See the [release history](https://github.com/ramseys1990/AfterGrid/releases) for
 ### Planned features
 
 - **Marketplace expansion** — continue expanding the curated themes, content packs and reviewed modules available through the portal; see the roadmap for current coverage and validation.
-- **Personalized dashboards** — arrange resources, choose favorites and tailor the local launcher.
-- **Persistent notification center and offline help** — clear local history of jobs, updates, backup results and troubleshooting guidance.
+- **Further usability acceptance** — validate native home-screen shortcuts on physical LAN devices and remaining upstream appearance behavior. Dashboard customization, Activity and offline help are already implemented on `main`; see the roadmap for release and acceptance status.
 - **Opt-in per-app automatic updates** — safety checks and recovery protection before unattended updates are enabled.
 - **Additional offline tools** — candidate file sharing, weather/power integrations, translation, local AI and further communications options.
 
@@ -200,6 +201,7 @@ See [architecture](docs/ARCHITECTURE.md) for the design and [updates](docs/UPDAT
 | [LAN access](docs/LAN_ACCESS.md) | Network sharing, native accounts, stable QR URLs and HTTP risks |
 | [Households](docs/HOUSEHOLDS.md) | Ownership, storage and inventory organization |
 | [Application modules](modules/) | Individual app setup and limitations |
+| [Native appearance](docs/NATIVE_APPEARANCE.md) | Supported upstream theme preferences and verified limitations |
 | [Backups](docs/BACKUPS.md) · [Recovery](docs/RECOVERY.md) | Backup coverage, verification, portable packages and replacement recovery |
 | [Updates](docs/UPDATES.md) · [Maintenance](docs/APPLIANCE_MAINTENANCE.md) | Reviewed updates and appliance maintenance |
 | [Architecture](docs/ARCHITECTURE.md) · [Development rules](AGENTS.md) | How the project is built and maintained |
