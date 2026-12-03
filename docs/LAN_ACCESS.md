@@ -48,6 +48,32 @@ The simplest option is to reserve the server's current IP in the router. Use tha
 
 Existing IP-based labels do not automatically become hostname-based labels. Preserve the old address if possible or reprint them. The configured Homebox hostname is already passed to its native container; a configuration-level test verifies the same name is retained across a private IP change. Actual printed-label continuity and physical DNS/WAN acceptance are not yet established. No router settings are changed automatically.
 
+## Open AfterGrid from your home screen
+
+You do not need a separate app or an app store. Open the normal AfterGrid LAN address (the address printed by the installer) on your device. Save the portal's main address, not a setup-token link, a native app's temporary URL or an administrator action.
+
+- **Android (Chrome):** Open the browser menu, choose **Add to Home screen**, then **Create shortcut** if offered. Name it AfterGrid and add it. [Chrome instructions](https://support.google.com/chrome/answer/15085120).
+- **iPhone/iPad (Safari):** Open the Share menu and choose **Add to Home Screen** if available. Name it AfterGrid. [Apple instructions](https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios).
+- **Desktop:** Bookmark the portal or use the browser's website-shortcut feature if available. A bookmark is sufficient; no installation is required.
+
+Browser menu labels and available choices vary by version. If a shortcut is unavailable, use an ordinary bookmark. Keep the server address stable as described above. A shortcut opens the running local server; it does not copy your maps, archives, apps or credentials onto the phone. Internet is not required to read already-prepared LAN resources, but the server and local network must remain reachable. Do not port-forward the server to make a shortcut work remotely. Normal login and native application permissions still apply.
+
+### U4 feasibility and acceptance
+
+AfterGrid defaults to a private LAN HTTP origin. A private IP or local DNS name is not equivalent to a browser's own localhost. Standards-based PWA installation and service-worker APIs require a qualifying secure origin; trusted HTTPS is the relevant option for separate LAN clients. See [MDN installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable) and [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts). Browser-created shortcuts can be useful independently of PWA installation.
+
+**Decision:** use ordinary browser shortcuts as the default U4 path. Do not add a proxy, certificate authority, service worker, manifest or new setup step solely to produce an install prompt. Existing optional trusted HTTPS arrangements are unaffected. Revisit enhanced installability only if a concrete need and a simple supported secure-origin path are demonstrated.
+
+| Client | Physical acceptance on actual LAN |
+| --- | --- |
+| Android Chrome | Pending: create shortcut, close browser, reopen from home screen |
+| iOS/iPadOS Safari | Pending: add home-screen shortcut, close Safari, reopen |
+| Desktop Chrome/Edge or another supported browser | Pending: save bookmark or shortcut, reopen |
+
+For each client, record browser/OS version and HTTP or trusted HTTPS origin. With WAN disconnected but local network running, open the shortcut and a prepared shared resource; verify login/logout and that guest access cannot invoke admin actions. Temporarily disconnect the client from the LAN and verify the shortcut does not imply the server is reachable; reconnect and reopen. Confirm normal navigation after a server restart. Use a disposable or designated appliance, without changing router settings or unrelated workloads.
+
+This is a documentation and feasibility decision, not physical device acceptance or a claim of an installed PWA. Hosted browser checks and prior phone LAN tests do not prove native home-screen behavior.
+
 ## Testing
 
 Hosted CI tests Docker bindings with a disposable private address, not real Wi-Fi clients. Physical LAN, local DNS, QR scans, HTTPS trust and native account changes still require real-host testing.
