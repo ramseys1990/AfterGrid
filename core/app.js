@@ -672,13 +672,26 @@ async function checkModuleRelease(id,button,root,owner){
   button.disabled=true;root.textContent="Checking upstream releases…";
   try{
     const result=await api("/api/admin/modules/"+id+"/release-check",{});
-    if(status?.admin&&owner.isConnected)renderModuleRelease(result,root);
-  }catch(e){if(status?.admin&&owner.isConnected)root.textContent="Unable to check upstream releases. Your installed application is unchanged.";}
+    if(status?.admin&&owner.isConnected){
+      renderModuleRelease(result,root);
+      const name=owner.querySelector("h4")?.textContent||id;
+      const notice=result.comparison==="newer"?result.image_review?.update_available
+        ?"Update available: "+result.latest_version
+        :"Newer release "+result.latest_version+"; update readiness not confirmed"
+        :result.comparison==="current"?"Configured version matches latest release"
+        :result.comparison==="ahead"?"Configured version ahead of latest release":"Release comparison unavailable";
+      setUpdateNotice("modules",name+": "+notice,id);
+    }
+  }catch(e){if(status?.admin&&owner.isConnected){
+    root.textContent="Unable to check upstream releases. Your installed application is unchanged.";
+    setUpdateNotice("modules",id+": Release check unavailable",id);
+  }}
   finally{button.disabled=false;}
 }
 function renderModuleUpdateDashboard(modules){
   const root=$("module-update-list"),all=$("module-update-check-all");
   const installed=status?.admin?modules.filter(m=>m.status!=="not installed"&&releaseModuleIds.has(m.id)):[];
+  for(const id of updateNotices.modules.keys())if(!installed.some(m=>m.id===id))updateNotices.modules.delete(id);
   const signature=JSON.stringify(installed.map(m=>[m.id,m.name,m.status]));
   if(signature===moduleUpdateSignature&&status?.admin)return;
   moduleUpdateSignature=signature;moduleUpdateGeneration++;
@@ -759,7 +772,8 @@ async function refreshCoreUpdate(){
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
       :r.candidate?"Update ready. Select Install update to continue."
       :r.activation_enabled?(releases.length?"Choose a version to install.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
-  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin)result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";}
+    setUpdateNotice("core",result.textContent);
+  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";setUpdateNotice("core",result.textContent);}}
   finally{button.disabled=false;}
 }
 $("core-update-refresh").addEventListener("click",refreshCoreUpdate);
@@ -782,7 +796,8 @@ $("core-update-discover").addEventListener("click",async()=>{
     if(r.approval_status==="unavailable")message.textContent+=" Update approval could not be checked.";
     else if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
       message.textContent+=" Not yet approved for installation through this updater.";
-  }catch(e){if(status?.admin)message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";}
+    setUpdateNotice("release",message.textContent);
+  }catch(e){if(status?.admin){message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";setUpdateNotice("release",message.textContent);}}
   finally{button.disabled=false;}
 });
 function confirmCoreUpdate(trigger,message){
@@ -1531,6 +1546,34 @@ async function renderJobs(){
 // labels, logs, paths or credentials in browser storage; only opaque read IDs.
 const notificationReadKey="aftergrid-notification-read-v1";
 const notificationSources={jobs:null,downloads:null,maps:null,routing:null};
+// Update notices reflect the existing explicit checks, never a new polling service.
+const updateNotices={core:null,release:null,modules:new Map()};
+function renderUpdateNotices(){
+  if(!status?.admin)return;
+  $("ag-update-notice-core").textContent=updateNotices.core||"Core update status not checked.";
+  $("ag-update-notice-release").textContent=updateNotices.release||"Core release discovery not checked.";
+  const root=$("ag-update-notice-modules"),lines=[...updateNotices.modules.values()].map(value=>{
+    const line=document.createElement("p");line.textContent=value;return line;
+  });
+  if(!lines.length){const line=document.createElement("p");line.textContent="Application releases not checked in this session.";lines.push(line);}
+  root.replaceChildren(...lines);
+}
+function setUpdateNotice(kind,value,id){
+  if(!status?.admin)return;
+  const text=value+" · Checked "+new Date().toLocaleString();
+  if(kind==="modules")updateNotices.modules.set(id,text);
+  else updateNotices[kind]=text;
+  renderUpdateNotices();
+}
+function clearUpdateNotices(){
+  updateNotices.core=null;updateNotices.release=null;updateNotices.modules.clear();
+  $("ag-update-notice-core").textContent="Core update status not checked.";
+  $("ag-update-notice-release").textContent="Core release discovery not checked.";
+  $("ag-update-notice-modules").replaceChildren();
+  $("ag-update-notices").open=false;
+}
+$("ag-update-notice-open").addEventListener("click",()=>{if(status?.admin){selectSystem("core");$("portal-main").focus();}});
+
 const notificationSourceLabels={jobs:"job history",downloads:"content downloads",maps:"map operations",routing:"routing data"};
 const notificationId=/^[a-f0-9]{64}$/;
 let notificationRead=new Set(),notificationSignature="";
@@ -1574,6 +1617,7 @@ function setNotificationSource(source,rows){
 }
 function resetNotificationFeed(){
   for(const source of Object.keys(notificationSources))notificationSources[source]=null;
+  clearUpdateNotices();
   notificationSignature="";
   $("ag-notification-list").replaceChildren();
   $("ag-notification-status").textContent="";
@@ -1588,6 +1632,7 @@ function markNotificationRead(ids){
 }
 function renderNotifications(){
   if(!status?.admin){resetNotificationFeed();return;}
+  renderUpdateNotices();
   const items=notificationItems(),unavailable=Object.entries(notificationSources).filter(([,rows])=>rows===null).map(([source])=>notificationSourceLabels[source]);
   const unread=items.filter(x=>!notificationRead.has(x.id));
   updateNotificationLabels();

@@ -405,6 +405,10 @@ def browser_maps():
             expect(page.locator("#plan")).to_be_visible(timeout=30000)
             page.set_viewport_size({"width":390,"height":844})
             expect(page.locator('[data-ag-comms-tab="plans"]')).to_have_attribute("aria-pressed","true")
+            save=page.locator("#plan button:not([type])")
+            clear=page.locator("#plan button[type=reset]")
+            assert save.evaluate("e => getComputedStyle(e).backgroundColor") != clear.evaluate("e => getComputedStyle(e).backgroundColor")
+            assert clear.evaluate("e => e.getBoundingClientRect().height") >= 44
             capture(page,"native-mobile-pace")
             page.locator("#plan [name=name]").fill("Unsaved draft")
             page.locator('[data-ag-comms-tab="devices"]').click()
@@ -456,6 +460,9 @@ def browser_maps():
             capture(page,"native-mobile-map-header")
             page.locator('[data-ag-map-tab="route"]').click()
             expect(page.locator("#route-form")).to_be_visible()
+            assert page.locator("#route-form button:not([type])").evaluate("e => getComputedStyle(e).backgroundColor") != page.locator("#route-clear").evaluate("e => getComputedStyle(e).backgroundColor")
+            assert page.locator("#route-clear").evaluate("e => e.getBoundingClientRect().height") >= 44
+            capture(page,"native-mobile-route-controls")
             expect(page.locator("#route-form [name=start]")).to_have_value("9.5209,47.1394")
             expect(page.locator("#route-form [name=end]")).to_have_value("9.5238,47.1417")
             page.locator('[data-ag-map-tab="places"]').click()
