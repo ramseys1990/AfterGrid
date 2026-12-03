@@ -1,7 +1,7 @@
 # Changelog
 
-## Unreleased
-- Document ordinary LAN browser home-screen shortcuts and native application appearance preferences; keep physical acceptance and per-client limitations explicit.
+## 1.1.0
+- Document ordinary LAN browser home-screen shortcuts and verified native preference persistence/reset for Grocy, Homebox and MeshMonitor. Physical shortcut acceptance and Jellyfin theme validation remain outstanding.
 - Bundled offline help with searchable local guides for setup, apps, content, maps, networking, updates, backups and recovery.
 - Show recent administrator job and content results in Activity, with browser-local read status and links to the existing records.
 - Personalize the Overview by reordering or hiding existing cards in this browser, with accessible controls and a reset to defaults.
