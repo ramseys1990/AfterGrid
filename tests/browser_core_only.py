@@ -861,9 +861,25 @@ def main():
                     page.goto(BASE)
                     expect(page.locator('[data-ag-section="system"]')).to_be_visible(timeout=20000)
                     job = {"id": 1, "module": "kiwix", "action": "install", "state": "failed",
-                           "stage": "Initial failure", "log": "Original log", "total": 2, "completed": 1}
+                           "stage": "Initial failure", "log": "Original log", "total": 2, "completed": 1,
+                           "created": 1780000000, "notification_id": "e"*64}
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[job]))
                     page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    feed=page.locator("#ag-notification-list")
+                    expect(feed).to_contain_text("Initial failure")
+                    expect(feed).not_to_contain_text("Original log")
+                    expect(page.locator("#ag-notification-status")).to_contain_text("1 unread")
+                    shot("mobile-notifications")
+                    feed.get_by_role("button",name="Mark read",exact=True).click()
+                    expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
+                    assert page.evaluate("JSON.parse(localStorage.getItem('aftergrid-notification-read-v1'))")==["e"*64]
+                    page.reload()
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    expect(feed).to_contain_text("Initial failure")
+                    expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
+                    page.locator('[data-ag-activity-tab="jobs"]').click()
                     retry = page.get_by_role("button", name="Retry this application")
                     output = page.locator("#jobs details")
                     output.locator("summary").click()
@@ -895,6 +911,7 @@ def main():
                     expect(page.locator("#auth")).to_have_text("Administrator login")
                     expect(page.locator('[data-ag-section="system"]')).to_have_count(0)
                     expect(page.locator('[data-ag-section="marketplace"]')).to_have_count(0)
+                    expect(page.locator("#ag-notification-list article")).to_have_count(0)
                     expect(page.locator("#ag-marketplace")).to_be_hidden()
                     page.locator('#preparedness a[href="#ag-applications"]').click()
                     expect(page.locator("#ag-applications")).to_be_visible()

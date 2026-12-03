@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Show recent administrator job and content results in Activity, with browser-local read status and links to the existing records.
 - Personalize the Overview by reordering or hiding existing cards in this browser, with accessible controls and a reset to defaults.
 - Simplify release preparation with an explicit semantic version bump and automatic draft preparation after exact-main validation.
 

@@ -95,6 +95,28 @@ class Selection(BaseModel):
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
+def notification_records(rows, source):
+    """Add opaque read-marker identities to persisted terminal records only."""
+    states = {"jobs": {"succeeded", "failed", "interrupted"},
+              "downloads": {"complete", "failed"}}[source]
+    if not isinstance(rows, list):
+        return rows
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            result.append(row)
+            continue
+        item = dict(row)
+        ident, stamp = ((row.get("id"), row.get("created")) if source == "jobs"
+                        else (row.get("key"), row.get("updated")))
+        if (row.get("state") in states and type(stamp) is int
+                and ((source == "jobs" and type(ident) is int and ident > 0)
+                     or (source == "downloads" and isinstance(ident, str) and ident))):
+            item["notification_id"] = digest(json.dumps(
+                [source, ident, stamp, row["state"]], separators=(",", ":")))
+        result.append(item)
+    return result
+
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=32768, r=8, p=1, maxmem=64*1024*1024).hex()
 
@@ -1597,7 +1619,7 @@ def create_app(data_dir=None):
     @api.get("/api/admin/content/downloads")
     def content_downloads(request: Request):
         require_admin(request)
-        return downloads.list()
+        return notification_records(downloads.list(), "downloads")
 
     class DownloadRequest(BaseModel):
         key: str = Field(min_length=1,max_length=400)
@@ -1709,7 +1731,7 @@ def create_app(data_dir=None):
             raise HTTPException(503, "Module manager unavailable")
         if code != 200:
             raise HTTPException(502, "Module manager request failed")
-        return result
+        return notification_records(result, "jobs")
 
     def local_credential_origin():
         origin = urlsplit(configured_origin)
