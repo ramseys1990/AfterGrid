@@ -3141,7 +3141,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(202, {"ids": enqueue_batch(body["token"],body["modules"])})
             if not isinstance(body,dict) or not isinstance(body.get("module"),str) or not isinstance(body.get("action"),str):
                 raise ValueError("Invalid request")
-            if body["action"]=="update":
+            if body["action"] in {"update","grocy-update"}:
                 if set(body)!={"module","action","backup_confirmed"} or body["backup_confirmed"] is not True:
                     raise ValueError("Explicit backup confirmation required")
             elif set(body)=={"module","action","protect"}:
