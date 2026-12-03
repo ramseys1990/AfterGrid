@@ -1,0 +1,83 @@
+name: Alternative community candidate screening
+on:
+  pull_request:
+    paths:
+      - .github/workflows/community-alternate-screen.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE: docker.io/sharevb/it-tools@sha256:bcbb29086ca71f1ff23c7dc061f8c9b6e50f1267b4dc704327bb29ba55a8b87d
+      SCANNER: ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      SOURCE: 699450c4587d2eba3470a730bbded7faafaed5b4
+    steps:
+      - name: Scan exact image and source lockfile before integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/alternate-review/source"
+          cd "$RUNNER_TEMP/alternate-review"
+          docker pull "$CANDIDATE"
+          docker pull "$SCANNER"
+          docker image inspect "$CANDIDATE" --format 'Architecture={{.Architecture}} User={{.Config.User}} Volumes={{json .Config.Volumes}}'
+          docker image save "$CANDIDATE" -o image.tar
+          chmod 0644 image.tar
+          for file in package.json pnpm-lock.yaml; do
+            curl --fail --silent --show-error --location --max-time 60 "https://raw.githubusercontent.com/sharevb/it-tools/$SOURCE/$file" -o "source/$file"
+          done
+          node -e 'if(require("./source/package.json").version!=="2026.11.22")process.exit(1)'
+          scan() {
+            docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --cap-drop ALL --security-opt no-new-privileges:true \
+              --mount "type=bind,src=$PWD,dst=/review" "$SCANNER" "$@"
+          }
+          scan image --input /review/image.tar --cache-dir /tmp/trivy-cache --scanners vuln --format json --output /review/image-findings.json
+          rm image.tar
+          scan fs /review/source --cache-dir /tmp/trivy-cache --scanners vuln --format json --output /review/source-findings.json
+          python3 - <<'PY'
+          import json
+          blocked=False
+          for path in ("image-findings.json","source-findings.json"):
+              value=json.load(open(path))
+              assert isinstance(value.get("Results"),list) and value["Results"], "No scan result"
+              counts={}
+              if path.startswith("source"):
+                  assert any("pnpm-lock.yaml" in r.get("Target","") for r in value["Results"]), "Lockfile not scanned"
+              for result in value["Results"]:
+                  for v in result.get("Vulnerabilities") or []:
+                      level=v.get("Severity","UNKNOWN")
+                      counts[level]=counts.get(level,0)+1
+                      if level in {"HIGH","CRITICAL"}:
+                          print(path,v.get("VulnerabilityID"),v.get("PkgName"),v.get("InstalledVersion"),v.get("FixedVersion"),level)
+                          blocked=True
+              print(path,counts)
+          if blocked:raise SystemExit("High/critical findings require applicability review before integration")
+          PY
+      - name: Test native disconnected startup without extra services
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker image inspect "$CANDIDATE" >/dev/null
+          test "$(docker image inspect "$CANDIDATE" --format '{{.Architecture}}')" = amd64
+          test "$(docker image inspect "$CANDIDATE" --format '{{json .Config.Volumes}}')" = null
+          name=aftergrid-ci-alt-candidate
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$name" --network none --pull never --user 101:101 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true "$CANDIDATE"
+          for i in $(seq 1 40); do
+            if docker exec "$name" wget -q -O /dev/null http://127.0.0.1:8080/; then break; fi
+            sleep 1
+          done
+          test "$(docker exec "$name" ls /sys/class/net)" = lo
+          docker exec "$name" wget -qO- http://127.0.0.1:8080/ | grep -i 'it-tools'
+          docker inspect "$name" --format 'User={{.Config.User}} Readonly={{.HostConfig.ReadonlyRootfs}} Network={{.HostConfig.NetworkMode}} CapDrop={{json .HostConfig.CapDrop}}'
+          echo "Alternative native screening passed; offline user operations and review still required."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alternate-candidate-review
+          path: ${{ runner.temp }}/alternate-review/*-findings.json
+          retention-days: 7
