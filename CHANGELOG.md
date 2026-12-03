@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Bundled offline help with searchable local guides for setup, apps, content, maps, networking, updates, backups and recovery.
 - Personalize the Overview by reordering or hiding existing cards in this browser, with accessible controls and a reset to defaults.
 - Simplify release preparation with an explicit semantic version bump and automatic draft preparation after exact-main validation.
 

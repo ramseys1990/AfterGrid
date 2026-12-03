@@ -362,3 +362,17 @@ button.ag-action-secondary{background:var(--ag-panel);color:var(--ag-text);borde
 #ag-poll-status{color:var(--ag-error);border:1px solid var(--ag-error-border);border-radius:var(--ag-radius);padding:10px 12px;font-size:.85rem;line-height:1.45;overflow-wrap:anywhere}
 button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-color:var(--ag-error-border)}
 .ag-communications #plan,.ag-communications #device{margin-top:1rem}
+
+/* Bundled help: the same theme, spacing and controls as standalone tools. */
+.ag-footer-help{display:inline;margin:0}
+.ag-help main{padding:1rem;max-width:900px}
+#help-search-controls{margin:1rem 0}
+#help-search-controls input{max-width:100%;margin-top:6px}
+#help-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:1rem 0}
+#help-topics a{display:flex;align-items:center;min-height:44px;margin:0;padding:8px 12px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);background:var(--ag-panel);text-decoration:none}
+#help-guides{display:grid;gap:12px}
+#help-guides article{min-width:0;overflow-wrap:anywhere;scroll-margin-top:12px}
+#help-guides h2{margin:0 0 8px;font-size:1.15rem}
+#help-guides ol{padding-inline-start:1.4rem;line-height:1.55}
+#help-guides li+li{margin-top:.5rem}
+#help-guides small{margin-top:12px}
