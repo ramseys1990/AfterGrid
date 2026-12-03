@@ -813,6 +813,67 @@ assert module("media")["status"]=="stopped"
 action("start","media")
 assert module("media")["status"]=="running"
 assert media_login()["AccessToken"]
+# The pinned Jellyfin web client stores its ordinary theme per browser/user,
+# not in the server display-preferences record. Use its real display picker.
+from playwright.sync_api import sync_playwright, expect
+from urllib.parse import urlsplit
+from browser_maps import capture
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True,args=["--disable-background-networking"])
+    context=browser.new_context(viewport={"width":1280,"height":900},service_workers="block")
+    context.route("**/*",lambda route: route.continue_()
+        if (urlsplit(route.request.url).scheme,urlsplit(route.request.url).netloc)
+            ==("http","127.0.0.1:8096") else route.abort())
+    page=context.new_page()
+    try:
+        page.goto(media_base+"/web/index.html")
+        manual=page.locator("#loginPage .btnManual")
+        expect(page.locator("#loginPage")).to_be_visible(timeout=30000)
+        if not page.locator("#txtManualName").is_visible():
+            manual.click()
+        page.locator("#txtManualName").fill("ciadmin")
+        page.locator("#txtManualPassword").fill("disposable-media-test-password")
+        page.locator(".manualLoginForm button[type=submit]").click()
+        expect(page.locator("#loginPage")).to_be_hidden(timeout=30000)
+        user_id=session["User"]["Id"]
+        display=media_base+"/web/index.html#/mypreferencesdisplay?userId="+user_id
+        key=user_id+"-appTheme"
+        def stored_theme():
+            return page.evaluate("(key) => localStorage.getItem(key)",key)
+        def display_picker():
+            page.goto(display)
+            picker=page.locator('[role=combobox][aria-labelledby="display-settings-theme-label"]')
+            expect(picker).to_be_visible(timeout=30000)
+            return picker
+        def choose_native(picker,value):
+            picker.click()
+            page.locator('[role=option][data-value="'+value+'"]').click()
+            page.locator("#displayPreferencesPage button[type=submit]").click()
+            page.wait_for_function("([k,v]) => localStorage.getItem(k) === v",arg=[key,value],timeout=30000)
+        picker=display_picker()
+        picker.click()
+        values=page.locator('[role=option][data-value]').evaluate_all(
+            "(nodes) => nodes.map(n => ({value:n.dataset.value, selected:n.getAttribute('aria-selected') === 'true'}))")
+        page.keyboard.press("Escape")
+        original=next(x["value"] for x in values if x["selected"])
+        chosen=next(x["value"] for x in values if x["value"]!=original)
+        choose_native(picker,chosen)
+        assert stored_theme()==chosen
+        capture(page,"native-jellyfin-theme-desktop")
+        action("restart","media")
+        page.set_viewport_size({"width":390,"height":844})
+        picker=display_picker()
+        assert stored_theme()==chosen
+        picker.click()
+        expect(page.locator('[role=option][data-value="'+chosen+'"]')).to_have_attribute("aria-selected","true")
+        page.keyboard.press("Escape")
+        capture(page,"native-jellyfin-theme-mobile")
+        choose_native(picker,original)
+        assert stored_theme()==original
+    finally:
+        context.close()
+        browser.close()
+print("Jellyfin native web theme selection, same-browser restart persistence and reset passed.",flush=True)
 verify_managed("media","Jellyfin restored system configuration presence passed")
 assert media_login()["AccessToken"]
 action("uninstall","media")
