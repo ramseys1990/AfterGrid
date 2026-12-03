@@ -10,27 +10,27 @@
 <label>Package type<select id="contributor-type"><option value="content">Content</option><option value="collection">Collection</option></select></label>
 <label>Name<input name="name" required maxlength="48"></label>
 <label>Description<input name="description" required maxlength="160"></label>
-<div class="controls"><label>Publisher<input name="publisher" required maxlength="100"></label><label>License<input name="license" required maxlength="100" placeholder="e.g. CC BY-SA 4.0"></label></div>
-<div class="controls"><label>Unique package ID<input name="id" required maxlength="64" placeholder="community.creator.package"></label><label>Version<input name="version" required maxlength="20" value="1.0.0"></label></div>
+<div class="ag-form-fields"><label>Publisher<input name="publisher" required maxlength="100"></label><label>License<input name="license" required maxlength="100" placeholder="e.g. CC BY-SA 4.0"></label></div>
+<div class="ag-form-fields"><label>Unique package ID<input name="id" required maxlength="64" placeholder="community.creator.package"></label><label>Version<input name="version" required maxlength="20" value="1.0.0"></label></div>
 <div id="contributor-content">
 <label>Content type<select name="kind"><option value="kiwix-zim">Kiwix archive</option><option value="protomaps-extract">Map preset</option><option value="geofabrik-routing">Routing preset</option></select></label>
 <label>Source information URL (HTTPS)<input name="source_url" type="url" maxlength="512"></label>
 <label>Attribution and redistribution terms<textarea name="attribution" maxlength="512" rows="3"></textarea></label>
-<div class="controls"><label>Region<input name="region" maxlength="100" value="Global"></label><label>Language codes<input name="languages" maxlength="63" value="eng"></label></div>
+<div class="ag-form-fields"><label>Region<input name="region" maxlength="100" value="Global"></label><label>Language codes<input name="languages" maxlength="63" value="eng"></label></div>
 <div id="contributor-zim">
 <label>Category<select name="category"><option value="knowledge">Knowledge</option><option value="education">Education</option></select></label>
 <label>Official archive path<input name="key" maxlength="400" placeholder="/zim/wikipedia/archive.zim"></label>
-<div class="controls"><label>Exact size in bytes<input name="size" type="number" min="1" max="549755813888" step="1"></label><label>Archive date<input name="date" type="date"></label></div>
+<div class="ag-form-fields"><label>Exact size in bytes<input name="size" type="number" min="1" max="549755813888" step="1"></label><label>Archive date<input name="date" type="date"></label></div>
 <label>Official SHA-256<input name="sha256" maxlength="64"></label>
 <p>Use the upstream archive's official metadata, not a guessed checksum. The reviewer verifies these values independently.</p>
 </div>
 <div id="contributor-map" hidden>
 <label>Build date (YYYYMMDD)<input name="build" maxlength="8"></label>
-<div class="controls"><label>West<input name="west" type="number" min="-180" max="180" step="any"></label><label>South<input name="south" type="number" min="-85" max="85" step="any"></label><label>East<input name="east" type="number" min="-180" max="180" step="any"></label><label>North<input name="north" type="number" min="-85" max="85" step="any"></label></div>
+<div class="ag-form-fields"><label>West<input name="west" type="number" min="-180" max="180" step="any"></label><label>South<input name="south" type="number" min="-85" max="85" step="any"></label><label>East<input name="east" type="number" min="-180" max="180" step="any"></label><label>North<input name="north" type="number" min="-85" max="85" step="any"></label></div>
 <label>Maximum zoom<input name="zoom" type="number" min="0" max="15" value="12"></label>
 </div>
 <div id="contributor-routing" hidden><label>Reviewed region<select name="routing_region"><option value="sc">South Carolina</option><option value="nc">North Carolina</option><option value="ga">Georgia</option><option value="tn">Tennessee</option><option value="va">Virginia</option><option value="fl">Florida</option><option value="liechtenstein">Liechtenstein</option></select></label></div>
-<details><summary>Core compatibility</summary><div class="controls"><label>Minimum core version<input name="core_min" maxlength="20" value="0.8.26"></label><label>Before core version<input name="core_max" maxlength="20" value="1.2.0"></label></div></details>
+<details><summary>Core compatibility</summary><div class="ag-form-fields"><label>Minimum core version<input name="core_min" maxlength="20" value="0.8.26"></label><label>Before core version<input name="core_max" maxlength="20" value="1.2.0"></label></div></details>
 </div>
 <div id="contributor-collection" hidden>
 <p>Select up to 16 existing Marketplace resources. Compatibility and exact checksums come from the saved catalog.</p>

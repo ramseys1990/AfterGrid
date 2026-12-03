@@ -197,3 +197,16 @@ Run the polish pass after release bookkeeping and before adding new UI features.
 | Standalone Maps, Communications, Themes and Contributor have different header/chrome styles from the portal. | Tool pages | Review current screenshots and align shared visual language in a subsequent small slice. | Before/after desktop/mobile captures; no map interaction regression. |
 
 Source inspection identifies candidates, not completed visual acceptance. First three corrections and targeted assertions are in the initial polish branch. Full rendered route/theme matrix and physical review are still outstanding.
+
+### Rendered review — first visual findings
+
+Inspected the actual Production UI screenshot artifact (run 47033596989, artifact 15685790670) for #202. The archive contains 54 captures spanning core-only setup, guest/admin portal, all four built-in theme appearances at three widths, Marketplace, geographic selection, updates/backup/recovery, contributor, Theme Studio, portable resources and search. Representative captures were visually reviewed; this is not a claim of exhaustive native route coverage. Some full-page captures show a sticky header at a scrolled position, not a duplicate header in the live UI; verify viewport position before interpreting them as defects. The unavailable-worker activity notice and synthetic release/Marketplace statuses come from deliberate disposable fixtures.
+
+- Marketplace heading squeezed between two mismatched action buttons on mobile and widely separated on desktop: group actions, use secondary refresh, compact map-pack label, equal mobile widths.
+- Map description inline link appears on its own line with orphaned punctuation: keep paragraph links inline.
+- Region filter and transfer permission checkboxes appear centered above their labels: align as accessible compact checkbox rows, retain explicit confirmation.
+- Installed theme cards touch each other and all export controls are primary: spaced responsive grid and secondary export/remove styling, preserve confirmation.
+- Contributor paired fields shrink awkwardly and nested field groups lack spacing: responsive paired-field grid with full-width mobile fields and uniform vertical gaps.
+- Portable resources and native setup still use legacy headers: extend the branded standalone header without changing access or native account setup.
+
+Corrections are staged on the rendered-layout polish branch with browser geometry assertions. Reinspect after screenshots arrive; real populated native PACE/Maps acceptance and remaining page/theme matrix still open. No deployed system changes.

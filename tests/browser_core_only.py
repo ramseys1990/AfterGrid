@@ -244,6 +244,7 @@ def main():
                     expect(page.locator("#marketplace-status")).to_contain_text("Refresh failed")
                     expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     assert market_calls == ["GET","POST"]
+                    assert page.locator(".ag-market-heading-actions").evaluate("e => {const [a,b]=[...e.children].map(x=>x.getBoundingClientRect());return Math.abs(a.height-b.height)<=1 && a.height>=44 && Math.abs(a.width-b.width)<=1 && Math.abs(a.top-b.top)<=1}")
                     shot("mobile-marketplace")
                     page.set_viewport_size({"width":1440,"height":900})
                     expect(page.locator('[data-ag-section="marketplace"]')).to_have_attribute("aria-pressed","true")
@@ -349,6 +350,8 @@ def main():
                     page.route("**/api/admin/geography?q=**",geographic_search)
                     page.route("**/api/admin/geography/boundary?id=**",lambda route:route.fulfill(json={
                         "bbox":[-83,32,-79,35],"polygons":[[[[-83,32],[-79,32],[-79,35],[-83,35],[-83,32]]]]}))
+                    assert page.locator("#map-manager p a").first.evaluate("e => getComputedStyle(e).display") == "inline"
+                    assert page.locator('#geography-search [name="viewport"]').evaluate("e => e.getBoundingClientRect().width") == 20
                     page.locator('#geography-search [name="q"]').fill("South Carolina")
                     page.locator('#geography-search button').click()
                     expect(page.locator("#geography-results")).to_contain_text("United States")
@@ -620,6 +623,7 @@ def main():
                     check_tool_header("Marketplace")
                     page.set_viewport_size({"width":360,"height":800})
                     check_tool_header("Marketplace")
+                    assert page.locator('#contributor-form [name="publisher"]').evaluate("e => e.getBoundingClientRect().width") >= 300
                     shot("small-mobile-contributor-header")
                     page.set_viewport_size({"width":390,"height":844})
                     form=page.locator("#contributor-form")
@@ -648,6 +652,7 @@ def main():
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-admin")).to_be_visible(timeout=20000)
                     check_tool_header("Appearance")
+                    assert page.locator("#theme-list").evaluate("e => parseFloat(getComputedStyle(e).rowGap)") >= 8
                     # Studio is local-only, previews both modes, and refuses invalid contrast.
                     page.locator("#studio-template").select_option("overwatch")
                     page.locator("#studio-load").click()
@@ -724,6 +729,8 @@ def main():
                     # Real browser transfer, no worker or off-origin requests.
                     page.goto(BASE+"/portable")
                     expect(page.locator("#portable-available")).to_contain_text("Harbor")
+                    check_tool_header("Portable resources")
+                    assert page.locator("#portable-rights").evaluate("e => e.getBoundingClientRect().width") == 20
                     page.locator("#portable-available input").check()
                     expect(page.locator("#portable-prepare")).to_be_disabled()
                     page.locator("#portable-rights").check()
