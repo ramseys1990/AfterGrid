@@ -371,3 +371,17 @@ button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-
 #ag-notification-list article[data-unread=true]{border-inline-start:3px solid var(--ag-accent)}
 #ag-notification-list p{font-size:.85rem;margin:.35rem 0}
 #ag-notification-list .ag-notification-error{color:var(--ag-error)}
+
+/* Bundled help: the same theme, spacing and controls as standalone tools. */
+.ag-footer-help{display:inline;margin:0}
+.ag-help main{padding:1rem;max-width:900px}
+#help-search-controls{margin:1rem 0}
+#help-search-controls input{max-width:100%;margin-top:6px}
+#help-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:1rem 0}
+#help-topics a{display:flex;align-items:center;min-height:44px;margin:0;padding:8px 12px;border:1px solid var(--ag-border);border-radius:var(--ag-radius);background:var(--ag-panel);text-decoration:none}
+#help-guides{display:grid;gap:12px}
+#help-guides article{min-width:0;overflow-wrap:anywhere;scroll-margin-top:12px}
+#help-guides h2{margin:0 0 8px;font-size:1.15rem}
+#help-guides ol{padding-inline-start:1.4rem;line-height:1.55}
+#help-guides li+li{margin-top:.5rem}
+#help-guides small{margin-top:12px}

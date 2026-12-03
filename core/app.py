@@ -322,6 +322,14 @@ def create_app(data_dir=None):
     def index():
         return FileResponse(ROOT / "index.html")
 
+    @api.get("/help")
+    def help_page():
+        return FileResponse(ROOT / "help.html")
+
+    @api.get("/help.js")
+    def help_script():
+        return FileResponse(ROOT / "help.js", media_type="text/javascript")
+
     @api.get("/style.css")
     def style():
         return FileResponse(ROOT / "style.css", media_type="text/css")

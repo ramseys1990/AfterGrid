@@ -32,7 +32,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && groupadd -g 10001 aftergrid && useradd -u 10001 -g 10001 --no-create-home aftergrid
 COPY VERSION core_releases.py module_releases.py app.py backup_schedule.py content_backup_guard.py backup_export.py worker_client.py content.py downloads.py households.py inventory.py map_downloads.py routing.py routing_downloads.py geographic_index.py region_presets.py place_search.py waypoints.py communications.py communications.html communications.js maps.html maps.js maps.css region.js index.html style.css theme.css appearance.js app.js ui_themes.py marketplace.py content_index.py marketplace_content.py collection_index.py marketplace_collections.py contributor.py portable_packages.py portable_local.py portable_staging.py portable.html portable.js contribute.html contributor.js marketplace.js marketplace-refresh.js themes.html theme-manager.js theme-templates.json ./
 LABEL org.aftergrid.recovery-core-only="1"
-COPY native_setup.py native-setup.html native-setup.js ./
+COPY native_setup.py native-setup.html native-setup.js help.html help.js ./
 USER 10001:10001
 EXPOSE 8080
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers"]

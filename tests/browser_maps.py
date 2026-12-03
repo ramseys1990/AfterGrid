@@ -29,6 +29,12 @@ def browser_first_run():
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
         try:
+            page.goto(BASE+"/help")
+            expect(page.locator("#help-guides article")).to_have_count(9)
+            expect(page.locator("#help-version")).to_contain_text("Bundled with AfterGrid")
+            page.locator("#help-search").fill("backup repository")
+            expect(page.locator("#backups-guide")).to_be_visible()
+            capture(page,"native-offline-help")
             page.goto(BASE)
             page.locator("#auth").click()
             page.locator("#login-form [name=username]").fill("admin")
