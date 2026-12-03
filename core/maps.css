@@ -30,3 +30,6 @@ html,body{height:100%;margin:0;font-family:system-ui,sans-serif;color:var(--ag-t
   header,footer{gap:.4rem;padding:.4rem}
 }
 @media(forced-colors:active){#ag-map-tabs button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}
+/* Submit actions stand apart from map-picking, refresh and clear controls. */
+#route-panel form button:not([type]),#route-panel form button[type=submit]{background:var(--ag-accent);color:var(--ag-onAccent);border-color:var(--ag-accent);font-weight:650}
+#route-panel form button:disabled{opacity:.6;cursor:default}
