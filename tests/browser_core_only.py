@@ -503,6 +503,15 @@ def main():
                     assert primary.evaluate("e => getComputedStyle(e).backgroundColor") != secondary.evaluate("e => getComputedStyle(e).backgroundColor")
                     assert secondary.evaluate("e => getComputedStyle(e).textTransform") == "none"
                     shot("mobile-central-updates")
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    page.locator("#ag-update-notices summary").click()
+                    expect(page.locator("#ag-update-notice-release")).to_contain_text("Not yet approved")
+                    expect(page.locator("#ag-update-notice-modules")).to_contain_text("Kiwix: Update available: 1.1.0")
+                    expect(page.locator("#ag-update-notice-modules")).to_contain_text("Homebox: Newer release 1.1.0; update readiness not confirmed")
+                    shot("mobile-notification-update-status")
+                    page.locator("#ag-update-notice-open").click()
+                    expect(page.locator('[data-ag-system-tab="core"]')).to_have_attribute("aria-pressed","true")
                     page.set_viewport_size({"width":1440,"height":900})
                     shot("desktop-central-updates")
                     page.set_viewport_size({"width":390,"height":844})
@@ -902,6 +911,17 @@ def main():
                     assert poll_status.evaluate("e => getComputedStyle(e).color") == page.locator("#error").evaluate("e => getComputedStyle(e).color")
                     assert poll_status.evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
                     expect(page.locator("#downloads")).to_contain_text("Independent download")
+                    # Latest map/routing status joins the feed without another poller.
+                    page.route("**/api/admin/maps", lambda route: route.fulfill(json={
+                        "state":"failed","detail":"Map fixture failed","notification_id":"a"*64,
+                        "notification_time":1780000001,"files":[],"free_bytes":1000}))
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    expect(page.locator("#ag-notification-list")).to_contain_text("Map fixture failed")
+                    expect(page.locator("#ag-notification-status")).to_contain_text("job history")
+                    page.locator("#ag-notification-list").get_by_role("button",name="View map downloads").click()
+                    expect(page.locator('[data-ag-resource-tab="maps"]')).to_have_attribute("aria-pressed","true")
+                    page.unroute("**/api/admin/maps")
                     page.unroute("**/api/admin/jobs")
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[]))
                     expect(poll_status).not_to_contain_text("activity")

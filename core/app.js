@@ -672,13 +672,26 @@ async function checkModuleRelease(id,button,root,owner){
   button.disabled=true;root.textContent="Checking upstream releases…";
   try{
     const result=await api("/api/admin/modules/"+id+"/release-check",{});
-    if(status?.admin&&owner.isConnected)renderModuleRelease(result,root);
-  }catch(e){if(status?.admin&&owner.isConnected)root.textContent="Unable to check upstream releases. Your installed application is unchanged.";}
+    if(status?.admin&&owner.isConnected){
+      renderModuleRelease(result,root);
+      const name=owner.querySelector("h4")?.textContent||id;
+      const notice=result.comparison==="newer"?result.image_review?.update_available
+        ?"Update available: "+result.latest_version
+        :"Newer release "+result.latest_version+"; update readiness not confirmed"
+        :result.comparison==="current"?"Configured version matches latest release"
+        :result.comparison==="ahead"?"Configured version ahead of latest release":"Release comparison unavailable";
+      setUpdateNotice("modules",name+": "+notice,id);
+    }
+  }catch(e){if(status?.admin&&owner.isConnected){
+    root.textContent="Unable to check upstream releases. Your installed application is unchanged.";
+    setUpdateNotice("modules",id+": Release check unavailable",id);
+  }}
   finally{button.disabled=false;}
 }
 function renderModuleUpdateDashboard(modules){
   const root=$("module-update-list"),all=$("module-update-check-all");
   const installed=status?.admin?modules.filter(m=>m.status!=="not installed"&&releaseModuleIds.has(m.id)):[];
+  for(const id of updateNotices.modules.keys())if(!installed.some(m=>m.id===id))updateNotices.modules.delete(id);
   const signature=JSON.stringify(installed.map(m=>[m.id,m.name,m.status]));
   if(signature===moduleUpdateSignature&&status?.admin)return;
   moduleUpdateSignature=signature;moduleUpdateGeneration++;
@@ -759,7 +772,8 @@ async function refreshCoreUpdate(){
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
       :r.candidate?"Update ready. Select Install update to continue."
       :r.activation_enabled?(releases.length?"Choose a version to install.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
-  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin)result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";}
+    setUpdateNotice("core",result.textContent);
+  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){result.textContent="Core update status unavailable. Refresh after reconnecting; do not retry a possibly submitted update.";setUpdateNotice("core",result.textContent);}}
   finally{button.disabled=false;}
 }
 $("core-update-refresh").addEventListener("click",refreshCoreUpdate);
@@ -782,7 +796,8 @@ $("core-update-discover").addEventListener("click",async()=>{
     if(r.approval_status==="unavailable")message.textContent+=" Update approval could not be checked.";
     else if(r.comparison==="newer"&&!Object.values(reviewedUpdate?.release_versions||{}).includes(r.latest_version))
       message.textContent+=" Not yet approved for installation through this updater.";
-  }catch(e){if(status?.admin)message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";}
+    setUpdateNotice("release",message.textContent);
+  }catch(e){if(status?.admin){message.textContent="Unable to check GitHub releases. Your installed system is unchanged.";setUpdateNotice("release",message.textContent);}}
   finally{button.disabled=false;}
 });
 function confirmCoreUpdate(trigger,message){
@@ -1530,7 +1545,36 @@ async function renderJobs(){
 // Derive recent notifications from already-polled durable records. Never persist
 // labels, logs, paths or credentials in browser storage; only opaque read IDs.
 const notificationReadKey="aftergrid-notification-read-v1";
-const notificationSources={jobs:null,downloads:null};
+const notificationSources={jobs:null,downloads:null,maps:null,routing:null};
+// Update notices reflect the existing explicit checks, never a new polling service.
+const updateNotices={core:null,release:null,modules:new Map()};
+function renderUpdateNotices(){
+  if(!status?.admin)return;
+  $("ag-update-notice-core").textContent=updateNotices.core||"Core update status not checked.";
+  $("ag-update-notice-release").textContent=updateNotices.release||"Core release discovery not checked.";
+  const root=$("ag-update-notice-modules"),lines=[...updateNotices.modules.values()].map(value=>{
+    const line=document.createElement("p");line.textContent=value;return line;
+  });
+  if(!lines.length){const line=document.createElement("p");line.textContent="Application releases not checked in this session.";lines.push(line);}
+  root.replaceChildren(...lines);
+}
+function setUpdateNotice(kind,value,id){
+  if(!status?.admin)return;
+  const text=value+" · Checked "+new Date().toLocaleString();
+  if(kind==="modules")updateNotices.modules.set(id,text);
+  else updateNotices[kind]=text;
+  renderUpdateNotices();
+}
+function clearUpdateNotices(){
+  updateNotices.core=null;updateNotices.release=null;updateNotices.modules.clear();
+  $("ag-update-notice-core").textContent="Core update status not checked.";
+  $("ag-update-notice-release").textContent="Core release discovery not checked.";
+  $("ag-update-notice-modules").replaceChildren();
+  $("ag-update-notices").open=false;
+}
+$("ag-update-notice-open").addEventListener("click",()=>{if(status?.admin){selectSystem("core");$("portal-main").focus();}});
+
+const notificationSourceLabels={jobs:"job history",downloads:"content downloads",maps:"map operations",routing:"routing data"};
 const notificationId=/^[a-f0-9]{64}$/;
 let notificationRead=new Set(),notificationSignature="";
 try{
@@ -1543,12 +1587,12 @@ function notificationItems(){
   for(const [source,rows] of Object.entries(notificationSources)){
     for(const row of (rows||[])){
       if(!row||!notificationId.test(row.notification_id||""))continue;
-      const states=source==="jobs"?["succeeded","failed","interrupted"]:["complete","failed"];
+      const states=source==="jobs"?["succeeded","failed","interrupted"]:["complete","pack-complete","failed"];
       if(!states.includes(row.state))continue;
-      const stamp=source==="jobs"?row.created:row.updated;
+      const stamp=source==="jobs"?row.created:source==="downloads"?row.updated:row.notification_time;
       if(!Number.isSafeInteger(stamp)||stamp<0)continue;
       entries.set(row.notification_id,{id:row.notification_id,source,stamp,state:row.state,
-        title:source==="jobs"?String(row.module||"Application")+" · "+String(row.action||"Operation").replaceAll("-"," "):String(row.name||"Content archive"),
+        title:source==="jobs"?String(row.module||"Application")+" · "+String(row.action||"Operation").replaceAll("-"," "):source==="maps"?"Map operation":source==="routing"?"Routing data":String(row.name||"Content archive"),
         detail:String((source==="jobs"?row.stage:row.detail)||"").slice(0,300)});
     }
   }
@@ -1572,7 +1616,8 @@ function setNotificationSource(source,rows){
   renderNotifications();
 }
 function resetNotificationFeed(){
-  notificationSources.jobs=null;notificationSources.downloads=null;
+  for(const source of Object.keys(notificationSources))notificationSources[source]=null;
+  clearUpdateNotices();
   notificationSignature="";
   $("ag-notification-list").replaceChildren();
   $("ag-notification-status").textContent="";
@@ -1587,7 +1632,8 @@ function markNotificationRead(ids){
 }
 function renderNotifications(){
   if(!status?.admin){resetNotificationFeed();return;}
-  const items=notificationItems(),unavailable=Object.entries(notificationSources).filter(([,rows])=>rows===null).map(([source])=>source==="jobs"?"job history":"content downloads");
+  renderUpdateNotices();
+  const items=notificationItems(),unavailable=Object.entries(notificationSources).filter(([,rows])=>rows===null).map(([source])=>notificationSourceLabels[source]);
   const unread=items.filter(x=>!notificationRead.has(x.id));
   updateNotificationLabels();
   const message=(unavailable.length?"Unavailable or not checked: "+unavailable.join(", ")+". ":"")+(items.length?unread.length+" unread · "+items.length+" recent":unavailable.length?"No records available yet.":"No recent results.");
@@ -1602,13 +1648,13 @@ function renderNotifications(){
     const row=document.createElement("article"),title=document.createElement("strong"),meta=document.createElement("p"),detail=document.createElement("p"),actions=document.createElement("div"),open=document.createElement("button");
     row.dataset.notificationId=item.id;row.dataset.unread=String(!notificationRead.has(item.id));
     title.textContent=item.title;
-    const state={succeeded:"Completed",complete:"Content ready",failed:"Failed",interrupted:"Interrupted"}[item.state];
+    const state={succeeded:"Completed",complete:item.source==="routing"?"Source staged":item.source==="maps"?"Operation completed":"Content ready","pack-complete":"Map pack completed",failed:"Failed",interrupted:"Interrupted"}[item.state];
     meta.textContent=(notificationRead.has(item.id)?"Read":"Unread")+" · "+state+" · "+(item.source==="jobs"?"Started ":"Updated ")+new Date(item.stamp*1000).toLocaleString();
     if(["failed","interrupted"].includes(item.state))meta.className="ag-notification-error";
     detail.textContent=item.detail;actions.className="controls";
-    open.type="button";open.className="ag-action-secondary";open.textContent=item.source==="jobs"?"View recent jobs":"View downloads";
+    open.type="button";open.className="ag-action-secondary";open.textContent={jobs:"View recent jobs",downloads:"View downloads",maps:"View map downloads",routing:"View routing data"}[item.source];
     open.dataset.notificationFocus=item.id+"-open";
-    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="jobs")selectActivity("jobs");else selectResource("downloads");$("portal-main").focus();});
+    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="jobs")selectActivity("jobs");else selectResource(item.source==="routing"?"routing":item.source==="maps"?"maps":"downloads");$("portal-main").focus();});
     actions.append(open);
     if(!notificationRead.has(item.id)){
       const read=document.createElement("button");read.type="button";read.className="ag-action-secondary";read.textContent="Mark read";read.dataset.notificationFocus=item.id+"-read";
@@ -1866,8 +1912,11 @@ $("inventory-connect").addEventListener("submit",async event=>{
   finally{button.disabled=false;}
 });
 async function refreshMaps(){
-  const result=await api("/api/admin/maps");
+  let result;
+  try{result=await api("/api/admin/maps");}
+  catch(e){setNotificationSource("maps",null);throw e;}
   if(!status?.admin)return;
+  setNotificationSource("maps",[result]);
   const root=$("map-status");root.replaceChildren();
   const state=document.createElement("p");state.textContent="Map operation: "+result.state+" — "+(result.detail||"");root.append(state);
   if(result.estimate_bytes!==undefined){
@@ -1930,7 +1979,11 @@ $("map-download").addEventListener("click",async()=>{
   try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
 });
 async function refreshRoutingData(){
-  const r=await api("/api/admin/routing-data");if(!status?.admin)return;
+  let r;
+  try{r=await api("/api/admin/routing-data");}
+  catch(e){setNotificationSource("routing",null);throw e;}
+  if(!status?.admin)return;
+  setNotificationSource("routing",[r]);
   const select=$("routing-estimate").elements.region;
   if(!select.options.length)for(const item of r.regions)option(select,item.id,item.name);
   const root=$("routing-status");root.replaceChildren();

@@ -318,6 +318,13 @@ class RoutingDownloads:
         current = retained_receipts(self.content, job)
         receipts = {**previous, **current}
         job = {**job, "source_receipts": receipts}
+        # Persist only the latest result alongside the existing operation record.
+        # A fresh terminal write is a distinct result; nonterminal states clear it.
+        job.pop("notification_id", None)
+        job.pop("notification_time", None)
+        if job.get("state") in {"complete", "pack-complete", "failed"}:
+            job["notification_id"] = secrets.token_hex(32)
+            job["notification_time"] = int(time.time())
         temp=self.record.with_suffix(".tmp")
         temp.write_text(json.dumps(job))
         os.replace(temp,self.record)
