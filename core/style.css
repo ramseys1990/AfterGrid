@@ -360,6 +360,8 @@ p a{display:inline;margin:0}
 /* Secondary operations and transient refresh failures are not success states. */
 button.ag-action-secondary{background:var(--ag-panel);color:var(--ag-text);border-color:var(--ag-border)}
 #ag-poll-status{color:var(--ag-error);border:1px solid var(--ag-error-border);border-radius:var(--ag-radius);padding:10px 12px;font-size:.85rem;line-height:1.45;overflow-wrap:anywhere}
+button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-color:var(--ag-error-border)}
+.ag-communications #plan,.ag-communications #device{margin-top:1rem}
 
 /* Keep unread history in Activity rather than adding crowded mobile header controls. */
 #ag-navigation button[data-ag-section=activity]{position:relative}
