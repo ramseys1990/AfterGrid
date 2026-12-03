@@ -47,7 +47,7 @@ jobs:
           version=$(cat core/VERSION)
           # Automatic draft preparation is narrowly scoped to the next release.
           # Future releases continue using the explicit workflow dispatch.
-          if [[ "$EVENT" == workflow_run && "$version" != 1.0.1 ]]; then exit 0; fi
+          if [[ "$EVENT" == workflow_run && "$version" != 1.0.2 ]]; then exit 0; fi
           if [[ "$EVENT" == workflow_dispatch && "$version" != "$REQUESTED" ]]; then exit 1; fi
           [[ "$version" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
           [[ "$commit" == "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" ]] || exit 0
