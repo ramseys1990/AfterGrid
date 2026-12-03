@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-9ECB85" alt="MIT license"></a>
-  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/status-active%20development-ECAA39" alt="Active development"></a>
+  <a href="https://github.com/ramseys1990/AfterGrid/releases/latest"><img src="https://img.shields.io/github/v/release/ramseys1990/AfterGrid" alt="Latest published release"></a>
   <a href="https://github.com/ramseys1990/AfterGrid/actions/workflows/ci.yml"><img src="https://github.com/ramseys1990/AfterGrid/actions/workflows/ci.yml/badge.svg?branch=main" alt="Core checks"></a>
   <a href="https://github.com/ramseys1990/AfterGrid/actions/workflows/production-ui.yml"><img src="https://github.com/ramseys1990/AfterGrid/actions/workflows/production-ui.yml/badge.svg?branch=main" alt="Production UI checks"></a>
 </p>
@@ -29,7 +29,7 @@ Prepare while you have internet access, then use your downloaded resources from 
 
 **Start small. Add only what you need.** AfterGrid installs the core portal first and lets you choose optional applications through the browser. It builds on established open-source tools rather than reinventing them.
 
-> **Development preview:** The current source identifies itself as 0.8.26-dev. Installation and deployment acceptance (Phase 3) is closed at its defined scope; the redesigned 0.9 interface is merged and has passed disposable browser and integration checks. Physical LAN acceptance of the redesigned release and broader 1.0 validation remain in progress. This is not a stable 1.0 release or a substitute for tested emergency plans.
+> **Releases:** See the [latest published stable release](https://github.com/ramseys1990/AfterGrid/releases/latest), [changelog](CHANGELOG.md), and [roadmap and acceptance records](docs/ROADMAP.md). The source version on `main` is recorded in [`core/VERSION`](core/VERSION) and may be ahead of the published release. Test your actual hardware, downloaded resources and recovery plan before depending on the appliance.
 
 ## Screenshots & themes
 
@@ -118,7 +118,7 @@ No mandatory cloud account, identity provider, custom DNS or separate login serv
 | Preparedness planning | PACE (Primary, Alternate, Contingency, Emergency) communications plans and manually recorded device readiness |
 | Appearance | Four bundled themes, light/dark/system modes and validated local custom theme imports |
 | Backup and recovery | Kopia integration, reviewed application snapshots, isolated verification, recovery inventory and portable recovery tooling |
-| Updates | Version visibility and reviewed update workflows; exact-release approval is required for core production activation |
+| Updates | Versioned core releases and official changelogs; shared Compose updates for supported native apps, with an optional backup |
 
 AfterGrid reports observed application state and recorded verification rather than inventing readiness, radio connectivity or inventory metrics. Installing an app does not automatically install its content or guarantee its offline operation.
 
@@ -172,25 +172,19 @@ Representative disconnected empty-daemon recovery and selected-module live guest
 
 ## Roadmap
 
-The goal is a reliable, approachable v1.0 appliance, then a wider community ecosystem. Milestone numbers are targets, not release dates.
+AfterGrid continues to improve its stable appliance releases and community ecosystem. The [roadmap](docs/ROADMAP.md) is the source for current implementation, acceptance and deferred work.
 
-| Stage | Direction | Status |
-| --- | --- | --- |
-| Foundation | Core, optional modules, content, maps, communications planning and recovery | Implemented in development; acceptance varies |
-| Phase 3 | Installation, deployment and selected recovery/update acceptance | Complete — 13/13 at agreed scope |
-| 0.9 / Phase 4 | Responsive portal, themes, simplified setup and administration | Merged; remaining release and live acceptance in progress |
-| 1.0 | Stable, documented, usable disconnected deployment and supported recovery | Planned |
-| 1.1+ | Curated community marketplace for themes, offline content and reviewed modules | Planned, after 1.0 |
+See the [release history](https://github.com/ramseys1990/AfterGrid/releases) for published versions and the [master roadmap](docs/ROADMAP.md) for current milestone status, including Marketplace and physical acceptance.
 
 ### Planned features
 
-- **Community marketplace** — browse and install curated themes, content packs and reviewed modules through the portal, with optional catalog refresh.
+- **Marketplace expansion** — continue expanding the curated themes, content packs and reviewed modules available through the portal; see the roadmap for current coverage and validation.
 - **Personalized dashboards** — arrange resources, choose favorites and tailor the local launcher.
 - **Persistent notification center and offline help** — clear local history of jobs, updates, backup results and troubleshooting guidance.
 - **Opt-in per-app automatic updates** — safety checks and recovery protection before unattended updates are enabled.
 - **Additional offline tools** — candidate file sharing, weather/power integrations, translation, local AI and further communications options.
 
-See the [full roadmap](docs/ROADMAP.md), [UI overhaul](docs/UI_OVERHAUL.md) and [marketplace plan](docs/MARKETPLACE.md) for tracked scope and acceptance. Local AI and the marketplace are future additions, not requirements to operate the core.
+See the [full roadmap](docs/ROADMAP.md), [UI overhaul](docs/UI_OVERHAUL.md) and [marketplace plan](docs/MARKETPLACE.md) for tracked scope and acceptance. Local AI and optional marketplace resources are not requirements to operate the core.
 
 ## How it works
 
