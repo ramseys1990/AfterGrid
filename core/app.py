@@ -34,7 +34,6 @@ try:
     from .content import search_catalog, local_inventory, CatalogUnavailable
     from .content_backup_guard import content_admission
     from .backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
-    from .update_preferences import UpdatePreferences
     from .downloads import Downloads, metadata as zim_metadata
     from .households import Households
     from .inventory import Inventory, InventoryError
@@ -51,7 +50,6 @@ except ImportError:
     from content import search_catalog, local_inventory, CatalogUnavailable
     from content_backup_guard import content_admission
     from backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
-    from update_preferences import UpdatePreferences
     from downloads import Downloads, metadata as zim_metadata
     from households import Households
     from inventory import Inventory, InventoryError
@@ -119,7 +117,6 @@ def create_app(data_dir=None):
     mutation_lock = asyncio.Lock()
     maintenance_path = data / "recovery-maintenance.json"
     schedules = BackupSchedules(data)
-    update_preferences = UpdatePreferences(data)
 
     def maintenance():
         try:
@@ -171,7 +168,6 @@ def create_app(data_dir=None):
                 try:
                     if maintenance() is None:
                         await asyncio.to_thread(schedules.tick,call,maintenance_idle)
-                        await asyncio.to_thread(update_preferences.tick,call,maintenance_idle)
                 except (HTTPException,WorkerUnavailable,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     # Fail closed; never schedule on a corrupt file or busy host.
                     pass
@@ -2293,143 +2289,12 @@ def create_app(data_dir=None):
         # A newer published release is advisory. Check the fixed image
         # naming convention through the worker; failure preserves notes.
         if result["comparison"]=="newer":
-            result["image_review"]={"status":"unavailable","compatibility_review_required":True,"activation_enabled":False}
+            result["image_review"]={"status":"unavailable","update_available":False,"backup_supported":False}
             try:
                 code,image=call("/native-release-image-check",{"module":ident,"version":result["latest_version"]},timeout=45)
-                if code==200 and isinstance(image,dict) and image.get("activation_enabled") is False and image.get("compatibility_review_required") is True:
+                if code==200 and isinstance(image,dict) and type(image.get("update_available")) is bool:
                     result["image_review"]=image
             except WorkerUnavailable:pass
-        return result
-
-    @api.get("/api/admin/modules/{ident}/update-eligibility")
-    def module_update_eligibility(ident: str,request: Request):
-        require_admin(request)
-        if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}",ident):
-            raise HTTPException(400,"Unsupported module")
-        try:code,result=call("/update-eligibility/"+ident,timeout=45)
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200:raise HTTPException(code if code in {404,503} else 502,"Update eligibility unavailable")
-        try:active=maintenance() is not None
-        except (OSError,ValueError,TypeError):active=True
-        if active:
-            result["status"]="blocked"
-            result["blockers"]=[*result["blockers"],"Recovery maintenance active or unavailable"]
-        return result
-
-    @api.post("/api/admin/modules/{ident}/update-eligibility")
-    def module_update_eligibility_online(ident: str,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if ident!="kiwix":raise HTTPException(400,"Unsupported update pilot")
-        maintenance_idle()
-        try:code,result=call("/update-eligibility",{"module":ident},timeout=60)
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200:raise HTTPException(code if code in {400,503} else 502,"Update eligibility unavailable")
-        return result
-
-    @api.get("/api/admin/updates/health")
-    def reader_update_health(request: Request):
-        require_admin(request)
-        try:code,result=call("/update-health/kiwix",timeout=30)
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200 or not isinstance(result,dict):
-            raise HTTPException(503,"Recorded update health unavailable")
-        try:
-            prefs=update_preferences.report("kiwix")
-            active=maintenance() is not None
-        except (OSError,ValueError,TypeError):
-            raise HTTPException(409,"Update preference or maintenance state invalid; inspect host") from None
-        return {**result,"preferences":prefs,"maintenance_active":active,
-                "automatic_execution_enabled":prefs["execution_enabled"],"activation_required":prefs["activation_required"]}
-
-    class UpdatePreferenceSelection(BaseModel):
-        enabled: bool = Field(strict=True)
-        weekday: int = Field(strict=True,ge=0,le=6)
-        start_minute: int = Field(strict=True,ge=0,lt=1440)
-        duration_minutes: int = Field(strict=True,ge=30,le=360)
-        confirmed: bool = Field(strict=True)
-
-    @api.get("/api/admin/modules/kiwix/update-preferences")
-    def reader_update_preferences(request: Request):
-        require_admin(request)
-        try:report=update_preferences.report("kiwix")
-        except (OSError,ValueError,TypeError):raise HTTPException(409,"Update preferences invalid; inspect host") from None
-        report["recovery_mode"]=recovery_core_only or recovery_offline
-        return report
-
-    @api.post("/api/admin/modules/kiwix/update-preferences")
-    def configure_reader_update_preferences(payload: UpdatePreferenceSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm update preference and UTC window")
-        try:return update_preferences.configure("kiwix",payload.model_dump(exclude={"confirmed"}))
-        except (OSError,ValueError,TypeError):raise HTTPException(409,"Invalid or unavailable UTC update preferences") from None
-
-    class UpdateActivationSelection(BaseModel):
-        enabled: bool = Field(strict=True)
-        confirmed: bool = Field(strict=True)
-
-    @api.post("/api/admin/modules/kiwix/update-activation")
-    def activate_reader_updates(payload: UpdateActivationSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm separate automatic update activation")
-        try:
-            if payload.enabled:maintenance_idle()
-            return update_preferences.activate(payload.enabled)
-        except (OSError,ValueError,TypeError):raise HTTPException(409,"Automatic update activation unavailable") from None
-
-    class UpdatePreparationSelection(BaseModel):
-        candidate: str = Field(min_length=1,max_length=256)
-        platform: str = Field(min_length=1,max_length=32)
-        previous_image_id: str = Field(min_length=71,max_length=71)
-        target_image_id: str = Field(min_length=71,max_length=71)
-        confirmed: bool = Field(strict=True)
-
-    @api.get("/api/admin/modules/kiwix/update-preparation")
-    def update_preparation_status(request: Request):
-        require_admin(request)
-        try:code,result=call("/update-preparation/kiwix")
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200:raise HTTPException(503,"Update preparation history unavailable")
-        return result
-
-    @api.post("/api/admin/modules/kiwix/update-preparation",status_code=202)
-    def queue_update_preparation(payload: UpdatePreparationSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm protected capture and verification")
-        maintenance_idle()
-        try:code,result=call("/update-preparation",payload.model_dump(exclude={"confirmed"}))
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Approved update preparation unavailable")
-        return result
-
-    @api.post("/api/admin/modules/kiwix/guarded-update",status_code=202)
-    def queue_guarded_update(payload: UpdatePreparationSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm protected backup, archived previous image and service interruption")
-        maintenance_idle()
-        try:code,result=call("/guarded-update",payload.model_dump(exclude={"confirmed"}))
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Approved guarded update unavailable")
-        return result
-
-    class RollbackResolutionSelection(BaseModel):
-        failed_job: int = Field(strict=True,gt=0)
-        image_id: str = Field(min_length=71,max_length=71)
-        confirmed: bool = Field(strict=True)
-
-    @api.post("/api/admin/modules/kiwix/resolve-rollback",status_code=202)
-    def queue_reader_resolution(payload: RollbackResolutionSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm exact recovered image and protected evidence")
-        maintenance_idle()
-        try:code,result=call("/resolve-rollback",payload.model_dump(exclude={"confirmed"}))
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Rollback resolution unavailable")
         return result
 
     @api.post("/api/admin/modules/{ident}/registry-check")

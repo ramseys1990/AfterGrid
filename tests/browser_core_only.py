@@ -452,20 +452,24 @@ def main():
                     def record_release_check(route):
                         ident=route.request.url.split("/")[-2]
                         module_checks.append(ident)
-                        route.fulfill(json={"configured_version":"1.0.0","installed_matches_reference":True,
+                        route.fulfill(json={"module":ident,"configured_version":"1.0.0","installed_matches_reference":True,
                             "latest_version":"1.1.0","comparison":"newer","notes":"<b>Module changelog</b>",
                             "notes_truncated":False,"release_url":"https://github.com/kiwix/kiwix-tools/releases/tag/1.1.0",
                             "image_review":{"status":"available" if ident=="kiwix" else "unavailable",
-                                "activation_enabled":False,"compatibility_review_required":True}})
+                                "update_available":ident=="kiwix","backup_supported":True}})
                     page.route("**/api/admin/modules/*/release-check",record_release_check)
                     page.locator("#module-update-check-all").click()
                     expect(page.locator("#module-update-message")).to_have_text("Release checks finished. Review each result.")
                     assert module_checks==["kiwix","homebox"]
-                    expect(page.locator('[data-release-info="kiwix"]')).to_contain_text("AfterGrid compatibility review is still required.")
+                    expect(page.locator('[data-release-info="kiwix"]')).to_contain_text("Update available from the application publisher.")
                     expect(page.locator('[data-release-info="homebox"]')).to_contain_text("Image availability could not be confirmed.")
                     page.locator('[data-release-info="kiwix"] summary').click()
                     expect(page.locator('[data-release-info="kiwix"] .ag-release-notes')).to_have_text("<b>Module changelog</b>")
                     expect(page.locator('[data-release-info="kiwix"] .ag-release-notes b')).to_have_count(0)
+                    page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Install update").click()
+                    expect(page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Back up and update")).to_be_visible()
+                    expect(page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Update without backup")).to_be_visible()
+                    page.locator('[data-release-info="kiwix"]').get_by_role("button",name="Cancel").click()
                     shot("mobile-central-updates")
                     page.set_viewport_size({"width":1440,"height":900})
                     shot("desktop-central-updates")
