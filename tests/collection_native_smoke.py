@@ -81,7 +81,18 @@ def main():
             run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","120")
             api("/api/setup",{"username":"admin","password":secrets.token_hex(24),"token":token,"server_name":"Collection CI"},201)
             api("/api/admin/first-run",{"modules":[]},202)
-            index=api(PREFIX+"/refresh",{})["cached"]["index"]
+            try:
+                index=api(PREFIX+"/refresh",{})["cached"]["index"]
+            except Exception:
+                # Capture only the fixed, sanitized diagnostic, not arbitrary
+                # container logs (which can contain private runtime data).
+                result=subprocess.run([*cmd,"logs","--no-color","--tail","100","core"],
+                    capture_output=True,text=True,timeout=20,check=False)
+                import re
+                for line in (result.stdout+"\n"+result.stderr).splitlines():
+                    match=re.search(r"Collection refresh failure: stage=(?:cached indexes|branch reference|collection index|theme index|content index|theme manifest|cache transaction) kind=(?:http|timeout|sqlite|transport|io|validation) http_status=(?:0|[1-5][0-9]{2})$",line)
+                    if match:print(match.group(0),flush=True)
+                raise
             entry=next(e for e in index["catalog"]["packages"] if e["manifest"]["id"]==COLLECTION and e["manifest"]["version"]=="1.0.0")
             selected={"id":COLLECTION,"version":"1.0.0","sha256":entry["manifest_sha256"]}
             query=urllib.parse.urlencode({**selected,"optional":THEME})
