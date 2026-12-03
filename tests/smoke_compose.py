@@ -825,6 +825,11 @@ with sync_playwright() as pw:
         if (urlsplit(route.request.url).scheme,urlsplit(route.request.url).netloc)
             ==("http","127.0.0.1:8096") else route.abort())
     page=context.new_page()
+    errors=[]
+    statuses=[]
+    page.on("pageerror",lambda error:errors.append(type(error).__name__))
+    page.on("response",lambda response: statuses.append(response.status)
+        if response.status>=400 and urlsplit(response.url).netloc=="127.0.0.1:8096" else None)
     try:
         page.goto(media_base+"/web/index.html")
         manual=page.locator("#loginPage .btnManual")
@@ -837,15 +842,18 @@ with sync_playwright() as pw:
         expect(page.locator("#loginPage")).to_be_hidden(timeout=30000)
         page.wait_for_url("**/home*",timeout=30000)
         user_id=session["User"]["Id"]
-        display=media_base+"/web/index.html#/mypreferencesdisplay?userId="+user_id
+        menu=media_base+"/web/index.html#/mypreferencesmenu?userId="+user_id
         key=user_id+"-appTheme"
         def stored_theme():
             return page.evaluate("(key) => localStorage.getItem(key)",key)
         def display_picker():
-            page.goto(display)
+            page.goto(menu)
+            link=page.locator('a.lnkDisplayPreferences:visible, a[href*="#/mypreferencesdisplay"]:visible').first
+            expect(link).to_be_visible(timeout=30000)
+            link.click()
             # The pinned client supports both modern and legacy layout
             # routes. Test whichever real native picker is rendered.
-            modern=page.locator('#displayPreferencesPage [role=combobox][aria-labelledby="display-settings-theme-label"]:visible')
+            modern=page.locator('#displayPreferencesPage [role=combobox][aria-labelledby~="display-settings-theme-label"]:visible')
             legacy=page.locator("#displayPreferencesPage #selectTheme:visible")
             expect(modern.or_(legacy).first).to_be_visible(timeout=30000)
             if legacy.is_visible():
@@ -884,6 +892,19 @@ with sync_playwright() as pw:
         capture(page,"native-jellyfin-theme-mobile")
         choose_native(picker,layout,original)
         assert stored_theme()==original
+    except Exception:
+        # Only fixed route labels, counts and numeric response statuses.
+        # Never print session details, URLs, exception texts or browser storage.
+        fragment=urlsplit(page.url).fragment.split("?",1)[0]
+        route=fragment if fragment in ("/home","/mypreferencesmenu","/mypreferencesdisplay","/login") else "other"
+        print("Jellyfin native diagnostic:",{"route":route,
+            "display_page":page.locator("#displayPreferencesPage").count(),
+            "modern_picker":page.locator('[aria-labelledby~="display-settings-theme-label"]').count(),
+            "legacy_picker":page.locator("#selectTheme").count(),
+            "page_error_count":len(errors),"http_errors":sorted(set(statuses))},flush=True)
+        # Disposable fixture contains no personal media or production accounts.
+        capture(page,"native-jellyfin-theme-failure")
+        raise
     finally:
         context.close()
         browser.close()
