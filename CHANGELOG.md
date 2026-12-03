@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Personalize the Overview by reordering or hiding existing cards in this browser, with accessible controls and a reset to defaults.
 - Simplify release preparation with an explicit semantic version bump and automatic draft preparation after exact-main validation.
 
 ## 1.0.2

@@ -177,6 +177,83 @@ function portalIcon(id){
   path.setAttribute("d",portalIcons[id]);svg.append(path);return svg;
 }
 for(const card of document.querySelectorAll("[data-ag-tile]"))card.querySelector("h3").prepend(portalIcon(card.dataset.agTile));
+
+// Personal layout is presentation only. Keep the six existing cards and their
+// live rendering/permissions; persist only known tile IDs, never app data.
+const dashboardLayoutKey="aftergrid-dashboard-layout-v1";
+const dashboardCards=new Map([...$("preparedness-grid").querySelectorAll("[data-ag-tile]")].map(card=>[card.dataset.agTile,card]));
+const dashboardTitles={knowledge:"Knowledge",navigation:"Maps",communications:"Communications",resources:"Supplies",learning:"Learning & notes",apps:"Applications"};
+const dashboardDefault=[...dashboardCards.keys()];
+let dashboardOrder=[...dashboardDefault],dashboardHidden=new Set();
+try{
+  const saved=JSON.parse(localStorage.getItem(dashboardLayoutKey));
+  if(saved&&Array.isArray(saved.order)&&Array.isArray(saved.hidden)){
+    dashboardOrder=[...new Set(saved.order.filter(id=>dashboardCards.has(id))),...dashboardDefault.filter(id=>!saved.order.includes(id))];
+    dashboardHidden=new Set(saved.hidden.filter(id=>dashboardCards.has(id)));
+    if(dashboardHidden.size===dashboardCards.size)dashboardHidden.clear();
+  }
+}catch{}
+const dashboardRows=new Map();
+function applyDashboardLayout(){
+  for(const id of dashboardOrder){
+    const card=dashboardCards.get(id),row=dashboardRows.get(id);
+    card.hidden=dashboardHidden.has(id);
+    // DOM order matches keyboard and reading order, not just CSS order.
+    $("preparedness-grid").append(card);
+    $("ag-dashboard-options").append(row);
+    const index=dashboardOrder.indexOf(id);
+    row.querySelector("input").checked=!card.hidden;
+    row.querySelector("input").disabled=!card.hidden&&dashboardHidden.size===dashboardCards.size-1;
+    row.querySelector("[data-ag-move=up]").disabled=index===0;
+    row.querySelector("[data-ag-move=down]").disabled=index===dashboardOrder.length-1;
+  }
+}
+function saveDashboardLayout(message){
+  try{
+    localStorage.setItem(dashboardLayoutKey,JSON.stringify({order:dashboardOrder,hidden:[...dashboardHidden]}));
+    $("ag-dashboard-feedback").textContent=message;
+  }catch{
+    $("ag-dashboard-feedback").textContent=message+" Browser storage is unavailable; changes may not survive reload.";
+  }
+}
+for(const id of dashboardDefault){
+  const title=dashboardTitles[id],row=document.createElement("div"),label=document.createElement("label"),check=document.createElement("input"),actions=document.createElement("div");
+  row.className="ag-dashboard-option";row.dataset.agDashboardOption=id;
+  label.className="ag-check-row";check.type="checkbox";label.append(check,document.createTextNode(title));row.append(label);
+  check.addEventListener("change",()=>{
+    if(check.checked)dashboardHidden.delete(id);
+    else if(dashboardHidden.size<dashboardCards.size-1)dashboardHidden.add(id);
+    applyDashboardLayout();
+    if(check.disabled)row.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+    else check.focus({preventScroll:true});
+    saveDashboardLayout(title+(dashboardHidden.has(id)?" hidden.":" shown."));
+  });
+  actions.className="ag-dashboard-move";
+  for(const [direction,delta] of [["up",-1],["down",1]]){
+    const button=document.createElement("button");
+    button.type="button";button.className="ag-action-secondary";button.dataset.agMove=direction;
+    button.textContent=direction==="up"?"Up":"Down";button.setAttribute("aria-label","Move "+title+" "+direction);
+    button.addEventListener("click",()=>{
+      const index=dashboardOrder.indexOf(id),next=index+delta;
+      if(next<0||next>=dashboardOrder.length)return;
+      [dashboardOrder[index],dashboardOrder[next]]=[dashboardOrder[next],dashboardOrder[index]];
+      applyDashboardLayout();
+      (button.disabled?row.querySelector("button:not(:disabled)"):button)?.focus({preventScroll:true});
+      saveDashboardLayout(title+" moved to position "+(next+1)+".");
+    });
+    actions.append(button);
+  }
+  row.append(actions);dashboardRows.set(id,row);
+}
+applyDashboardLayout();
+$("ag-dashboard-reset").addEventListener("click",()=>{
+  dashboardOrder=[...dashboardDefault];dashboardHidden.clear();applyDashboardLayout();
+  saveDashboardLayout("Default layout restored.");
+});
+$("ag-dashboard-done").addEventListener("click",()=>{
+  const details=$("ag-dashboard-customize");details.open=false;details.querySelector("summary").focus();
+});
+
 // Launcher shortcuts work on repeat visits even when the current fragment is unchanged.
 for(const link of $("preparedness").querySelectorAll('a[href="#households"],a[href="#ag-applications"]')){
   link.addEventListener("click",event=>{
