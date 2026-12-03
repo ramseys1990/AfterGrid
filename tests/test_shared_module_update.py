@@ -1,6 +1,5 @@
 """One Compose update path; no module-specific migration or approval."""
 import json
-from types import SimpleNamespace
 import pytest
 from worker import worker as w
 
@@ -17,7 +16,7 @@ def test_shared_update(tmp_path,monkeypatch,ident,reference,version,target,backu
     monkeypatch.setattr(w,"RECOVERY_OFFLINE",False)
     monkeypatch.setattr(w,"RECOVERY_CORE_ONLY",False)
     w.init()
-    monkeypatch.setattr(w,"catalog",lambda:{ident:{}})
+    monkeypatch.setattr(w,"catalog",lambda:{ident:{"id":ident}})
     monkeypatch.setattr(w,"state",lambda ident:"running")
     def versions(name):
         selected=w.selected_module_image(name)
@@ -46,6 +45,9 @@ def test_shared_update(tmp_path,monkeypatch,ident,reference,version,target,backu
         assert w.selected_module_image(ident) is None and "up" not in events
     else:
         assert w.selected_module_image(ident)==target
+        path=w.module_image_override(ident)
+        assert json.loads(path.read_text())=={"services":{ident:{"image":target}}}
+        path.unlink()
         assert json.loads(w.module_image_override(ident).read_text())=={"services":{ident:{"image":target}}}
     if failure is None:assert events==(["pull","backup","up","ready"] if backup else ["pull","up","ready"])
 

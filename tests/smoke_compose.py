@@ -221,12 +221,13 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
                 assert cid
                 return cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()
             unchanged={ident:identity(ident) for ident in ("notes","kopia")}
-            job=api("/api/admin/modules/grocy/update",{"version":"4.7.1-ls353","backup":True})["id"]
+            backup=os.environ.get("AFTERGRID_SHARED_UPDATE_BACKUP","1")=="1"
+            job=api("/api/admin/modules/grocy/update",{"version":"4.7.1-ls353","backup":backup})["id"]
             wait_job(job,"shared native module update")
             result=next(j for j in api("/api/admin/jobs") if j["id"]==job)
-            assert "Native snapshot reported complete:" in result["log"]
+            assert ("Native snapshot reported complete:" in result["log"])==backup
             assert result["stage"]=="Application updated"
-            expected="sha256:099aa799aeab3595b6467f610d3f9f8183a2b092d8e1550903011610ff48c8f5"
+            expected=subprocess.check_output(["docker","image","inspect","--format","{{.Id}}","lscr.io/linuxserver/grocy:v4.7.1-ls353"],text=True).strip()
             def check_image():
                 row=api("/api/admin/modules/grocy/versions")["services"][0]
                 assert row["installed_image_ids"]==[expected] and row["configured_image"]=="lscr.io/linuxserver/grocy:v4.7.1-ls353",row
@@ -235,7 +236,7 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
             action("start","grocy")
             check_image()
             assert {ident:identity(ident) for ident in unchanged}==unchanged
-            print("Shared module HTTP -> worker -> Kopia backup -> Compose pull/recreate and restart passed.",flush=True)
+            print("Shared module HTTP -> worker -> "+("Kopia backup" if backup else "explicit backup skip")+" -> Compose pull/recreate and restart passed.",flush=True)
         action("uninstall","grocy")
         action("install","homebox")
         homebox_snapshot=api("/api/admin/modules/homebox/snapshot",{"confirmed":True})["id"]

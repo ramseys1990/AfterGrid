@@ -389,7 +389,7 @@ def command(ident, *args, image_override=None):
                     if "--pull" not in args or args[args.index("--pull")+1]!="never":
                         raise ValueError("Portable reader requires no-pull startup")
                     if "--no-build" not in args:args=(*args,"--no-build")
-    if not RECOVERY_OFFLINE and image_override is None and not (ident=="kiwix" and len(cmd)>8):
+    if not RECOVERY_OFFLINE and image_override is None and cmd.count("--file")==1:
         override=module_image_override(ident)
         if override:cmd.extend(("--file",str(override)))
     return [*cmd,*args]
