@@ -213,31 +213,30 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
         assert "SQLite integrity and expected schema passed" in verification["log"]
         print("Isolated Grocy restore and SQLite integrity passed.",flush=True)
         assert module("grocy")["status"]=="running"
-        if os.environ.get("AFTERGRID_GROCY_GUIDED_TEST")=="1":
+        if os.environ.get("AFTERGRID_SHARED_UPDATE_TEST")=="1":
             # Exact native publisher transition on a disposable Linux host.
             # No optional application is stopped by the Grocy job.
-            offer=api("/api/admin/modules/grocy/update-eligibility")
-            assert offer["guided_update"]["status"]=="ready",offer
             def identity(ident):
                 cid=subprocess.check_output(["docker","ps","-q","--no-trunc","--filter","label=com.docker.compose.project=aftergrid-"+ident],text=True).strip()
                 assert cid
                 return cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()
             unchanged={ident:identity(ident) for ident in ("notes","kopia")}
-            job=api("/api/admin/modules/grocy/guided-update",{"confirmed":True})["id"]
-            wait_job(job,"guided Grocy update")
+            backup=os.environ.get("AFTERGRID_SHARED_UPDATE_BACKUP","1")=="1"
+            job=api("/api/admin/modules/grocy/update",{"version":"4.7.1-ls353","backup":backup})["id"]
+            wait_job(job,"shared native module update")
             result=next(j for j in api("/api/admin/jobs") if j["id"]==job)
-            assert "SQLite integrity and expected schema passed" in result["log"]
-            assert "protected backup verified" in result["stage"]
-            expected="sha256:099aa799aeab3595b6467f610d3f9f8183a2b092d8e1550903011610ff48c8f5"
+            assert ("Native snapshot reported complete:" in result["log"])==backup
+            assert result["stage"]=="Application updated"
+            expected=subprocess.check_output(["docker","image","inspect","--format","{{.Id}}","lscr.io/linuxserver/grocy:v4.7.1-ls353"],text=True).strip()
             def check_image():
                 row=api("/api/admin/modules/grocy/versions")["services"][0]
-                assert row["installed_image_ids"]==[expected] and ":v4.7.1-ls353@" in row["configured_image"],row
+                assert row["installed_image_ids"]==[expected] and row["configured_image"]=="lscr.io/linuxserver/grocy:v4.7.1-ls353",row
             check_image()
             action("stop","grocy")
             action("start","grocy")
             check_image()
             assert {ident:identity(ident) for ident in unchanged}==unchanged
-            print("Guided Grocy HTTP -> worker -> protected Kopia capture/verification -> exact image and restart passed.",flush=True)
+            print("Shared module HTTP -> worker -> "+("Kopia backup" if backup else "explicit backup skip")+" -> Compose pull/recreate and restart passed.",flush=True)
         action("uninstall","grocy")
         action("install","homebox")
         homebox_snapshot=api("/api/admin/modules/homebox/snapshot",{"confirmed":True})["id"]

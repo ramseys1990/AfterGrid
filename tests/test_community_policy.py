@@ -156,7 +156,7 @@ def test_worker_admission_is_core_owned_and_rechecks_queued_job(reviewed_worker,
     worker.COMMUNITY_REVIEWS[ident]=review
     assert worker.catalog()[ident]==manifest
     for action in ("update","snapshot","verify-snapshot","exec","prepare-graph"):
-        with pytest.raises(ValueError):worker.enqueue(ident,action,backup_confirmed=True)
+        with pytest.raises(ValueError):worker.enqueue(ident,action)
     with pytest.raises(ValueError):worker.command(ident,"up")
     assert worker.command("official","down")[:4]==["docker","compose","--project-name","aftergrid-official"]
     job=worker.enqueue(ident,"install")

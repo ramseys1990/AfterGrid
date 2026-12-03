@@ -60,8 +60,7 @@ def test_registry_check_metadata_only(monkeypatch,mode,expected):
     monkeypatch.setattr(w.subprocess,"run",run)
     result=w.native_release_image_report("tak" if mode=="unsupported" else "homebox",
                                          "latest" if mode=="bad-version" else "1.2.0")
-    assert result["status"]==expected and result["activation_enabled"] is False
-    assert result["compatibility_review_required"] is True
+    assert result["status"]==expected and type(result["update_available"]) is bool
     if mode=="index":
         assert result["config_digest"]==config and result["platform_manifest_digest"]==manifest
         assert result["checked_reference"]=="ghcr.io/sysadminsmedia/homebox:1.2.0"

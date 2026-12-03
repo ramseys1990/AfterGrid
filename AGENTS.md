@@ -26,7 +26,7 @@ The target operator is a household member with no Docker, Linux, networking or i
 - No cloud dependencies or telemetry by default. No public exposure by default. Offline functionality must be tested, not assumed.
 - Docker access is privileged: portal does not expose arbitrary shell, Compose, volume or Docker commands. Use a narrow separate worker with reviewed module definitions and fixed actions; keep secrets out of logs.
 - Keep data on persistent storage; stop/uninstall preserves data by default; deletion requires distinct confirmation.
-- Pin reviewed application versions for releases. Auto-updates opt-in per module; preserve data and account for schema changes.
+- Pin initial module image versions for reproducible installs. Use one shared Docker Compose module updater for subsequent stable upstream images, not bespoke migration engines, per-release compatibility allowlists or separate module update jobs. Upstream publishers own application migrations and supported upgrade paths. AfterGrid owns fixed publisher/tag selection, explicit optional Kopia backup where available, isolated project pull/recreate, readiness and honest error reporting. No arbitrary image/Compose input, automatic database downgrade or claim that a healthy container proves migration correctness. Auto-updates remain opt-in if added. Keep the separate core updater unchanged.
 - Do not add dependencies or abstractions for hypothetical future features. Keep core resource footprint small.
 
 ## Workflow

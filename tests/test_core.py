@@ -197,6 +197,7 @@ def test_version_access_and_manual_update_confirmation(tmp_path,monkeypatch):
     calls=[]
     def fake(path,payload=None):
         calls.append((path,payload))
+        if path=="/jobs" and payload is None:return 200,[]
         return (200,{"registry_checked":False}) if path.startswith("/versions/") else (202,{"id":1})
     monkeypatch.setattr(core_app,"call",fake)
     (tmp_path/"setup-token").write_text("token")
@@ -206,11 +207,11 @@ def test_version_access_and_manual_update_confirmation(tmp_path,monkeypatch):
         assert c.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=ORIGIN).status_code==201
         assert c.get(path+"versions").json()=={"registry_checked":False}
         assert c.post(path+"update",json={},headers=ORIGIN).status_code==409
-        assert c.post(path+"update",json={"backup_confirmed":"true"},headers=ORIGIN).status_code==422
-        assert c.post(path+"update",json={"backup_confirmed":True}).status_code==403
-        assert c.post("/api/admin/modules/routing/update",json={"backup_confirmed":True},headers=ORIGIN).status_code==409
-        assert c.post(path+"update",json={"backup_confirmed":True},headers=ORIGIN).status_code==202
-        assert calls==[("/versions/kiwix",None),("/jobs",{"module":"kiwix","action":"update","backup_confirmed":True})]
+        assert c.post(path+"update",json={"version":"3.8.3","backup":"true"},headers=ORIGIN).status_code==422
+        assert c.post(path+"update",json={"version":"3.8.3","backup":False}).status_code==403
+        assert c.post("/api/admin/modules/routing/update",json={"version":"3.6.0","backup":False},headers=ORIGIN).status_code==409
+        assert c.post(path+"update",json={"version":"3.8.3","backup":False},headers=ORIGIN).status_code==202
+        assert calls[-1]==("/jobs",{"module":"kiwix","action":"update","version":"3.8.3","backup":False})
 
 
 def test_registry_check_requires_admin_and_same_origin(tmp_path,monkeypatch):
@@ -483,96 +484,6 @@ def test_backup_health_admin_only_and_due_status(tmp_path,monkeypatch):
         report=c.get(path).json()
         assert report["sources"][0]["schedule"]["status"]=="due; awaiting admission"
         assert report["complete_recovery_certified"] is False
-
-def test_update_eligibility_admin_and_same_origin(tmp_path,monkeypatch):
-    from core import app as core_app
-    calls=[]
-    def call(path,payload=None,**kwargs):
-        calls.append((path,payload))
-        if path=="/jobs":return 200,[]
-        return 200,{"status":"no approved update","blockers":[],"automatic_execution_enabled":False}
-    monkeypatch.setattr(core_app,"call",call)
-    (tmp_path/"setup-token").write_text("token")
-    path="/api/admin/modules/kiwix/update-eligibility"
-    with TestClient(create_app(tmp_path)) as c:
-        assert c.get(path).status_code==401
-        assert c.post("/api/setup",json={"username":"admin","password":"long test password","token":"token"},headers=ORIGIN).status_code==201
-        assert c.get(path).json()["status"]=="no approved update"
-        assert c.post(path,json={}).status_code==403
-        assert c.post("/api/admin/modules/grocy/update-eligibility",json={},headers=ORIGIN).status_code==400
-        assert c.post(path,json={},headers=ORIGIN).json()["status"]=="no approved update"
-        assert ("/update-eligibility",{"module":"kiwix"}) in calls
-
-def test_update_preparation_requires_admin_and_explicit_confirmation(tmp_path,monkeypatch):
-    from core import app as core_app
-    calls=[]
-    def call(path,payload=None,**kwargs):
-        calls.append((path,payload))
-        if path=="/jobs":return 200,[]
-        if path=="/update-preparation/kiwix":return 200,{"latest":None}
-        return 202,{"id":9}
-    monkeypatch.setattr(core_app,"call",call)
-    (tmp_path/"setup-token").write_text("token")
-    path="/api/admin/modules/kiwix/update-preparation"
-    payload={"candidate":"ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:"+"c"*64,"platform":"linux/amd64",
-             "previous_image_id":"sha256:"+"a"*64,"target_image_id":"sha256:"+"b"*64,"confirmed":True}
-    with TestClient(create_app(tmp_path)) as c:
-        assert c.get(path).status_code==401
-        assert c.post("/api/setup",json={"username":"admin","password":"long test password","token":"token"},headers=ORIGIN).status_code==201
-        assert c.post(path,json=payload).status_code==403
-        assert c.post(path,json={**payload,"confirmed":False},headers=ORIGIN).status_code==409
-        assert c.post(path,json=payload,headers=ORIGIN).json()=={"id":9}
-        assert calls[-1]==("/update-preparation",{k:v for k,v in payload.items() if k!="confirmed"})
-
-
-def test_guarded_update_endpoint_requires_confirmation(tmp_path,monkeypatch):
-    from core import app as core_app
-    calls=[]
-    def call(path,payload=None,**kwargs):
-        calls.append((path,payload))
-        if path=="/jobs":return 200,[]
-        return 202,{"id":10}
-    monkeypatch.setattr(core_app,"call",call)
-    (tmp_path/"setup-token").write_text("token")
-    path="/api/admin/modules/kiwix/guarded-update"
-    payload={"candidate":"ghcr.io/kiwix/kiwix-serve:3.8.2@sha256:"+"c"*64,"platform":"linux/amd64",
-             "previous_image_id":"sha256:"+"a"*64,"target_image_id":"sha256:"+"b"*64,"confirmed":True}
-    with TestClient(create_app(tmp_path)) as c:
-        assert c.post(path,json=payload,headers=ORIGIN).status_code==401
-        assert c.post("/api/setup",json={"username":"admin","password":"long test password","token":"token"},headers=ORIGIN).status_code==201
-        assert c.post(path,json={**payload,"confirmed":False},headers=ORIGIN).status_code==409
-        assert c.post(path,json=payload,headers=ORIGIN).json()=={"id":10}
-        assert calls[-1]==("/guarded-update",{k:v for k,v in payload.items() if k!="confirmed"})
-
-def test_update_preferences_admin_and_same_origin(tmp_path):
-    (tmp_path/"setup-token").write_text("token")
-    path="/api/admin/modules/kiwix/update-preferences"
-    payload={"enabled":True,"weekday":6,"start_minute":120,"duration_minutes":120,"confirmed":True}
-    with TestClient(create_app(tmp_path)) as c:
-        assert c.get(path).status_code==401
-        assert c.post("/api/setup",json={"username":"admin","password":"long test password","token":"token"},headers=ORIGIN).status_code==201
-        assert c.get(path).json()["preference"] is None
-        assert c.post(path,json=payload).status_code==403
-        assert c.post(path,json={**payload,"confirmed":False},headers=ORIGIN).status_code==409
-        result=c.post(path,json=payload,headers=ORIGIN).json()
-        assert result["preference"]["enabled"] and not result["execution_enabled"] and result["activation_required"]
-        assert c.get(path).json()["preference"]["weekday"]==6
-
-def test_reader_update_health_admin_only(tmp_path,monkeypatch):
-    from core import app as core_app
-    def call(path,*args,**kwargs):
-        assert path=="/update-health/kiwix"
-        return 200,{"module":"kiwix","blockers":[]}
-    monkeypatch.setattr(core_app,"call",call)
-    (tmp_path/"setup-token").write_text("token")
-    with TestClient(create_app(tmp_path)) as c:
-        path="/api/admin/updates/health"
-        assert c.get(path).status_code==401
-        assert c.post("/api/setup",json={"username":"admin","password":"long test password","token":"token"},headers=ORIGIN).status_code==201
-        result=c.get(path).json()
-        assert result["preferences"]["preference"] is None
-        assert result["activation_required"] and not result["automatic_execution_enabled"]
-
 
 def test_first_run_lost_response_preserves_selection_across_restart(tmp_path,monkeypatch):
     from core import app as core_app

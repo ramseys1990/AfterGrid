@@ -10,7 +10,6 @@ import os
 import re
 import secrets
 import shutil
-import tarfile
 import socketserver
 import sqlite3
 import stat
@@ -20,7 +19,6 @@ import time
 import tempfile
 import urllib.request
 import urllib.error
-import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from pathlib import Path
 import platform
@@ -36,7 +34,7 @@ COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","uns
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
 ROUTING_ACTIONS = {"prepare-graph", "activate-graph", "rollback-graph", "archive-original", "archive-replacement"}
-ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest", "grocy-update"} | ROUTING_ACTIONS
+ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest"} | ROUTING_ACTIONS
 ROOT = os.environ.get("AFTERGRID_ROOT", "/opt/aftergrid")
 BIND = os.environ.get("AFTERGRID_BIND", "127.0.0.1")
 LAN_BIND = os.environ.get("AFTERGRID_LAN_BIND") or BIND
@@ -233,12 +231,6 @@ def offline_admission(ident,action):
     except (OSError,subprocess.SubprocessError,ValueError,TypeError,AttributeError,KeyError):
         raise ValueError("Offline image, writable repository or recovered credentials unavailable") from None
 
-def rollback_tag(image_id):
-    if not isinstance(image_id,str) or not re.fullmatch(r"sha256:[a-f0-9]{64}",image_id):
-        raise ValueError("Invalid rollback image ID")
-    return "aftergrid-recovery/kiwix:"+image_id.split(":")[1]
-
-
 def kiwix_rollback_override():
     """Only the fixed, private, exact-ID reader override is accepted."""
     path=STATE/"kiwix-rollback.json"
@@ -265,117 +257,103 @@ def exact_local_image(ref,image_id):
 
 
 
-# First independently reviewed database-backed application transition.
-# Native amd64 compatibility: #187, run 46960042956. No arbitrary image input.
-GROCY_PREVIOUS="sha256:5df3dabde93ae4831493c5a5fb8fb6f27a3cc4d78f9ea4acda420e5b1c95b44a"
-GROCY_TARGET="sha256:099aa799aeab3595b6467f610d3f9f8183a2b092d8e1550903011610ff48c8f5"
-GROCY_REFERENCE="lscr.io/linuxserver/grocy:v4.7.1-ls353@sha256:51e27435a92331529979c9eedd0527a781ee0adec92df462d2b856a49c383c3d"
-GROCY_BASE="lscr.io/linuxserver/grocy:v4.7.1-ls352"
-
-
-def grocy_update_record():
-    # Persist selection in the existing worker SQLite database; its normal
-    # recovery export and core-update checkpoint already retain this table.
-    if not (STATE/"jobs.sqlite3").exists():return None
+# The existing jobs database is already included in worker recovery exports.
+# Persist only a validated publisher image selection, not a migration plan.
+def selected_module_image(ident):
+    if ident not in NATIVE_RELEASE_IMAGES or not (STATE/"jobs.sqlite3").exists():
+        return None
     with db() as conn:
-        row=conn.execute("SELECT j.state,p.evidence FROM jobs j JOIN update_preparations p ON p.job=j.id WHERE j.module='grocy' AND j.action='grocy-update' ORDER BY j.id DESC LIMIT 1").fetchone()
-    if not row or row["evidence"] is None:return None
-    value=json.loads(row["evidence"])
-    if (not isinstance(value,dict) or set(value)!={"image","previous","snapshot_id"}
-        or value["image"]!=GROCY_TARGET or value["previous"]!=GROCY_PREVIOUS
-        or not isinstance(value["snapshot_id"],str) or not re.fullmatch(r"[a-f0-9]{32,64}",value["snapshot_id"])):
-        raise ValueError("Invalid Grocy update recovery evidence")
-    return row["state"],value
+        row=conn.execute("SELECT p.evidence FROM jobs j JOIN update_preparations p ON p.job=j.id WHERE j.module=? AND j.action='update' AND p.evidence IS NOT NULL ORDER BY j.id DESC LIMIT 1",(ident,)).fetchone()
+        if row:
+            value=json.loads(row["evidence"])
+            if not isinstance(value,dict) or set(value)!={"image"}:
+                raise ValueError("Invalid saved module image")
+            return validate_selected_image(ident,value["image"])
+        # Compatibility only: an unreleased Grocy pilot may have persisted a
+        # selection. Do not silently revert a migrated installation.
+        if ident=="grocy":
+            legacy=conn.execute("SELECT p.evidence FROM jobs j JOIN update_preparations p ON p.job=j.id WHERE j.module='grocy' AND j.action='grocy-update' AND p.evidence IS NOT NULL ORDER BY j.id DESC LIMIT 1").fetchone()
+            if legacy:
+                value=json.loads(legacy["evidence"])
+                if value.get("image")!="sha256:099aa799aeab3595b6467f610d3f9f8183a2b092d8e1550903011610ff48c8f5":
+                    raise ValueError("Inspect historical Grocy selection before starting")
+                return "lscr.io/linuxserver/grocy:v4.7.1-ls353@sha256:51e27435a92331529979c9eedd0527a781ee0adec92df462d2b856a49c383c3d"
+    return None
 
 
-def grocy_override():
-    record=grocy_update_record()
-    if record is None:return None
-    # Compose reads this fixed generated override, never browser-supplied
-    # configuration. Recreate from SQLite after a worker recovery.
-    path=STATE/"grocy-reviewed-image.json"
-    value={"services":{"grocy":{"image":GROCY_REFERENCE}}}
-    if path.exists() or path.is_symlink():
-        info=path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_mode&0o077 or info.st_size>4096 or json.loads(path.read_text())!=value:
-            raise ValueError("Invalid Grocy image selection")
-    else:portable_reader.atomic_json(path,value)
+def validate_selected_image(ident,reference):
+    repository,prefix,pattern=NATIVE_RELEASE_IMAGES[ident]
+    if not isinstance(reference,str) or not re.fullmatch(re.escape(repository+":"+prefix)+pattern+r"(?:@sha256:[a-f0-9]{64})?",reference):
+        raise ValueError("Invalid saved publisher image")
+    return reference
+
+
+def module_image_override(ident):
+    reference=selected_module_image(ident)
+    if reference is None:return None
+    path=STATE/("selected-image-"+ident+".json")
+    value={"services":{ident:{"image":reference}}}
+    if path.is_symlink():raise ValueError("Invalid image selection file")
+    if not path.exists() or json.loads(path.read_text())!=value:
+        portable_reader.atomic_json(path,value)
     return path
 
 
-def grocy_update_admission(ident,action):
-    if ident!="grocy" or RECOVERY_OFFLINE:return
-    record=grocy_update_record()
-    if action=="grocy-update" and record is not None:
-        raise ValueError("Grocy transition already attempted")
-    if record is not None and record[0]!="succeeded" and action not in {"stop","verify-snapshot"}:
-        raise ValueError("Grocy update not confirmed; inspect protected backup before changing application")
+def module_update_target(ident,version):
+    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or ident not in NATIVE_RELEASE_IMAGES or ident=="routing":
+        raise ValueError("Native image update unavailable")
+    kiwix_lifecycle_admission(ident,"update")
+    if ident=="kiwix" and portable_reader.selection(STATE,MODULES):
+        raise ValueError("Portable reader image is selected; use its documented recovery path")
+    if state(ident)!="running":raise ValueError("Start the application before updating")
+    row,=version_report(ident)["services"]
+    if row["service"]!=ident:raise ValueError("Expected one native service")
+    return native_release_reference(ident,version,row["configured_image"])
 
 
-def grocy_update_offer():
-    result={"status":"unavailable","version":"4.7.1-ls353","backup_required":True}
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:return result
-    try:
-        if grocy_update_record() is not None:return result
-        row,=version_report("grocy")["services"]
-        platform=subprocess.run(["docker","version","--format","{{.Server.Os}}/{{.Server.Arch}}"],
-            capture_output=True,text=True,check=True,timeout=4).stdout.strip()
-        if (platform=="linux/amd64" and row["service"]=="grocy" and row["configured_image"]==GROCY_BASE
-            and row["installed_image_ids"]==[GROCY_PREVIOUS] and state("grocy")=="running"
-            and kopia_status()["connection"]=="connected"):
-            result["status"]="ready"
-    except (OSError,ValueError,RuntimeError,KeyError,TypeError,subprocess.SubprocessError,sqlite3.Error):pass
-    return result
+def update_backup_supported(ident):
+    return ident!="tak" and (ident in SNAPSHOT_SOURCES or ident in CONTENT_SOURCES)
 
 
-def guided_grocy_update(job):
-    if grocy_update_offer()["status"]!="ready":
-        raise ValueError("Reviewed Grocy transition requires the exact running image and connected Kopia")
-    change(job,state="running",total=6,completed=0,stage="Download reviewed Grocy image")
-    subprocess.run(["docker","pull",GROCY_REFERENCE],capture_output=True,check=True,timeout=900)
-    exact_local_image(GROCY_REFERENCE,GROCY_TARGET)
-    exact_local_image(GROCY_PREVIOUS,GROCY_PREVIOUS)
-    if grocy_update_offer()["status"]!="ready":
-        raise ValueError("Grocy identity changed before backup")
-    change(job,completed=1,stage="Stop Grocy for consistent backup")
-    selected=False
-    stopped=False
-    try:
-        run(job,"grocy","stop","--timeout","60")
-        stopped=True
-        if not cleanly_stopped("grocy"):
-            raise RuntimeError("Clean Grocy shutdown not confirmed")
-        change(job,completed=2,stage="Create protected Grocy backup")
-        sid=native_snapshot("grocy",protect=True)
-        log(job,"\nProtected pre-update Grocy snapshot: "+sid+"; verification pending.\n")
-        verify_snapshot(job,"grocy",snapshot_override=sid)
-        _,stats=read_snapshot_manifest(SNAPSHOT_SOURCES["grocy"],sid)
-        if stats.get("aftergrid_pinned") is not True or not cleanly_stopped("grocy"):
-            raise RuntimeError("Grocy backup or shutdown no longer confirmed")
-        change(job,completed=4,stage="Select reviewed image and start Grocy")
-        exact_local_image(GROCY_REFERENCE,GROCY_TARGET)
-        with db() as conn:
-            conn.execute("INSERT INTO update_preparations(job,request,evidence) VALUES (?,?,?)",
-                         (job,"{}",json.dumps({"image":GROCY_TARGET,"previous":GROCY_PREVIOUS,"snapshot_id":sid})))
-        selected=True
-        # The durable selection precedes recreation. Never downgrade a
-        # potentially migrated database on failure.
-        run(job,"grocy","up","-d","--wait","--wait-timeout","90","--pull","never")
-        wait_ready("grocy")
-        row,=version_report("grocy")["services"]
-        if row["installed_image_ids"]!=[GROCY_TARGET] or row["configured_image"]!=GROCY_REFERENCE:
-            raise RuntimeError("Grocy target image not confirmed")
-        change(job,completed=6,state="succeeded",stage="Grocy updated; protected backup verified")
-    except Exception:
-        if selected:
-            log(job,"\nUpdate not confirmed. Keep the reviewed image selection; do not downgrade migrated data. Recover matching prior image and protected snapshot with host support.\n")
-        elif stopped:
-            run(job,"grocy","start")
-            wait_ready("grocy")
-        raise
+def native_module_update(job,ident):
+    with db() as conn:
+        request=json.loads(conn.execute("SELECT request FROM update_preparations WHERE job=?",(job,)).fetchone()["request"])
+    if set(request)!={"version","backup"} or type(request["backup"]) is not bool:
+        raise ValueError("Invalid saved update request")
+    target=module_update_target(ident,request["version"])
+    if request["backup"] and not update_backup_supported(ident):
+        raise ValueError("Managed backup unavailable for this application")
+    change(job,state="running",total=3,completed=0,stage="Download upstream image")
+    # Pull the candidate with native Compose before replacing the selected
+    # image or stopping any application. Temporary file contains only a
+    # fixed publisher/tag, never a caller-supplied Compose definition.
+    with tempfile.TemporaryDirectory(dir=STATE) as temp:
+        path=Path(temp)/"image.json"
+        path.write_text(json.dumps({"services":{ident:{"image":target}}}))
+        run(job,ident,"pull",image_override=path)
+    if request["backup"]:
+        if ident in SNAPSHOT_SOURCES:snapshot_application(job,ident,finalize=False)
+        if ident in CONTENT_SOURCES:content_snapshot(job,ident,finalize=False)
+        log(job,"\nRequested Kopia backup completed; restore is not verified. Snapshot IDs are in this job log.\n")
+    else:
+        log(job,"\nAdministrator chose to update without a new backup.\n")
+    if module_update_target(ident,request["version"])!=target:
+        raise ValueError("Configured image changed before update")
+    change(job,total=3,completed=1,stage="Recreate application")
+    # Persist before recreation so a restart never silently downgrades
+    # potentially migrated data. Upstream owns migrations and recovery.
+    with db() as conn:
+        conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps({"image":target}),job))
+    run(job,ident,"up","-d","--wait","--wait-timeout","90","--pull","never","--no-build")
+    change(job,completed=2,stage="Check application readiness")
+    wait_ready(ident)
+    row,=version_report(ident)["services"]
+    if row["configured_image"]!=target or row["comparison"]!="matches local target":
+        raise RuntimeError("Updated image not confirmed; inspect application logs")
+    change(job,completed=3,state="succeeded",stage="Application updated")
 
 
-def command(ident, *args):
+def command(ident, *args, image_override=None):
     if ident not in catalog():
         raise ValueError("Unknown module")
     directory = MODULES / ident
@@ -389,9 +367,8 @@ def command(ident, *args):
         cmd.extend(("--file",str(override)))
         if args and args[0] in {"pull","build"}:raise ValueError("Offline recovery forbids image downloads and builds")
         if args and args[0]=="up":args=(*args,"--no-build")
-    elif ident=="grocy":
-        override=grocy_override()
-        if override:cmd.extend(("--file",str(override)))
+    elif image_override is not None:
+        cmd.extend(("--file",str(image_override)))
     elif ident=="kiwix":
         hold=kiwix_rollback_override()
         if hold:
@@ -412,6 +389,9 @@ def command(ident, *args):
                     if "--pull" not in args or args[args.index("--pull")+1]!="never":
                         raise ValueError("Portable reader requires no-pull startup")
                     if "--no-build" not in args:args=(*args,"--no-build")
+    if not RECOVERY_OFFLINE and image_override is None and cmd.count("--file")==1:
+        override=module_image_override(ident)
+        if override:cmd.extend(("--file",str(override)))
     return [*cmd,*args]
 
 def module_secrets(ident, create=False):
@@ -526,6 +506,7 @@ def init():
             ON jobs(module) WHERE state IN ('queued','running');
         """)
         conn.execute("UPDATE jobs SET state='interrupted',stage='Worker restarted; inspect service and retry' WHERE state='running'")
+        conn.execute("UPDATE jobs SET state='interrupted',stage='Retired update pilot; inspect historical record' WHERE state='queued' AND action IN ('grocy-update','guarded-update','prepare-update','resolve-rollback')")
 
 def unresolved_guarded_update(conn,exclude=0):
     row=conn.execute("SELECT j.id,j.state,p.evidence FROM jobs j LEFT JOIN update_preparations p ON p.job=j.id WHERE j.module='kiwix' AND j.action='guarded-update' AND j.id!=? ORDER BY j.id DESC LIMIT 1",(exclude,)).fetchone()
@@ -550,14 +531,11 @@ def kiwix_lifecycle_admission(ident,action):
         raise ValueError("Unresolved guarded reader update; inspect recovery evidence before lifecycle changes")
 
 
-def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=False):
+def enqueue(ident, action, source_job=None, protect=False, *, version=None, backup=None):
     community_admission(ident,action)
     if RECOVERY_CORE_ONLY:raise ValueError("Core-only recovery disables module actions")
     if RECOVERY_OFFLINE:offline_admission(ident,action)
     kiwix_lifecycle_admission(ident,action)
-    grocy_update_admission(ident,action)
-    if action=="grocy-update" and (ident!="grocy" or backup_confirmed is not True or grocy_update_offer()["status"]!="ready"):
-        raise ValueError("Confirm reviewed Grocy update and protected backup")
     manifest = catalog().get(ident)
     if not manifest or action not in ACTIONS:
         raise ValueError("Unsupported module or action")
@@ -567,8 +545,10 @@ def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=Fals
         raise ValueError("Application snapshot not yet supported")
     if action in ("initialize-repository","core-snapshot","core-verify-snapshot","worker-snapshot","worker-verify-snapshot","recovery-manifest") and ident!="kopia":
         raise ValueError("Kopia-only action")
-    if action == "update" and (backup_confirmed is not True or ident in {"routing","grocy"}):
-        raise ValueError("Update requires backup confirmation and a supported module")
+    if action=="update":
+        if type(backup) is not bool or not isinstance(version,str) or (backup and not update_backup_supported(ident)):
+            raise ValueError("Select a stable version and backup choice")
+        module_update_target(ident,version)
     if action in ROUTING_ACTIONS and ident != "routing":
         raise ValueError("Routing-only action")
     if action in {"share","unshare"} and not manifest.get("lan_shareable"):
@@ -602,6 +582,7 @@ def enqueue(ident, action, backup_confirmed=False, source_job=None, protect=Fals
         if source_job is not None:
             conn.execute("INSERT INTO exact_verifications(job,source_job) VALUES (?,?)",(cursor.lastrowid,source_job))
         if protect:conn.execute("INSERT INTO protected_snapshots(job) VALUES (?)",(cursor.lastrowid,))
+        if action=="update":conn.execute("INSERT INTO update_preparations(job,request) VALUES (?,?)",(cursor.lastrowid,json.dumps({"version":version,"backup":backup})))
         return cursor.lastrowid
 
 def enqueue_batch(token, selection):
@@ -627,7 +608,6 @@ def enqueue_batch(token, selection):
         for ident in selection:
             community_admission(ident,"install")
             kiwix_lifecycle_admission(ident,"install")
-            grocy_update_admission(ident,"install")
         ids = []
         for ident in selection:
             cursor = conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES (?,'install','queued','Queued',?)",
@@ -729,7 +709,7 @@ def community_effective_command(ident,env,args,*,recovery_row=None):
     return [*prefix,*args],community_policy.canonical(effective).encode("utf-8")
 
 
-def run(job, ident, *args):
+def run(job, ident, *args, image_override=None):
     # Fixed argv, no shell, no arbitrary parameters from the browser.
     env=compose_env(ident,create=not RECOVERY_OFFLINE)
     if ident.startswith("community-"):
@@ -742,7 +722,7 @@ def run(job, ident, *args):
             proc=subprocess.Popen(argv,env=env,stdin=stream,stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT,text=True,errors="replace",bufsize=1)
     else:
-        proc=subprocess.Popen(command(ident,*args),env=env,stdout=subprocess.PIPE,
+        proc=subprocess.Popen(command(ident,*args,**({"image_override":image_override} if image_override is not None else {})),env=env,stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT,text=True,errors="replace",bufsize=1)
     private_values = module_secrets(ident)
     timer = threading.Timer(1800, proc.kill)
@@ -962,7 +942,7 @@ def native_snapshot_source(source,seconds=300,protect=False):
         if stats.get("aftergrid_pinned") is not True:raise RuntimeError("Native snapshot protection not confirmed")
     return value["id"]
 
-def snapshot_application(job,ident,protect=False):
+def snapshot_application(job,ident,protect=False,*,finalize=True):
     if ident not in SNAPSHOT_SOURCES:raise ValueError("Unsupported snapshot application")
     change(job,state="running",total=4,completed=0,stage="Check repository and application")
     if kopia_status()["connection"]!="connected":raise RuntimeError("Connect Kopia repository first")
@@ -989,7 +969,7 @@ def snapshot_application(job,ident,protect=False):
                 log(job,"\nApplication running again.\n")
             except Exception:
                 raise RuntimeError("Application restart not confirmed; inspect and start manually") from None
-    change(job,completed=4,state="succeeded",stage="Snapshot reported complete; restore not verified")
+    if finalize:change(job,completed=4,state="succeeded",stage="Snapshot reported complete; restore not verified")
 
 CONTENT_SOURCES={"kiwix":"/source/content/kiwix","maps":"/source/content/maps",
                  "routing":"/source/content/routing","media":"/source/content/media"}
@@ -1002,7 +982,7 @@ def content_guard(action,job):
     except (OSError,subprocess.SubprocessError):
         raise RuntimeError("Content maintenance guard refused; finish downloads or inspect interrupted maintenance") from None
 
-def content_snapshot(job,ident,protect=False):
+def content_snapshot(job,ident,protect=False,*,finalize=True):
     if ident not in CONTENT_SOURCES:raise ValueError("Unsupported content source")
     change(job,state="running",total=3,completed=0,stage="Check repository and content maintenance")
     if kopia_status()["connection"]!="connected":raise RuntimeError("Connect Kopia repository first")
@@ -1015,7 +995,7 @@ def content_snapshot(job,ident,protect=False):
     finally:
         change(job,stage="Release content maintenance guard")
         content_guard("end",job)
-    change(job,completed=3,state="succeeded",stage="Content snapshot complete; repository verification pending")
+    if finalize:change(job,completed=3,state="succeeded",stage="Content snapshot complete; repository verification pending")
 
 def latest_content_snapshot(ident,source_job=None):
     with db() as conn:
@@ -1614,18 +1594,11 @@ def worker_export_checksum(source_job):
     if not match:raise RuntimeError("Worker snapshot has no recorded export digest; create a new managed snapshot")
     return match.group(1)
 
-def verify_snapshot(job,ident,exact_source_job=None,*,snapshot_override=None):
+def verify_snapshot(job,ident,exact_source_job=None):
     if ident not in {"core","worker"} and ident not in SNAPSHOT_SOURCES:raise ValueError("Unsupported restore verification")
-    if snapshot_override is not None:
-        if ident!="grocy" or exact_source_job is not None or not re.fullmatch(r"[a-f0-9]{32,64}",snapshot_override):
-            raise ValueError("Invalid internal Grocy verification")
-    def progress(**fields):
-        if snapshot_override is not None:
-            if "stage" in fields:change(job,stage=fields["stage"])
-        else:change(job,**fields)
-    progress(state="running",total=4,completed=0,stage="Locate latest managed snapshot")
+    change(job,state="running",total=4,completed=0,stage="Locate latest managed snapshot")
     if kopia_status()["connection"]!="connected":raise RuntimeError("Connect Kopia repository first")
-    source_job,snapshot_id=(job,snapshot_override) if snapshot_override is not None else (managed_snapshot_record(ident) if exact_source_job is None else managed_snapshot_record(ident,exact_source_job))
+    source_job,snapshot_id=managed_snapshot_record(ident) if exact_source_job is None else managed_snapshot_record(ident,exact_source_job)
     expected_checksum=worker_export_checksum(source_job) if ident=="worker" else None
     root=restore_manifest(ident,snapshot_id)
     # Each verification gets a new private directory, never a live data mount.
@@ -1634,14 +1607,14 @@ def verify_snapshot(job,ident,exact_source_job=None,*,snapshot_override=None):
     def execute(*args,timeout=20):
         return subprocess.run(command("kopia","exec","-T","kopia",*args),env=env,
                               capture_output=True,timeout=timeout,check=True).stdout
-    progress(completed=1,stage="Prepare private restore directory")
+    change(job,completed=1,stage="Prepare private restore directory")
     try:
         execute("/bin/sh","-c",'test -d /restore && test ! -L /restore && umask 077 && mkdir "$1"',"restore-target",target)
         log(job,"\nIsolated restore directory: "+target+"\n")
-        progress(completed=2,stage="Restore managed snapshot into isolated storage")
+        change(job,completed=2,stage="Restore managed snapshot into isolated storage")
         execute("timeout","--kill-after=10s","300s","/bin/kopia","restore","--no-overwrite-files",
                 "--no-overwrite-symlinks","--no-ignore-permission-errors",root,target+"/data",timeout=330)
-        progress(completed=3,stage="Verify restored application data")
+        change(job,completed=3,stage="Verify restored application data")
         if ident=="worker":
             marker=execute("/bin/sh","-c",
                 'p="$1/data"; f="$p/job-id"; test -d "$1" && test ! -L "$1" && test -d "$p" && test ! -L "$p" && test -f "$f" && test ! -L "$f" && test "$(stat -c %s "$f")" -le 19 && cat "$f"',
@@ -1708,7 +1681,7 @@ def verify_snapshot(job,ident,exact_source_job=None,*,snapshot_override=None):
                 result+="; content metadata verified" if has_metadata else "; legacy export without content metadata evidence"
     except (OSError,subprocess.SubprocessError,ValueError):
         raise RuntimeError("Isolated restore or application data check failed; inspect private restore directory") from None
-    if exact_source_job is not None or snapshot_override is not None:
+    if exact_source_job is not None:
         # Only the exclusively created verification directory. Successful
         # scheduled restores must not accumulate private data indefinitely.
         # Failed verification retains its directory for inspection.
@@ -1719,7 +1692,7 @@ def verify_snapshot(job,ident,exact_source_job=None,*,snapshot_override=None):
     log(job,"\nSnapshot "+snapshot_id+" restored; "+result+". Native application startup not tested.\n")
     if ident=="homebox":log(job,"Homebox worker API-key pepper is outside this snapshot; exact recovery not verified.\n")
     if ident=="meshmonitor":log(job,"MeshMonitor generated credentials are outside this snapshot; exact recovery not verified.\n")
-    progress(completed=4,state="succeeded",stage="Isolated restore and application data check passed")
+    change(job,completed=4,state="succeeded",stage="Isolated restore and application data check passed")
 
 
 def backup_sources(config, root):
@@ -1827,7 +1800,7 @@ def version_report(ident):
         raise RuntimeError("Local Docker image information unavailable") from None
     with db() as conn:
         history=[dict(r) for r in conn.execute("SELECT id,state,stage,created FROM jobs WHERE module=? AND action='update' ORDER BY id DESC LIMIT 10",(ident,))]
-    return {"module":ident,"services":result,"registry_checked":False,"manual_update_supported":ident!="routing","history":history}
+    return {"module":ident,"services":result,"registry_checked":False,"manual_update_supported":ident in NATIVE_RELEASE_IMAGES and ident!="routing","history":history}
 
 def registry_config_digest(target, platform, read):
     """Resolve a reviewed reference to one image config, never a layer pull."""
@@ -1940,9 +1913,9 @@ def native_release_reference(ident,version,configured):
 
 
 def native_release_image_report(ident,version):
-    """No pull or approval; observe platform-specific registry metadata only."""
+    """Check a fixed publisher tag; never pull or mutate a container here."""
     result={"status":"unavailable","platform":None,"config_digest":None,
-            "platform_manifest_digest":None,"compatibility_review_required":True,"activation_enabled":False}
+            "platform_manifest_digest":None,"update_available":False,"backup_supported":False}
     if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
         return {**result,"status":"recovery_disabled"}
     if ident not in NATIVE_RELEASE_IMAGES:
@@ -1964,670 +1937,16 @@ def native_release_image_report(ident,version):
             config,selected=registry_config_digest(target,platform,read)
             result.update(status="available" if selected else "platform_unconfirmed",
                           config_digest=config,platform_manifest_digest=selected,checked_reference=target)
+            try:
+                result["update_available"]=module_update_target(ident,version)==target
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError,sqlite3.Error,subprocess.SubprocessError):
+                result["update_available"]=False
+            result["backup_supported"]=update_backup_supported(ident)
         except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError,RuntimeError):
             pass
         return result
     finally:
         REGISTRY_LOCK.release()
-
-IMAGE_ID_PATTERN=r"sha256:[a-f0-9]{64}"
-
-def approved_update_candidate(ident):
-    """Repository-owned approval only; no browser-supplied image or tag."""
-    if ident!="kiwix":return None
-    path=MODULES/ident/"update-candidate.json"
-    try:info=path.lstat()
-    except FileNotFoundError:return None
-    if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=8192:
-        raise ValueError("Invalid approved candidate file")
-    value=json.loads(path.read_text())
-    if not isinstance(value,dict) or set(value)!={"format","candidate"} or type(value["format"]) is not int or value["format"]!=1:
-        raise ValueError("Invalid approved candidate file")
-    candidate=value["candidate"]
-    if candidate is None:return None
-    if (not isinstance(candidate,dict) or set(candidate)!={"image","platforms"}
-        or not isinstance(candidate["image"],str)
-        or not re.fullmatch(r"ghcr\.io/kiwix/kiwix-serve:[A-Za-z0-9_.-]{1,100}@"+IMAGE_ID_PATTERN,candidate["image"])
-        or not isinstance(candidate["platforms"],dict) or not 1<=len(candidate["platforms"])<=2):
-        raise ValueError("Invalid approved Kiwix candidate")
-    for platform,entry in candidate["platforms"].items():
-        if (platform not in {"linux/amd64","linux/arm64"} or not isinstance(entry,dict)
-            or set(entry)!={"from","to"} or not isinstance(entry["to"],str) or not re.fullmatch(IMAGE_ID_PATTERN,entry["to"])
-            or not isinstance(entry["from"],list) or not 1<=len(entry["from"])<=16
-            or any(not isinstance(x,str) or not re.fullmatch(IMAGE_ID_PATTERN,x) for x in entry["from"])
-            or len(set(entry["from"]))!=len(entry["from"]) or entry["to"] in entry["from"]):
-            raise ValueError("Invalid candidate platform approval")
-    return candidate
-
-
-def update_eligibility(ident,online=False,own_job=None):
-    """Advisory only: no backup, pull, Compose mutation or update admission."""
-    if ident not in catalog():raise ValueError("Unknown module")
-    if ident=="grocy":
-        offer=grocy_update_offer()
-        return {"module":ident,"guided_update":offer,"status":offer["status"],"blockers":[],"pilot_supported":False,"automatic_execution_enabled":False}
-    result={"module":ident,"pilot_supported":ident=="kiwix","automatic_execution_enabled":False,
-            "registry_checked":False,"status":"unsupported pilot","candidate":None,"blockers":[],
-            "checked_at":int(time.time())}
-    if ident!="kiwix":return result
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
-        result.update(status="blocked",blockers=["Recovery mode disables update checks"])
-        return result
-    try:
-        if kiwix_rollback_override():
-            result.update(status="blocked",blockers=["Previous reader rollback hold; inspect recovery evidence"])
-            return result
-        candidate=approved_update_candidate(ident)
-    except (OSError,ValueError,TypeError):
-        result.update(status="blocked",blockers=["Reviewed candidate file invalid"])
-        return result
-    if candidate is None:
-        result["status"]="no approved update"
-        return result
-    result["candidate"]=candidate["image"]
-    try:
-        local=version_report(ident)
-        services=local["services"]
-        if len(services)!=1 or services[0]["service"]!=ident or services[0]["configured_image"]!=candidate["image"]:
-            raise ValueError("Reviewed candidate does not match single-service Compose target")
-        service=services[0]
-        platform=subprocess.run(["docker","version","--format","{{.Server.Os}}/{{.Server.Arch}}"],
-                                capture_output=True,text=True,timeout=4,check=True).stdout.strip()
-        result.update(platform=platform,installed_image_ids=service["installed_image_ids"],
-                      local_target_image_id=service["local_target_image_id"])
-        approval=candidate["platforms"].get(platform)
-        if approval is None:raise ValueError("Platform not approved")
-        installed=service["installed_image_ids"]
-        result["expected_target_image_id"]=approval["to"]
-        if installed==[approval["to"]]:
-            result["status"]="matches approved target"
-            return result
-        if len(installed)!=1 or installed[0] not in approval["from"]:
-            result["blockers"].append("Installed image is not an approved starting point")
-        if state(ident)!="running":result["blockers"].append("Reader must be running and ready")
-        with db() as conn:
-            if conn.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running') AND id!=? LIMIT 1",(own_job or 0,)).fetchone():
-                result["blockers"].append("Worker jobs active")
-            last=conn.execute("SELECT state FROM jobs WHERE module=? AND action='update' AND id!=? ORDER BY id DESC LIMIT 1",(ident,own_job or 0)).fetchone()
-            if unresolved_guarded_update(conn,own_job or 0) or (last and last["state"] in {"failed","interrupted"}):result["blockers"].append("Unresolved previous update outcome")
-        if kopia_status()["connection"]!="connected":result["blockers"].append("Connect Kopia repository first")
-        if result["blockers"]:
-            result["status"]="blocked"
-            return result
-        if not online:
-            result["status"]="registry check required"
-            return result
-        registry=registry_report(ident)
-        result["registry_checked"]=True
-        result["registry_config_digest"]=registry.get("registry_config_digest")
-        result["platform_manifest_digest"]=registry.get("platform_manifest_digest")
-        if registry.get("registry_config_digest") is None:
-            result.update(status="registry unavailable",blockers=["Registry identity not confirmed"])
-        elif (registry.get("configured_image")!=candidate["image"] or registry.get("platform")!=platform
-              or registry.get("installed_image_ids")!=installed or registry["registry_config_digest"]!=approval["to"]
-              or not registry.get("platform_manifest_digest")):
-            result.update(status="blocked",blockers=["Registry or installed image identity differs from reviewed platform approval"])
-        else:result["status"]="reviewed candidate confirmed"
-    except (OSError,ValueError,TypeError,KeyError,RuntimeError,sqlite3.Error,subprocess.SubprocessError):
-        result.update(status="blocked",blockers=["Local or registry eligibility evidence unavailable or invalid"])
-    return result
-
-
-def validate_update_preparation(value):
-    if (not isinstance(value,dict) or set(value)!={"candidate","platform","previous_image_id","target_image_id"}
-        or not isinstance(value["candidate"],str)
-        or not re.fullmatch(r"ghcr\.io/kiwix/kiwix-serve:[A-Za-z0-9_.-]{1,100}@"+IMAGE_ID_PATTERN,value["candidate"])
-        or value["platform"] not in {"linux/amd64","linux/arm64"}
-        or any(not isinstance(value[k],str) or not re.fullmatch(IMAGE_ID_PATTERN,value[k]) for k in ("previous_image_id","target_image_id"))
-        or value["previous_image_id"]==value["target_image_id"]):
-        raise ValueError("Invalid reviewed transition")
-    return value
-
-
-def enqueue_update_preparation(value,guarded=False):
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or "kiwix" not in catalog():raise ValueError("Update preparation unavailable")
-    value=validate_update_preparation(value)
-    if kiwix_rollback_override():raise ValueError("Reader rollback hold")
-    candidate=approved_update_candidate("kiwix")
-    approval=candidate["platforms"].get(value["platform"]) if candidate else None
-    if (not approval or candidate["image"]!=value["candidate"] or approval["to"]!=value["target_image_id"]
-        or value["previous_image_id"] not in approval["from"]):
-        raise ValueError("No matching approved transition")
-    with db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        if conn.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running') LIMIT 1").fetchone():
-            raise sqlite3.IntegrityError("Worker busy")
-        if guarded:
-            prior=conn.execute("SELECT state FROM jobs WHERE module='kiwix' AND action='update' ORDER BY id DESC LIMIT 1").fetchone()
-            if unresolved_guarded_update(conn) or (prior and prior["state"] in {"failed","interrupted"}):raise ValueError("Unresolved update outcome")
-        row=conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES ('kiwix',?,'queued','Queued',?)",("guarded-update" if guarded else "prepare-update",int(time.time())))
-        conn.execute("INSERT INTO update_preparations(job,request) VALUES (?,?)",(row.lastrowid,json.dumps(value,sort_keys=True)))
-        return row.lastrowid
-
-
-def check_preparation_identity(job,expected,online):
-    result=update_eligibility("kiwix",online=online,own_job=job)
-    if (result["status"]!=("reviewed candidate confirmed" if online else "registry check required")
-        or result.get("candidate")!=expected["candidate"] or result.get("platform")!=expected["platform"]
-        or result.get("installed_image_ids")!=[expected["previous_image_id"]]
-        or result.get("expected_target_image_id")!=expected["target_image_id"]):
-        raise RuntimeError("Approved update identity or admission changed; inspect eligibility")
-    # Check the installed old image by ID, not a mutable tag.
-    try:
-        raw=subprocess.run(["docker","image","inspect","--format","{{json .Id}}",expected["previous_image_id"]],
-                           capture_output=True,text=True,timeout=5,check=True).stdout
-        if json.loads(raw)!=expected["previous_image_id"]:raise ValueError("Image changed")
-    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
-        raise RuntimeError("Previous Docker image unavailable") from None
-    return result
-
-
-PREVIOUS_IMAGE_LIMIT=4*1024**3
-
-def verify_previous_archive(folder,image_id):
-    """Verify archive identity and saved checksum without extracting files."""
-    if not isinstance(image_id,str) or not re.fullmatch(IMAGE_ID_PATTERN,image_id):
-        raise ValueError("Invalid previous image ID")
-    folder=Path(folder)
-    if not stat.S_ISDIR(folder.lstat().st_mode) or folder.stat().st_mode&0o077:
-        raise ValueError("Invalid previous image directory")
-    archive=folder/"image.tar"
-    metadata=folder/"image.json"
-    for path,limit in ((archive,PREVIOUS_IMAGE_LIMIT),(metadata,4096)):
-        info=path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_mode&0o077 or not 0<info.st_size<=limit:
-            raise ValueError("Invalid private image archive")
-    value=json.loads(metadata.read_text())
-    if (not isinstance(value,dict) or set(value)!={"format","image_id","sha256","bytes"}
-        or type(value["format"]) is not int or value["format"]!=1 or value["image_id"]!=image_id
-        or type(value["bytes"]) is not int or value["bytes"]!=archive.stat().st_size
-        or not isinstance(value["sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",value["sha256"])):
-        raise ValueError("Previous image metadata mismatch")
-    with archive.open("rb") as stream:
-        if hashlib.file_digest(stream,"sha256").hexdigest()!=value["sha256"]:
-            raise ValueError("Previous image archive checksum mismatch")
-    with tarfile.open(archive,"r:") as bundle:
-        def read_member(name,limit):
-            matches=[m for m in bundle.getmembers() if m.name==name]
-            if len(matches)!=1 or not matches[0].isfile() or not 0<matches[0].size<=limit:
-                raise ValueError("Invalid image archive member")
-            with bundle.extractfile(matches[0]) as stream:return stream.read(limit+1)
-        manifest=json.loads(read_member("manifest.json",1024*1024))
-        if not isinstance(manifest,list) or len(manifest)!=1 or not isinstance(manifest[0],dict):
-            raise ValueError("Expected a single saved image")
-        config=manifest[0].get("Config")
-        if not isinstance(config,str) or not re.fullmatch(r"(?:blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)",config):
-            raise ValueError("Invalid image config member")
-        if "sha256:"+hashlib.sha256(read_member(config,4*1024*1024)).hexdigest()!=image_id:
-            raise ValueError("Saved image config identity mismatch")
-    return value
-
-
-def preserve_previous_image(image_id):
-    """Private native archive per exact prior Kiwix image, not an off-host backup."""
-    if not isinstance(image_id,str) or not re.fullmatch(IMAGE_ID_PATTERN,image_id):
-        raise ValueError("Invalid previous image ID")
-    root=STATE/"previous-images"
-    root.mkdir(mode=0o700,exist_ok=True)
-    if not stat.S_ISDIR(root.lstat().st_mode) or root.stat().st_mode&0o077:
-        raise RuntimeError("Invalid previous image storage")
-    target=root/("kiwix-"+image_id.split(":")[1])
-    if target.exists() or target.is_symlink():
-        try:return verify_previous_archive(target,image_id)
-        except (OSError,ValueError,TypeError,tarfile.TarError):
-            raise RuntimeError("Existing previous image archive invalid; inspect before retry") from None
-    try:
-        raw=subprocess.run(["docker","image","inspect","--format","{{json .Size}}",image_id],
-                           capture_output=True,text=True,timeout=5,check=True).stdout
-        size=json.loads(raw)
-        if type(size) is not int or not 0<size<=PREVIOUS_IMAGE_LIMIT//2:
-            raise ValueError("Image size exceeds preservation limit")
-        if shutil.disk_usage(root).free<2*size+512*1024**2:
-            raise ValueError("Insufficient free space to preserve previous image")
-        with tempfile.TemporaryDirectory(prefix=".kiwix-",dir=root) as tmp:
-            stage=Path(tmp)
-            archive=stage/"image.tar"
-            archive.touch(mode=0o600,exist_ok=False)
-            # Bound streamed output before writing it; never extract image members.
-            with archive.open("wb") as out:
-                with subprocess.Popen(["docker","image","save",image_id],stdout=subprocess.PIPE,
-                                      stderr=subprocess.DEVNULL) as proc:
-                    timer=threading.Timer(900,proc.kill)
-                    timer.start()
-                    try:
-                        count=0
-                        while chunk:=proc.stdout.read(1024*1024):
-                            count+=len(chunk)
-                            if count>PREVIOUS_IMAGE_LIMIT:raise ValueError("Saved image exceeds preservation limit")
-                            out.write(chunk)
-                        if proc.wait()!=0 or not count:raise RuntimeError("Native image save failed")
-                    finally:
-                        timer.cancel()
-                        if proc.poll() is None:proc.kill();proc.wait()
-                out.flush()
-                os.fsync(out.fileno())
-            with archive.open("rb") as stream:digest=hashlib.file_digest(stream,"sha256").hexdigest()
-            metadata={"format":1,"image_id":image_id,"sha256":digest,"bytes":count}
-            fd=os.open(stage/"image.json",os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-            with os.fdopen(fd,"w") as stream:
-                json.dump(metadata,stream,sort_keys=True)
-                stream.flush()
-                os.fsync(stream.fileno())
-            verify_previous_archive(stage,image_id)
-            directory=os.open(stage,os.O_DIRECTORY)
-            try:os.fsync(directory)
-            finally:os.close(directory)
-            if target.exists() or target.is_symlink():raise ValueError("Previous image archive appeared concurrently")
-            os.rename(stage,target)
-            directory=os.open(root,os.O_DIRECTORY)
-            try:os.fsync(directory)
-            finally:os.close(directory)
-        return metadata
-    except (OSError,ValueError,TypeError,RuntimeError,subprocess.SubprocessError,tarfile.TarError):
-        raise RuntimeError("Previous image preservation failed; inspect storage and Docker before retry") from None
-
-
-def kiwix_catalog_sample():
-    """Bounded native reader probe; no arbitrary URLs, redirects or proxy."""
-    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),KopiaNoRedirect())
-    try:
-        with opener.open("http://aftergrid-kiwix:8080/catalog/v2/entries",timeout=10) as response:
-            if response.status!=200:raise ValueError("Catalog unavailable")
-            raw=response.read(2*1024*1024+1)
-        if len(raw)>2*1024*1024 or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
-            raise ValueError("Invalid catalog")
-        root=ET.fromstring(raw)
-        ns="{http://www.w3.org/2005/Atom}"
-        if root.tag!=ns+"feed":raise ValueError("Invalid reader feed")
-        ids=sorted(entry.findtext(ns+"id","") for entry in root.findall(ns+"entry"))
-        if not ids or len(ids)>1000 or len(set(ids))!=len(ids) or any(not s or len(s)>512 for s in ids):
-            raise ValueError("Expected nonempty unique catalog sample")
-        return ids
-    except (OSError,ValueError,ET.ParseError):
-        raise RuntimeError("Kiwix native catalog sample unavailable or empty") from None
-
-
-def reader_compose_fingerprint():
-    path=MODULES/"kiwix"/"compose.yaml"
-    info=path.lstat()
-    if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=65536:
-        raise ValueError("Reviewed reader configuration unavailable")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def publish_reader_rollback(image_id):
-    """Persist the old image selection before any restoration Compose up."""
-    tag=rollback_tag(image_id)
-    path=STATE/"kiwix-rollback.json"
-    existing=kiwix_rollback_override()
-    if existing:
-        if existing[1]!=image_id:raise RuntimeError("Different reader rollback hold exists")
-        return existing
-    value={"services":{"kiwix":{"image":tag,"pull_policy":"never"}}}
-    fd,tmp=tempfile.mkstemp(prefix=".kiwix-rollback-",dir=STATE)
-    try:
-        with os.fdopen(fd,"w") as out:
-            json.dump(value,out,sort_keys=True)
-            out.flush()
-            os.fsync(out.fileno())
-        os.link(tmp,path)  # do not overwrite another hold
-        directory=os.open(STATE,os.O_DIRECTORY)
-        try:os.fsync(directory)
-        finally:os.close(directory)
-    finally:Path(tmp).unlink(missing_ok=True)
-    return kiwix_rollback_override()
-
-
-def rollback_reader(job,expected,evidence):
-    """Image-only rollback for the reviewed read-only Kiwix reader."""
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or evidence.get("recreation_attempted") is not True:
-        raise ValueError("Reader rollback unavailable")
-    image=expected["previous_image_id"]
-    if evidence.get("compose_sha256")!=reader_compose_fingerprint():
-        raise RuntimeError("Reader Compose configuration changed; automatic rollback refused")
-    folder=STATE/"previous-images"/("kiwix-"+image.split(":")[1])
-    metadata=verify_previous_archive(folder,image)
-    if metadata!=evidence["previous_image_archive"]:
-        raise RuntimeError("Previous image archive differs from preparation evidence")
-    _,stats=read_snapshot_manifest(CONTENT_SOURCES["kiwix"],evidence["snapshot_id"])
-    if stats.get("aftergrid_pinned") is not True:raise RuntimeError("Protected recovery snapshot unavailable")
-    # Load only the verified local archive. Never pull a recovery image.
-    try:exact_local_image(image,image)
-    except RuntimeError:
-        subprocess.run(["docker","image","load","--input",str(folder/"image.tar")],
-                       capture_output=True,timeout=900,check=True)
-        exact_local_image(image,image)
-    tag=rollback_tag(image)
-    # Reserved deterministic tag; do not overwrite an unexpected image.
-    try:
-        raw=subprocess.run(["docker","image","inspect","--format","{{json .Id}}",tag],
-                           capture_output=True,text=True,timeout=8,check=True).stdout
-        if json.loads(raw)!=image:raise RuntimeError("Unexpected existing rollback image tag")
-    except subprocess.CalledProcessError:
-        subprocess.run(["docker","image","tag",image,tag],capture_output=True,timeout=20,check=True)
-    exact_local_image(tag,image)
-    publish_reader_rollback(image)
-    change(job,stage="Restore exact previous reader without pull or build")
-    run(job,"kiwix","config","-q")
-    run(job,"kiwix","up","-d","--wait","--wait-timeout","90","--pull","never","--no-build")
-    wait_ready("kiwix")
-    services=version_report("kiwix")["services"]
-    if (len(services)!=1 or services[0]["service"]!="kiwix"
-        or services[0]["configured_image"]!=tag or services[0]["installed_image_ids"]!=[image]):
-        raise RuntimeError("Restored reader image identity not confirmed")
-    sample=kiwix_catalog_sample()
-    if hashlib.sha256(json.dumps(sample).encode()).hexdigest()!=evidence["catalog_sample_sha256"]:
-        raise RuntimeError("Restored reader catalog differs from pre-update sample")
-    evidence.update(rollback_status="restored",rollback_image_id=image,rollback_checked_at=int(time.time()))
-
-
-def guarded_compose_update(job,expected,evidence):
-    """Run only the reviewed Compose target under the caller's content guard."""
-    sample=kiwix_catalog_sample()
-    change(job,completed=5,stage="Pull reviewed digest-pinned image")
-    check_preparation_identity(job,expected,True)
-    run(job,"kiwix","config","-q")
-    run(job,"kiwix","pull")
-    result=check_preparation_identity(job,expected,False)
-    if result.get("local_target_image_id")!=expected["target_image_id"]:
-        raise RuntimeError("Pulled image ID does not match reviewed target; no recreation")
-    # Persist verified pre-update evidence and the mutation boundary before
-    # recreation. Failed/interrupted jobs retain it for operator recovery.
-    evidence.update(catalog_sample_before=len(sample),catalog_sample_sha256=hashlib.sha256(json.dumps(sample).encode()).hexdigest(),
-                    compose_sha256=reader_compose_fingerprint(),recreation_attempted=True)
-    with db() as conn:
-        conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps(evidence,sort_keys=True),job))
-    change(job,completed=6,stage="Recreate reviewed Kiwix service")
-    run(job,"kiwix","up","-d","--wait","--wait-timeout","90","--pull","never","--no-build")
-    change(job,completed=7,stage="Verify target image and reader catalog")
-    wait_ready("kiwix")
-    local=version_report("kiwix")
-    services=local["services"]
-    if (len(services)!=1 or services[0]["service"]!="kiwix"
-        or services[0]["configured_image"]!=expected["candidate"]
-        or services[0]["installed_image_ids"]!=[expected["target_image_id"]]):
-        raise RuntimeError("Updated container image identity not confirmed")
-    if kiwix_catalog_sample()!=sample:
-        raise RuntimeError("Updated reader catalog sample differs; inspect preserved recovery evidence")
-    evidence.update(update_performed=True,result_image_id=expected["target_image_id"],catalog_sample_matched=True,
-                    post_update_checked_at=int(time.time()))
-    log(job,"\nReviewed target image and native catalog sample confirmed. Full article retrieval and rollback acceptance remain separate.\n")
-
-
-def prepare_update(job,guarded=False):
-    """Capture new recovery evidence; optionally execute one guarded reader update."""
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:raise ValueError("Update preparation unavailable")
-    with db() as conn:
-        row=conn.execute("SELECT request FROM update_preparations WHERE job=?",(job,)).fetchone()
-    if not row:raise ValueError("Reviewed transition request missing")
-    expected=validate_update_preparation(json.loads(row["request"]))
-    change(job,state="running",total=9 if guarded else 6,completed=0,stage="Recheck approved transition and registry")
-    check_preparation_identity(job,expected,True)
-    source=CONTENT_SOURCES["kiwix"]
-    policy=native_policy_summary("content/kiwix")["policy"]
-    if policy["schedule"]["automatic_policy"] or policy["ignore_identical"] is not False:
-        raise RuntimeError("Review native source scheduling and identical snapshot policy first")
-    change(job,completed=1,stage="Acquire content maintenance")
-    content_guard("begin",job)
-    try:
-        check_preparation_identity(job,expected,False)
-        change(job,completed=2,stage="Capture new protected Kiwix content snapshot")
-        sid=native_snapshot_source(source,seconds=CONTENT_TIMEOUT,protect=True)
-        log(job,"\nPre-update protected snapshot: "+sid+"; verification pending.\n")
-        _,stats=read_snapshot_manifest(source,sid)
-        if stats.get("aftergrid_pinned") is not True:raise RuntimeError("Pre-update native pin not confirmed")
-        change(job,completed=3,stage="Read every file from exact protected snapshot")
-        count=verify_content_manifest(job,sid,stats)
-        _,after=read_snapshot_manifest(source,sid)
-        if after.get("aftergrid_pinned") is not True:raise RuntimeError("Pre-update pin no longer confirmed")
-        check_preparation_identity(job,expected,False)
-        change(job,completed=4,stage="Preserve exact previous Docker image")
-        archive=preserve_previous_image(expected["previous_image_id"])
-        check_preparation_identity(job,expected,False)
-        evidence={**expected,"snapshot_id":sid,"file_objects_read":count,"checked_at":int(time.time()),
-                  "pin_confirmed":True,"verification":"read-only","previous_image_archive":archive,
-                  "update_performed":False,"reusable_authorization":False}
-        if guarded:
-            # Save the recovery evidence before any pull. A failed update must
-            # never imply success or discard a verified prior image archive.
-            evidence["recreation_attempted"]=False
-            with db() as conn:
-                conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps(evidence,sort_keys=True),job))
-            try:
-                guarded_compose_update(job,expected,evidence)
-            except Exception:
-                if evidence.get("recreation_attempted") is True:
-                    evidence["rollback_status"]="attempting"
-                    with db() as conn:
-                        conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps(evidence,sort_keys=True),job))
-                    try:
-                        rollback_reader(job,expected,evidence)
-                        log(job,"\nPrevious reader restored and catalog sample confirmed; update remains failed and paused.\n")
-                    except Exception:
-                        evidence["rollback_status"]="unconfirmed"
-                        log(job,"\nReader rollback not confirmed; inspect local image archive, snapshot and rollback hold before further changes.\n")
-                    finally:
-                        with db() as conn:
-                            conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps(evidence,sort_keys=True),job))
-                raise
-        change(job,completed=8 if guarded else 5,stage="Release content maintenance")
-    finally:
-        content_guard("end",job)
-    with db() as conn:
-        conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps(evidence,sort_keys=True),job))
-    log(job,"\nPrevious image archived: "+expected["previous_image_id"]+("; guarded update verified.\n" if guarded else "; preparation only, no pull or update. Repeat backup and verification inside future guarded update.\n"))
-    change(job,completed=9 if guarded else 6,state="succeeded",stage="Guarded reader update verified" if guarded else "Protected preparation and previous image archive verified; no update performed")
-
-
-def latest_update_preparation():
-    with db() as conn:
-        row=conn.execute("SELECT j.id,j.state,j.action,j.created,p.evidence FROM jobs j JOIN update_preparations p ON p.job=j.id WHERE j.action IN ('prepare-update','guarded-update') ORDER BY j.id DESC LIMIT 1").fetchone()
-    if not row:return None
-    return {"job":row["id"],"state":row["state"],"action":row["action"],"created":row["created"],
-            "evidence":json.loads(row["evidence"]) if row["evidence"] and (row["state"]=="succeeded" or row["action"]=="guarded-update") else None}
-
-
-def reader_hold_resolution(report):
-    """Local advisory only: never clear the hold or authorize another update."""
-    hold=report["rollback_hold"]
-    result={"status":"not applicable","failed_job":None,"base_image":None,
-            "base_matches_rollback":False,"blockers":[],
-            "archive_reverified":False,"pin_reverified":False,"clear_enabled":False}
-    if report["recovery_mode"] or hold["status"] not in {"active","invalid"}:return result
-    result["status"]="blocked"
-    if hold["status"]!="active":
-        result["blockers"].append("Invalid rollback override; inspect host")
-        return result
-    image=hold["image_id"]
-    prior=report["latest_guarded_update"]
-    evidence=prior.get("evidence") if prior else None
-    if prior:result["failed_job"]=prior["id"]
-    if (not prior or prior["state"] not in {"failed","interrupted"} or not isinstance(evidence,dict)
-        or evidence.get("recreation_attempted") is not True
-        or evidence.get("rollback_status")!="restored" or evidence.get("rollback_image_id")!=image
-        or evidence.get("previous_image_id")!=image or evidence.get("pin_confirmed") is not True
-        or not isinstance(evidence.get("snapshot_id"),str)
-        or not re.fullmatch(r"[a-f0-9]{32,64}",evidence["snapshot_id"])
-        or not isinstance(evidence.get("previous_image_archive"),dict)
-        or evidence["previous_image_archive"].get("image_id")!=image):
-        result["blockers"].append("Matching failed update and confirmed rollback evidence required")
-    if report["worker_busy"]:result["blockers"].append("Worker jobs active")
-    services=report["local_images"]
-    if (report["reader_state"]!="running" or not isinstance(services,list) or len(services)!=1
-        or services[0].get("configured_image")!=rollback_tag(image)
-        or services[0].get("installed_image_ids")!=[image]):
-        result["blockers"].append("Exact recovered reader must be running")
-    try:
-        # Inspect the base Compose definition WITHOUT the recovery override.
-        # Never use this command for up, pull or build while the hold exists.
-        folder=MODULES/"kiwix"
-        raw=subprocess.run(["docker","compose","--project-name","aftergrid-kiwix",
-                            "--project-directory",str(folder),"--file",str(folder/"compose.yaml"),
-                            "config","--format","json"],env=compose_env("kiwix"),
-                           capture_output=True,text=True,timeout=8,check=True).stdout
-        definitions=json.loads(raw)["services"]
-        target=definitions["kiwix"]["image"]
-        if (set(definitions)!={"kiwix"} or not isinstance(target,str)
-            or not re.fullmatch(r"ghcr\.io/kiwix/kiwix-serve:[A-Za-z0-9_.-]{1,100}@"+IMAGE_ID_PATTERN,target)):
-            raise ValueError("Base Compose target invalid")
-        result["base_image"]=target
-        exact_local_image(target,image)
-        result["base_matches_rollback"]=True
-    except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
-        result["blockers"].append("Reviewed base Compose target must resolve locally to the recovered image")
-    if not result["blockers"]:
-        result["status"]="local prerequisites met"
-        result["clear_enabled"]=True
-        result["blockers"].append("Explicit archive, pin and catalog re-verification required before removal")
-    return result
-
-
-def reader_update_health(own_job=0):
-    """Read-only local status. No registry request, archive read or job admission."""
-    report={"module":"kiwix","observed_at":int(time.time()),"registry_checked":False,
-            "archive_reverified":False,"automatic_execution_enabled":False,
-            "recovery_mode":RECOVERY_CORE_ONLY or RECOVERY_OFFLINE,
-            "rollback_hold":{"status":"not checked"},"blockers":[]}
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
-        report["blockers"].append("Recovery mode disables update execution")
-    else:
-        try:
-            hold=kiwix_rollback_override()
-            report["rollback_hold"]={"status":"active","image_id":hold[1]} if hold else {"status":"none"}
-            if hold:report["blockers"].append("Previous reader rollback hold; operator review required")
-        except (OSError,ValueError,TypeError):
-            report["rollback_hold"]={"status":"invalid"}
-            report["blockers"].append("Invalid reader rollback hold; inspect host")
-    try:
-        candidate=approved_update_candidate("kiwix")
-        report["approved_candidate"]=candidate["image"] if candidate else None
-        if not candidate:report["blockers"].append("No approved update candidate")
-    except (OSError,ValueError,TypeError):
-        report["approved_candidate"]=None
-        report["blockers"].append("Reviewed candidate file invalid")
-    def attempt(row):
-        if not row:return None
-        result={k:row[k] for k in ("id","action","state","stage","created")}
-        result["evidence"]=None
-        if row["evidence"] and (row["state"]=="succeeded" or row["action"]=="guarded-update"):
-            try:
-                e=json.loads(row["evidence"])
-                if not isinstance(e,dict):raise ValueError("Invalid evidence")
-                # Explicit allowlist; no logs, paths or raw environment.
-                result["evidence"]={k:e[k] for k in ("candidate","platform","previous_image_id","target_image_id",
-                    "snapshot_id","pin_confirmed","verification","file_objects_read","checked_at",
-                    "previous_image_archive","recreation_attempted","update_performed","result_image_id",
-                    "catalog_sample_matched","rollback_status","rollback_image_id","rollback_checked_at","resolution_job","resolution_checked_at") if k in e}
-                archive=result["evidence"].get("previous_image_archive")
-                if isinstance(archive,dict):
-                    result["evidence"]["previous_image_archive"]={k:archive[k] for k in ("image_id","sha256","bytes") if k in archive}
-                elif archive is not None:result["evidence"].pop("previous_image_archive")
-            except (ValueError,TypeError):
-                result["evidence_invalid"]=True
-        return result
-    with db() as conn:
-        for key,action in (("latest_preparation","prepare-update"),("latest_guarded_update","guarded-update"),("latest_manual_update","update")):
-            row=conn.execute("SELECT j.id,j.action,j.state,j.stage,j.created,p.evidence FROM jobs j LEFT JOIN update_preparations p ON p.job=j.id WHERE j.module='kiwix' AND j.action=? ORDER BY j.id DESC LIMIT 1",(action,)).fetchone()
-            report[key]=attempt(row)
-        report["worker_busy"]=bool(conn.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running') AND id!=? LIMIT 1",(own_job,)).fetchone())
-        report["unresolved_guarded_update"]=unresolved_guarded_update(conn)
-    guarded=report["latest_guarded_update"]
-    if report["unresolved_guarded_update"]:
-        report["blockers"].append("Unresolved guarded update; no automatic retry")
-    manual=report["latest_manual_update"]
-    if manual and manual["state"] in {"failed","interrupted"}:
-        report["blockers"].append("Latest manual update requires review")
-    if report["worker_busy"]:report["blockers"].append("Worker jobs active")
-    report["reader_state"]="unavailable"
-    report["local_images"]=None
-    if not RECOVERY_CORE_ONLY:
-        try:
-            report["reader_state"]=state("kiwix")
-            services=version_report("kiwix")["services"]
-            if not isinstance(services,list) or len(services)!=1 or services[0]["service"]!="kiwix":
-                raise ValueError("Expected one reviewed reader service")
-            report["local_images"]=services
-        except (RuntimeError,OSError,ValueError,TypeError,KeyError):pass
-        if report["local_images"] is None:
-            report["blockers"].append("Local reader image identity unavailable")
-        elif report["reader_state"]=="running" and len(report["local_images"][0]["installed_image_ids"])!=1:
-            report["blockers"].append("Running reader image identity not confirmed")
-    if report["reader_state"]!="running":report["blockers"].append("Reader not confirmed running and ready")
-    report["rollback_resolution"]=reader_hold_resolution(report)
-    return report
-
-
-def enqueue_reader_resolution(request):
-    if (RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or not isinstance(request,dict)
-        or set(request)!={"failed_job","image_id"} or type(request["failed_job"]) is not int
-        or request["failed_job"]<=0 or not isinstance(request["image_id"],str)
-        or not re.fullmatch(IMAGE_ID_PATTERN,request["image_id"])):
-        raise ValueError("Invalid rollback resolution request")
-    hold=kiwix_rollback_override()
-    if not hold or hold[1]!=request["image_id"]:raise ValueError("Matching rollback hold required")
-    with db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        if conn.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running') LIMIT 1").fetchone():
-            raise sqlite3.IntegrityError("Worker busy")
-        latest=conn.execute("SELECT id,state FROM jobs WHERE module='kiwix' AND action='guarded-update' ORDER BY id DESC LIMIT 1").fetchone()
-        if not latest or latest["id"]!=request["failed_job"] or latest["state"] not in {"failed","interrupted"}:
-            raise ValueError("Matching failed guarded update required")
-        row=conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES ('kiwix','resolve-rollback','queued','Queued',?)",(int(time.time()),))
-        conn.execute("INSERT INTO update_preparations(job,request) VALUES (?,?)",(row.lastrowid,json.dumps(request,sort_keys=True)))
-        return row.lastrowid
-
-
-def resolve_reader_hold(job):
-    if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:raise ValueError("Rollback resolution unavailable")
-    change(job,state="running",total=5,completed=0,stage="Recheck rollback resolution prerequisites")
-    with db() as conn:
-        request=json.loads(conn.execute("SELECT request FROM update_preparations WHERE job=?",(job,)).fetchone()["request"])
-        row=conn.execute("SELECT evidence FROM update_preparations WHERE job=?",(request["failed_job"],)).fetchone()
-        evidence=json.loads(row["evidence"]) if row else None
-    def preflight():
-        report=reader_update_health(job)
-        result=report["rollback_resolution"]
-        if (result["status"]!="local prerequisites met" or result["failed_job"]!=request["failed_job"]
-            or report["rollback_hold"].get("image_id")!=request["image_id"]):
-            raise RuntimeError("Rollback resolution prerequisites not met")
-        return result["base_image"]
-    base=preflight()
-    image=request["image_id"]
-    change(job,completed=1,stage="Acquire content maintenance")
-    content_guard("begin",job)
-    try:
-        if preflight()!=base:raise RuntimeError("Reviewed base changed")
-        fingerprint=reader_compose_fingerprint()
-        folder=STATE/"previous-images"/("kiwix-"+image.split(":")[1])
-        change(job,completed=2,stage="Reverify exact previous image archive")
-        if verify_previous_archive(folder,image)!=evidence["previous_image_archive"]:
-            raise RuntimeError("Previous image archive differs")
-        sid=evidence["snapshot_id"]
-        change(job,completed=3,stage="Reverify protected native snapshot and recovered catalog")
-        _,stats=read_snapshot_manifest(CONTENT_SOURCES["kiwix"],sid)
-        if stats.get("aftergrid_pinned") is not True:raise RuntimeError("Protected recovery snapshot unavailable")
-        verify_content_manifest(job,sid,stats)
-        _,after=read_snapshot_manifest(CONTENT_SOURCES["kiwix"],sid)
-        if after.get("aftergrid_pinned") is not True:raise RuntimeError("Protected recovery snapshot unavailable")
-        sample=kiwix_catalog_sample()
-        if hashlib.sha256(json.dumps(sample).encode()).hexdigest()!=evidence["catalog_sample_sha256"]:
-            raise RuntimeError("Recovered catalog differs from pre-update evidence")
-        if preflight()!=base or reader_compose_fingerprint()!=fingerprint:raise RuntimeError("Reviewed base changed")
-        hold=kiwix_rollback_override()
-        if not hold or hold[1]!=image:raise RuntimeError("Rollback hold changed")
-        # Record intent before removing the override. A crash before successful
-        # job completion leaves the original failed update unresolved.
-        evidence.update(resolution_job=job,resolution_checked_at=int(time.time()))
-        with db() as conn:
-            conn.execute("UPDATE update_preparations SET evidence=? WHERE job=?",(json.dumps(evidence,sort_keys=True),request["failed_job"]))
-        change(job,completed=4,stage="Remove verified local override; no container recreation")
-        hold[0].unlink()
-        fd=os.open(STATE,os.O_DIRECTORY)
-        try:os.fsync(fd)
-        finally:os.close(fd)
-    finally:content_guard("end",job)
-    change(job,completed=5,state="succeeded",stage="Rollback hold resolved; original failed update retained")
-
 
 def ready(ident):
     url = catalog()[ident].get("readiness_url")
@@ -2737,7 +2056,6 @@ def stages(action):
     probe = ("Check application readiness", None)
     return {
         "install": [validate, pull, up, probe],
-        "update": [validate, pull, up, probe],
         "start": [validate, up, probe],
         "restart": [validate, ("Restart containers", ("restart",)), probe],
         "stop": [validate, ("Stop containers", ("stop",))],
@@ -2835,18 +2153,6 @@ def execute(row):
             if ident!="kiwix":raise ValueError("Unsupported reader transfer")
             reader_transfer_job(job,action)
             return
-        if action=="grocy-update":
-            if ident!="grocy":raise ValueError("Unsupported guided update")
-            guided_grocy_update(job)
-            return
-        if action=="resolve-rollback":
-            if ident!="kiwix":raise ValueError("Unsupported rollback resolution")
-            resolve_reader_hold(job)
-            return
-        if action in {"prepare-update","guarded-update"}:
-            if ident!="kiwix" or ident not in catalog():raise ValueError("Unsupported update preparation")
-            prepare_update(job,guarded=action=="guarded-update")
-            return
         if action=="set-retention":
             if ident!="kopia" or ident not in catalog():raise ValueError("Unsupported retention job")
             apply_retention(job)
@@ -2856,7 +2162,9 @@ def execute(row):
         community_admission(ident,action)
         if RECOVERY_OFFLINE:offline_admission(ident,action)
         kiwix_lifecycle_admission(ident,action)
-        grocy_update_admission(ident,action)
+        if action=="update":
+            native_module_update(job,ident)
+            return
         pin_args={}
         if action in {"snapshot","core-snapshot","worker-snapshot","content-snapshot"} and protected_snapshot_requested(job):
             if RECOVERY_OFFLINE or ident=="tak":raise ValueError("Protected capture unavailable")
@@ -2903,8 +2211,6 @@ def execute(row):
             if ident!="kopia":raise ValueError("Kopia-only action")
             initialize_repository(job)
             return
-        if action=="update" and (ident=="routing" or state(ident)!="running"):
-            raise ValueError("Manual update requires a running supported module; routing upgrades need a separate graph migration")
         if action in {"activate-graph","rollback-graph","archive-original","archive-replacement"} and state(ident)!="running":
             raise ValueError("Start the currently selected routing graph before switching")
         steps = routing_steps(action) if action in ROUTING_ACTIONS else stages(action)
@@ -3033,16 +2339,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if ident not in catalog():return self.send_json(404,{"detail":"Unknown module"})
             try:return self.send_json(200,backup_plan(ident))
             except RuntimeError:return self.send_json(503,{"detail":"Reviewed backup sources unavailable"})
-        if self.path=="/update-health/kiwix":
-            try:return self.send_json(200,reader_update_health())
-            except (RuntimeError,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
-                return self.send_json(503,{"detail":"Recorded update health unavailable"})
-        if self.path=="/update-preparation/kiwix":
-            return self.send_json(200,{"latest":latest_update_preparation()})
-        if self.path.startswith("/update-eligibility/"):
-            ident=self.path.removeprefix("/update-eligibility/")
-            if ident not in catalog():return self.send_json(404,{"detail":"Unknown module"})
-            return self.send_json(200,update_eligibility(ident))
         if self.path.startswith("/versions/"):
             ident=self.path.removeprefix("/versions/")
             if ident not in catalog():return self.send_json(404,{"detail":"Unknown module"})
@@ -3094,7 +2390,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(409,{"detail":"Reader transfer refused; check storage and active jobs"})
         if RECOVERY_CORE_ONLY:
             return self.send_json(409,{"detail":"Core-only recovery disables module actions"})
-        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/core-update/cleanup","/jobs", "/jobs/batch", "/registry-check", "/native-release-image-check", "/backup-policy/retention", "/update-eligibility", "/update-preparation", "/guarded-update", "/resolve-rollback"}:
+        if self.path not in {"/core-update/discover","/core-update/prepare","/core-update/apply","/core-update/cleanup","/jobs", "/jobs/batch", "/registry-check", "/native-release-image-check", "/backup-policy/retention"}:
             return self.send_json(404, {"detail": "Unknown endpoint"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -3114,14 +2410,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 try:return self.send_json(202,core_update_request(self.path.rsplit("/",1)[-1],body))
                 except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
                     return self.send_json(409,{"detail":"Reviewed update unavailable or start not confirmed; inspect status"})
-            if self.path=="/resolve-rollback":
-                return self.send_json(202,{"id":enqueue_reader_resolution(body)})
-            if self.path in {"/update-preparation","/guarded-update"}:
-                return self.send_json(202,{"id":enqueue_update_preparation(body,guarded=self.path=="/guarded-update")})
-            if self.path=="/update-eligibility":
-                if not isinstance(body,dict) or set(body)!={"module"} or body["module"]!="kiwix":
-                    raise ValueError("Unsupported update pilot")
-                return self.send_json(200,update_eligibility("kiwix",online=True))
             if self.path=="/backup-policy/retention":
                 return self.send_json(202,{"id":enqueue_retention(body)})
             if self.path == "/native-release-image-check":
@@ -3141,9 +2429,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(202, {"ids": enqueue_batch(body["token"],body["modules"])})
             if not isinstance(body,dict) or not isinstance(body.get("module"),str) or not isinstance(body.get("action"),str):
                 raise ValueError("Invalid request")
-            if body["action"] in {"update","grocy-update"}:
-                if set(body)!={"module","action","backup_confirmed"} or body["backup_confirmed"] is not True:
-                    raise ValueError("Explicit backup confirmation required")
+            if body["action"]=="update":
+                if set(body)!={"module","action","version","backup"} or type(body["backup"]) is not bool or not isinstance(body["version"],str):
+                    raise ValueError("Explicit version and backup choice required")
+                job=enqueue(body["module"],"update",version=body["version"],backup=body["backup"])
+                return self.send_json(202,{"id":job})
             elif set(body)=={"module","action","protect"}:
                 if body["protect"] is not True:raise ValueError("Explicit pin confirmation required")
             elif set(body)=={"module","action","source_job"}:
@@ -3151,7 +2441,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("Invalid source job")
             elif set(body)!={"module","action"}:
                 raise ValueError("Invalid request")
-            job = enqueue(body["module"],body["action"],body.get("backup_confirmed",False),body.get("source_job"),body.get("protect",False))
+            job = enqueue(body["module"],body["action"],source_job=body.get("source_job"),protect=body.get("protect",False))
             self.send_json(202, {"id": job})
         except sqlite3.IntegrityError:
             self.send_json(409, {"detail": "A job is already pending for this module"})

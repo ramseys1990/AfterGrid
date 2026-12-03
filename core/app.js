@@ -51,7 +51,7 @@ function revealResource(target){
   const id=resourceTarget(target);
   if(portalSelection==="resources"&&id)selectResource(id);
 }
-const systemSections=[["core","Updates"],["apps","App health"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
+const systemSections=[["core","Updates"],["health","Backup health"],["coverage","Repository"],["policies","Retention"],["schedules","Schedules"],["recovery","Recovery"],["all","All"]];
 const activitySections=[["install","Installation"],["jobs","Recent jobs"],["all","All"]];
 let systemSelection="core",activitySelection="jobs";
 function syncMaintenanceViews(){
@@ -199,7 +199,7 @@ let searchReturn=null;
 function portalSearchEntries(){
   const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
   entries.push({label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
-  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application update health","system","update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
+  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application updates","system","module-update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
   entries.push(...portalModules.filter(m=>status?.admin||m.accessible).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
   return entries;
 }
@@ -298,7 +298,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("update-health-result").replaceChildren();$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -390,7 +390,7 @@ async function renderModules(){
             catch(e){error(e.message);}
           });service.append(reveal,credentials);
         }
-        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart",...(mod.id==="routing"||mod.id==="grocy"||mod.community_review?[]:["update"]),"uninstall"]:["start","install","stop","uninstall"];
+        const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart","uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
         backupTitle.textContent="Backup source plan";
         const backupButton=document.createElement("button"),backupInfo=document.createElement("div");
@@ -477,7 +477,7 @@ async function renderModules(){
             for(const value of [result.comparison,"Configured reference: "+result.configured_image,
               "Docker platform: "+(result.platform||"unknown"),"Remote image config digest: "+(result.registry_config_digest||"unknown"),
               "Checked: "+new Date(result.checked_at*1000).toLocaleString(),
-              result.digest_pinned?"Digest-pinned reference: a newer release requires a reviewed configuration change.":"Checks the configured tag only, not newer upstream release tags.",
+              result.digest_pinned?"Digest-pinned initial image; use the shared update action for a newer upstream version.":"Checks the configured tag only, not newer upstream release tags.",
               result.detail||"Different digests do not prove a newer or compatible release."]){
               const p=document.createElement("p");p.textContent=value;registryInfo.append(p);
             }
@@ -491,103 +491,6 @@ async function renderModules(){
         imageHeading.textContent="Advanced image information";imageDetails.append(imageHeading,check,info,registry,registryInfo);
         summary.textContent="Application updates";
         versions.append(summary,upstream,releaseInfo,imageDetails);
-        if(mod.id==="kiwix"){
-          const eligibility=document.createElement("div"),localButton=document.createElement("button"),onlineButton=document.createElement("button");
-          localButton.type=onlineButton.type="button";
-          localButton.textContent="Review guarded update eligibility";
-          onlineButton.textContent="Confirm approved candidate with registry (internet)";
-          async function readEligibility(online){
-            if(online&&!await confirmPortalAction("Check the approved candidate's registry identity? No image layers are downloaded or containers changed."))return;
-            localButton.disabled=onlineButton.disabled=true;eligibility.textContent="Checking eligibility…";
-            try{
-              const r=await api("/api/admin/modules/kiwix/update-eligibility",online?{}:undefined);
-              if(!status?.admin||!card.isConnected)return;
-              eligibility.replaceChildren();
-              for(const value of [r.status,"Approved target: "+(r.candidate||"none"),"Registry checked: "+(r.registry_checked?"yes":"no"),...(r.blockers||[]),"Advisory only. No automatic update execution enabled."]){
-                const p=document.createElement("p");p.textContent=value;eligibility.append(p);
-              }
-              if(online&&r.status==="reviewed candidate confirmed"){
-                const prep=document.createElement("button");prep.type="button";prep.textContent="Prepare protected pre-update backup";
-                const guarded=document.createElement("button");guarded.type="button";guarded.textContent="Run guarded approved update";
-                eligibility.append(prep,guarded);
-                guarded.addEventListener("click",async()=>{
-                  if(!await confirmPortalAction("Run the reviewed Kiwix update? A fresh pinned backup, full content verification and prior image archive must succeed first. The reader may be interrupted. If recreation fails, AfterGrid attempts image-only local reader recovery. The update remains failed and paused for review."))return;
-                  guarded.disabled=prep.disabled=true;
-                  try{
-                    const job=await api("/api/admin/modules/kiwix/guarded-update",{candidate:r.candidate,platform:r.platform,previous_image_id:r.installed_image_ids[0],target_image_id:r.expected_target_image_id,confirmed:true});
-                    if(status?.admin&&card.isConnected){eligibility.textContent="Guarded update job "+job.id+" queued. Check installation activity.";await renderJobs();}
-                  }catch(e){if(status?.admin&&card.isConnected)eligibility.textContent=e.message;}
-                  finally{guarded.disabled=prep.disabled=false;}
-                });
-                prep.addEventListener("click",async()=>{
-                  if(!await confirmPortalAction("Create a new pinned Kiwix snapshot and read every file? Content operations are paused during preparation. This may take hours and consume storage. No update will be installed."))return;
-                  prep.disabled=true;
-                  try{
-                    const job=await api("/api/admin/modules/kiwix/update-preparation",{candidate:r.candidate,platform:r.platform,previous_image_id:r.installed_image_ids[0],target_image_id:r.expected_target_image_id,confirmed:true});
-                    if(status?.admin&&card.isConnected){eligibility.textContent="Preparation job "+job.id+" queued. Check installation activity.";await renderJobs();}
-                  }catch(e){if(status?.admin&&card.isConnected)eligibility.textContent=e.message;}
-                  finally{prep.disabled=false;}
-                });
-              }
-              const history=await api("/api/admin/modules/kiwix/update-preparation");
-              if(!status?.admin||!card.isConnected)return;
-              if(history.latest){
-                const p=document.createElement("p"),h=history.latest;
-                p.textContent="Latest "+(h.action||"preparation")+": job "+h.job+" · "+h.state+(h.evidence?" · protected snapshot "+h.evidence.snapshot_id+" · exact content read passed"+(h.evidence.previous_image_archive?" · previous image archive recorded":"")+(h.state==="succeeded"&&h.evidence.update_performed?" · target identity and catalog verified":h.evidence.rollback_status==="restored"?" · previous reader restored; update paused":h.evidence.rollback_status?" · rollback "+h.evidence.rollback_status+"; inspect outcome":h.evidence.recreation_attempted?" · recreation attempted; inspect outcome":" · no recreation recorded"):"");
-                eligibility.append(p);
-              }
-            }catch(e){if(status?.admin&&card.isConnected)eligibility.textContent=e.message;}
-            finally{localButton.disabled=onlineButton.disabled=false;}
-          }
-          localButton.addEventListener("click",()=>readEligibility(false));
-          onlineButton.addEventListener("click",()=>readEligibility(true));
-          const preferences=document.createElement("div"),prefButton=document.createElement("button");
-          prefButton.type="button";prefButton.textContent="Configure future automatic update preference";
-          async function readPreferences(){
-            prefButton.disabled=true;preferences.textContent="Reading update preferences…";
-            try{
-              const report=await api("/api/admin/modules/kiwix/update-preferences");
-              if(!status?.admin||!card.isConnected)return;
-              preferences.replaceChildren();
-              const note=document.createElement("p");
-              note.textContent="Preferences only. Automatic execution is disabled; separate activation will be required after acceptance. Window uses UTC and controls admission, not guaranteed completion.";
-              preferences.append(note);
-              const row=report.preference||{enabled:false,weekday:6,start_minute:120,duration_minutes:120};
-              function control(label,input){
-                const wrap=document.createElement("label");wrap.textContent=label+" ";wrap.append(input);preferences.append(wrap);
-              }
-              const enabled=document.createElement("input");enabled.type="checkbox";enabled.checked=row.enabled;
-              control("Request future automatic updates",enabled);
-              const weekday=document.createElement("select");
-              ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].forEach((day,i)=>{const opt=document.createElement("option");opt.value=i;opt.textContent=day;weekday.append(opt);});
-              weekday.value=row.weekday;control("Day (UTC)",weekday);
-              const start=document.createElement("input");start.type="time";start.required=true;
-              start.value=String(Math.floor(row.start_minute/60)).padStart(2,"0")+":"+String(row.start_minute%60).padStart(2,"0");
-              control("Start (UTC)",start);
-              const duration=document.createElement("input");duration.type="number";duration.min=30;duration.max=360;duration.step=1;duration.required=true;duration.value=row.duration_minutes;
-              control("Duration (minutes)",duration);
-              const save=document.createElement("button");save.type="button";save.textContent="Save preference";save.disabled=report.recovery_mode===true;preferences.append(save);
-              const message=document.createElement("p");preferences.append(message);
-              if(report.window_open)message.textContent="Window open until "+new Date(report.current_window_end*1000).toISOString()+". Execution disabled.";
-              else if(report.next_window_start!==null)message.textContent="Next window: "+new Date(report.next_window_start*1000).toISOString()+". Execution disabled.";
-              save.addEventListener("click",async()=>{
-                if(!start.checkValidity()||!duration.checkValidity())return;
-                const parts=start.value.split(":").map(Number),minute=parts[0]*60+parts[1];
-                if(minute+duration.valueAsNumber>1440){message.textContent="Window must end on the same UTC day.";return;}
-                if(!await confirmPortalAction("Save this preference only? No automatic update will run until separately activated after acceptance."))return;
-                save.disabled=true;
-                try{
-                  await api("/api/admin/modules/kiwix/update-preferences",{enabled:enabled.checked,weekday:Number(weekday.value),start_minute:minute,duration_minutes:duration.valueAsNumber,confirmed:true});
-                  if(status?.admin&&card.isConnected)await readPreferences();
-                }catch(e){if(status?.admin&&card.isConnected)message.textContent=e.message;}
-                finally{save.disabled=false;}
-              });
-            }catch(e){if(status?.admin&&card.isConnected)preferences.textContent=e.message;}
-            finally{prefButton.disabled=false;}
-          }
-          prefButton.addEventListener("click",readPreferences);
-          versions.append(localButton,onlineButton,eligibility,prefButton,preferences);
-        }
         maintenance.append(versions);
         if(mod.shared && mod.lan_url){
           const note=document.createElement("p");note.textContent="LAN URL: "+mod.lan_url+(mod.lan_dns?" — local DNS must point to the server.":" — reserve the server IP for stable links.")+(mod.id==="tak"?" TLS; enroll with the trusted CA.":" HTTP is unencrypted.");service.append(note);
@@ -598,7 +501,7 @@ async function renderModules(){
         }
         if(mod.shared && mod.status!=="not installed")actions.push("unshare");
         else if(mod.share_available&&mod.status==="running")actions.push("share");
-        const controls=document.createElement("div");controls.className="controls";const maintenanceControls=document.createElement("div");maintenanceControls.className="controls";const removalControls=document.createElement("div");removalControls.className="controls";
+        const controls=document.createElement("div");controls.className="controls";const removalControls=document.createElement("div");removalControls.className="controls";
         for(const action of actions){
           const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action;b.addEventListener("click",async()=>{
             if(action==="share"){
@@ -607,13 +510,12 @@ async function renderModules(){
             }
             if(action==="unshare"&&!await confirmPortalAction("Return to loopback-only access? This recreates and starts the application while keeping its data."))return;
             if(action==="uninstall"&&!await confirmPortalAction("Remove this application's containers? Its data will be retained."))return;
-            if(action==="update"&&!await confirmPortalAction("Confirm you have a current application-consistent backup and can restore it. This pulls only the reviewed configured image, may interrupt service, and cannot automatically roll back data migrations. Continue?"))return;
             b.disabled=true;error("");
-            try{await api("/api/admin/modules/"+mod.id+"/"+action,action==="update"?{backup_confirmed:true}:{});await renderJobs();await renderModules();}
+            try{await api("/api/admin/modules/"+mod.id+"/"+action,{});await renderJobs();await renderModules();}
             catch(e){error(e.message);}finally{b.disabled=false;}
-          });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:action==="update"?maintenanceControls:controls).append(b);
+          });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:controls).append(b);
         }
-        service.append(controls);if(maintenanceControls.children.length)maintenance.append(maintenanceControls);
+        service.append(controls);
         if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Remove application containers only. Existing application data is retained.";advanced.append(warning,removalControls);}else advanced.remove();
       }
       for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
@@ -657,7 +559,7 @@ function renderModuleRelease(result,root){
   if(result.comparison==="newer"){
     const review=result.image_review;
     line("Newer upstream release published.");
-    line(result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version?"Reviewed update available. A verified backup is required.":review?.status==="available"?"An image is available for this server. AfterGrid compatibility review is still required."
+    line(review?.update_available?"Update available from the application publisher.":review?.status==="available"?"Image available, but this application is not ready to update."
       :review?.status==="not_reviewed"?"This application's image naming convention is not yet reviewed."
       :"Image availability could not be confirmed. Your installed application is unchanged.");
   }else line(result.comparison==="current"?"Configured version matches the latest upstream release.":"Configured version is ahead of the latest upstream release.");
@@ -669,13 +571,21 @@ function renderModuleRelease(result,root){
   notes.append(heading,body);
   renderReleaseHistory(result,notes,"configured version");
   notes.append(link);root.append(notes);
-  if(result.module==="grocy"&&result.comparison==="newer"&&result.guided_update?.status==="ready"&&result.guided_update.version===result.latest_version){
+  if(result.comparison==="newer"&&result.image_review?.update_available){
     const update=document.createElement("button");update.type="button";update.textContent="Install update";
-    update.addEventListener("click",async()=>{
-      if(!await confirmPortalAction("Update Grocy to "+result.latest_version+"? Grocy will briefly stop while AfterGrid creates and verifies a protected backup. Other applications stay running.", "Install update",update))return;
-      update.disabled=true;
-      try{await api("/api/admin/modules/grocy/guided-update",{confirmed:true});line("Update started. Check Activity for progress.");await renderJobs();}
-      catch(e){line(e.message);update.disabled=false;}
+    update.addEventListener("click",()=>{
+      const choice=document.createElement("div");choice.className="controls";
+      const prompt=document.createElement("p");prompt.textContent="Back up before updating to "+result.latest_version+"? The application will restart. Other applications stay running. Follow the publisher’s upgrade instructions; database changes may not be reversible.";
+      choice.append(prompt);update.hidden=true;
+      const submit=async backup=>{
+        for(const b of choice.querySelectorAll("button"))b.disabled=true;
+        try{await api("/api/admin/modules/"+result.module+"/update",{version:result.latest_version,backup});choice.remove();line("Update started. Check Activity for progress.");await renderJobs();}
+        catch(e){line(e.message);for(const b of choice.querySelectorAll("button"))b.disabled=false;}
+      };
+      if(result.image_review.backup_supported){const b=document.createElement("button");b.textContent="Back up and update";b.onclick=()=>submit(true);choice.append(b);}
+      else {const p=document.createElement("p");p.textContent="Managed backup is unavailable for this application. Use its native backup instructions.";choice.append(p);}
+      const skip=document.createElement("button");skip.textContent="Update without backup";skip.onclick=()=>submit(false);choice.append(skip);
+      const cancel=document.createElement("button");cancel.textContent="Cancel";cancel.onclick=()=>{choice.remove();update.hidden=false;};choice.append(cancel);root.append(choice);
     });root.append(update);
   }
 }
@@ -933,76 +843,6 @@ $("core-update-release-maintenance").addEventListener("click",async event=>{
   await coreUpdateAction(async()=>{
     await api("/api/admin/recovery-maintenance/release",{confirmed:true});
   });
-});
-$("update-health-refresh").addEventListener("click",async()=>{
-  const button=$("update-health-refresh"),root=$("update-health-result");
-  button.disabled=true;root.textContent="Reading local update health…";
-  try{
-    const r=await api("/api/admin/updates/health");
-    if(!status?.admin)return;
-    root.replaceChildren();
-    const line=(parent,value)=>{const p=document.createElement("p");p.textContent=value;parent.append(p);};
-    const date=v=>Number.isFinite(v)?new Date(v*1000).toISOString():"not recorded";
-    line(root,r.automatic_execution_enabled?"Automatic execution active for reviewed candidates.":"Automatic execution disabled; separate activation required.");
-    line(root,"Reader: "+r.reader_state+" · Approved candidate: "+(r.approved_candidate||"none"));
-    line(root,"Rollback hold: "+r.rollback_hold.status+(r.rollback_hold.image_id?" · "+r.rollback_hold.image_id:""));
-    const resolution=r.rollback_resolution;
-    if(resolution&&resolution.status!=="not applicable"){
-      line(root,"Rollback resolution: "+resolution.status);
-      if(resolution.clear_enabled){
-        const resolve=document.createElement("button");resolve.textContent="Verify and resolve rollback hold";
-        resolve.addEventListener("click",async()=>{
-          if(!await confirmPortalAction("Reverify the exact archive, protected snapshot and catalog before removing the override? No image update or data restore will be performed."))return;
-          resolve.disabled=true;
-          try{const job=await api("/api/admin/modules/kiwix/resolve-rollback",{failed_job:resolution.failed_job,image_id:r.rollback_hold.image_id,confirmed:true});line(root,"Resolution queued · #"+job.id);}
-          catch(e){line(root,e.message);resolve.disabled=false;}
-        });root.append(resolve);
-      }
-      if(resolution.base_image)line(root,"Base Compose target: "+resolution.base_image+" · "+(resolution.base_matches_rollback?"matches recovered image locally":"not confirmed to match recovered image"));
-      for(const blocker of resolution.blockers)line(root,"Resolution: "+blocker);
-    }
-    if(r.maintenance_active)line(root,"Recovery maintenance active.");
-    if(r.recovery_mode)line(root,"Recovery mode restricts updates.");
-    for(const blocker of r.blockers)line(root,"Review: "+blocker);
-    for(const s of r.local_images||[]){
-      line(root,"Effective local Compose target: "+s.configured_image);
-      line(root,"Installed image: "+(s.installed_image_ids.join(", ")||"none"));
-    }
-    const pref=r.preferences;
-    if(pref.dispatch)line(root,"Last scheduled admission: "+pref.dispatch.status+(pref.dispatch.job?" · #"+pref.dispatch.job:""));
-    if(pref.release_enabled&&pref.preference?.enabled){
-      const activate=document.createElement("button");activate.textContent=pref.execution_enabled?"Deactivate automatic updates":"Activate automatic updates";
-      activate.addEventListener("click",async()=>{
-        if(!await confirmPortalAction(pref.execution_enabled?"Disable future automatic admissions? Running jobs will continue.":"Allow reviewed Kiwix updates in the configured UTC window, with protected backup and rollback?"))return;
-        activate.disabled=true;
-        try{await api("/api/admin/modules/kiwix/update-activation",{enabled:!pref.execution_enabled,confirmed:true});button.click();}
-        catch(e){line(root,e.message);activate.disabled=false;}
-      });root.append(activate);
-    }
-    if(pref.preference?.enabled){
-      const p=pref.preference,days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
-      line(root,"Future update preference: "+days[p.weekday]+" "+String(Math.floor(p.start_minute/60)).padStart(2,"0")+":"+String(p.start_minute%60).padStart(2,"0")+" UTC · "+p.duration_minutes+" min");
-      line(root,pref.window_open?"Window open until "+date(pref.current_window_end):"Next window: "+date(pref.next_window_start));
-    }else line(root,"Future automatic update preference: disabled");
-    for(const [name,attempt] of [["Latest guarded update",r.latest_guarded_update],["Latest preparation",r.latest_preparation],["Latest manual update",r.latest_manual_update]]){
-      const details=document.createElement("details"),summary=document.createElement("summary");
-      summary.textContent=name+": "+(attempt?attempt.state+" · #"+attempt.id:"none recorded");
-      details.append(summary);root.append(details);
-      if(!attempt)continue;
-      line(details,"Submitted "+date(attempt.created)+" · "+attempt.stage);
-      if(attempt.evidence_invalid)line(details,"Recorded evidence invalid; inspect host.");
-      const e=attempt.evidence;
-      if(!e)continue;
-      if(e.snapshot_id)line(details,"Recorded pre-update snapshot: "+e.snapshot_id+" · "+e.verification+" verification · pin "+(e.pin_confirmed?"recorded":"unconfirmed"));
-      if(e.previous_image_archive)line(details,"Previous archive: "+e.previous_image_archive.image_id+" · "+e.previous_image_archive.bytes+" bytes · checksum "+e.previous_image_archive.sha256);
-      if(e.recreation_attempted)line(details,"Recreation attempted.");
-      if(e.rollback_status)line(details,"Recorded rollback: "+e.rollback_status+" · "+(e.rollback_image_id||"identity not confirmed"));
-      if(attempt.state==="succeeded"&&e.update_performed)line(details,"Result image "+e.result_image_id+" · catalog sample verified.");
-      else if(attempt.action==="guarded-update"&&attempt.state!=="succeeded")line(details,"Update success not confirmed; inspect before further changes.");
-    }
-    line(root,"Recovery evidence is historical; archive and pin are not reverified on refresh. Use the Kiwix application card for explicit online checks and preferences.");
-  }catch(e){if(status?.admin)root.textContent=e.message;}
-  finally{button.disabled=false;}
 });
 $("backup-health-refresh").addEventListener("click",async()=>{
   const button=$("backup-health-refresh"),root=$("backup-health-result");

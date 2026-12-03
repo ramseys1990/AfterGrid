@@ -790,3 +790,11 @@ merge the exact version, commit, archive SHA-256 and source SHA-256 into
 `releases/core-update.json`. The workflow publishes only the matching draft
 and verifies the resulting lightweight tag. No live installation changes
 or unapproved execution are implied by merging the release candidate.
+
+### Superseding design: shared Compose-native module updates
+
+The operator has directed that the bespoke Grocy and other module-specific updater approach be replaced before v1.0.2 publication. Use the existing worker queue and Compose project to pull the selected stable publisher image, recreate the module, and verify startup. Reuse release discovery and existing optional Kopia backup controls. A requested backup failure must not silently continue. The application publisher, not AfterGrid, owns supported migration paths and schema changes. Do not build a general migration engine, maintain an individual approval list for every image version, or promise automatic database rollback. Recovery uses matching prior image/data and upstream guidance. Keep existing installed selections and unrelated content/recovery features intact. Core updates remain separate. This is a design decision, not implementation or acceptance evidence; see the shared updater checklist in ROADMAP.md.
+
+The shared updater replaces the older application pilot implementation described above. Existing historical Kiwix rollback markers are never automatically removed; if one exists, keep the recovered image and inspect the retained job and backup records using advanced host recovery guidance before changing the image. The previous pilot scheduling preference file, job history, backups and image archives are not deleted. The shipped module directory is unchanged for core-update compatibility. An optional backup uses the existing application/content snapshot functions and records snapshot IDs in Activity; a requested backup failure aborts the update. A successful backup is not automatically restore-verified. Use Kopia to restore matching data under the publisher's documented recovery instructions.
+
+A separate application compatibility workflow is no longer part of release acceptance. Use the shared representative lifecycle fixture with both backup choices; this verifies AfterGrid's operation rather than certifying every upstream schema migration.

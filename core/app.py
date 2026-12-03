@@ -34,7 +34,6 @@ try:
     from .content import search_catalog, local_inventory, CatalogUnavailable
     from .content_backup_guard import content_admission
     from .backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
-    from .update_preferences import UpdatePreferences
     from .downloads import Downloads, metadata as zim_metadata
     from .households import Households
     from .inventory import Inventory, InventoryError
@@ -51,7 +50,6 @@ except ImportError:
     from content import search_catalog, local_inventory, CatalogUnavailable
     from content_backup_guard import content_admission
     from backup_schedule import BackupSchedules, SOURCES as SCHEDULE_SOURCES, INTERVALS as SCHEDULE_INTERVALS
-    from update_preferences import UpdatePreferences
     from downloads import Downloads, metadata as zim_metadata
     from households import Households
     from inventory import Inventory, InventoryError
@@ -119,7 +117,6 @@ def create_app(data_dir=None):
     mutation_lock = asyncio.Lock()
     maintenance_path = data / "recovery-maintenance.json"
     schedules = BackupSchedules(data)
-    update_preferences = UpdatePreferences(data)
 
     def maintenance():
         try:
@@ -171,7 +168,6 @@ def create_app(data_dir=None):
                 try:
                     if maintenance() is None:
                         await asyncio.to_thread(schedules.tick,call,maintenance_idle)
-                        await asyncio.to_thread(update_preferences.tick,call,maintenance_idle)
                 except (HTTPException,WorkerUnavailable,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     # Fail closed; never schedule on a corrupt file or busy host.
                     pass
@@ -2290,164 +2286,15 @@ def create_app(data_dir=None):
         try:result=module_releases.discover(ident,local)
         except ValueError:raise HTTPException(503,"Cannot check upstream releases right now") from None
         result["runtime_version"]=module_releases.runtime_version(ident,local)
-        if ident=="grocy" and result["comparison"]=="newer" and maintenance() is None:
-            try:
-                code,offer=call("/update-eligibility/grocy",timeout=45)
-                if code==200 and isinstance(offer,dict):result["guided_update"]=offer.get("guided_update")
-            except WorkerUnavailable:pass
         # A newer published release is advisory. Check the fixed image
         # naming convention through the worker; failure preserves notes.
         if result["comparison"]=="newer":
-            result["image_review"]={"status":"unavailable","compatibility_review_required":True,"activation_enabled":False}
+            result["image_review"]={"status":"unavailable","update_available":False,"backup_supported":False}
             try:
                 code,image=call("/native-release-image-check",{"module":ident,"version":result["latest_version"]},timeout=45)
-                if code==200 and isinstance(image,dict) and image.get("activation_enabled") is False and image.get("compatibility_review_required") is True:
+                if code==200 and isinstance(image,dict) and type(image.get("update_available")) is bool:
                     result["image_review"]=image
             except WorkerUnavailable:pass
-        return result
-
-    @api.get("/api/admin/modules/{ident}/update-eligibility")
-    def module_update_eligibility(ident: str,request: Request):
-        require_admin(request)
-        if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}",ident):
-            raise HTTPException(400,"Unsupported module")
-        try:code,result=call("/update-eligibility/"+ident,timeout=45)
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200:raise HTTPException(code if code in {404,503} else 502,"Update eligibility unavailable")
-        try:active=maintenance() is not None
-        except (OSError,ValueError,TypeError):active=True
-        if active:
-            result["status"]="blocked"
-            result["blockers"]=[*result["blockers"],"Recovery maintenance active or unavailable"]
-            if ident=="grocy":result["guided_update"]={"status":"unavailable"}
-        return result
-
-    @api.post("/api/admin/modules/{ident}/update-eligibility")
-    def module_update_eligibility_online(ident: str,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if ident!="kiwix":raise HTTPException(400,"Unsupported update pilot")
-        maintenance_idle()
-        try:code,result=call("/update-eligibility",{"module":ident},timeout=60)
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200:raise HTTPException(code if code in {400,503} else 502,"Update eligibility unavailable")
-        return result
-
-    @api.get("/api/admin/updates/health")
-    def reader_update_health(request: Request):
-        require_admin(request)
-        try:code,result=call("/update-health/kiwix",timeout=30)
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200 or not isinstance(result,dict):
-            raise HTTPException(503,"Recorded update health unavailable")
-        try:
-            prefs=update_preferences.report("kiwix")
-            active=maintenance() is not None
-        except (OSError,ValueError,TypeError):
-            raise HTTPException(409,"Update preference or maintenance state invalid; inspect host") from None
-        return {**result,"preferences":prefs,"maintenance_active":active,
-                "automatic_execution_enabled":prefs["execution_enabled"],"activation_required":prefs["activation_required"]}
-
-    class UpdatePreferenceSelection(BaseModel):
-        enabled: bool = Field(strict=True)
-        weekday: int = Field(strict=True,ge=0,le=6)
-        start_minute: int = Field(strict=True,ge=0,lt=1440)
-        duration_minutes: int = Field(strict=True,ge=30,le=360)
-        confirmed: bool = Field(strict=True)
-
-    @api.get("/api/admin/modules/kiwix/update-preferences")
-    def reader_update_preferences(request: Request):
-        require_admin(request)
-        try:report=update_preferences.report("kiwix")
-        except (OSError,ValueError,TypeError):raise HTTPException(409,"Update preferences invalid; inspect host") from None
-        report["recovery_mode"]=recovery_core_only or recovery_offline
-        return report
-
-    @api.post("/api/admin/modules/kiwix/update-preferences")
-    def configure_reader_update_preferences(payload: UpdatePreferenceSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm update preference and UTC window")
-        try:return update_preferences.configure("kiwix",payload.model_dump(exclude={"confirmed"}))
-        except (OSError,ValueError,TypeError):raise HTTPException(409,"Invalid or unavailable UTC update preferences") from None
-
-    class UpdateActivationSelection(BaseModel):
-        enabled: bool = Field(strict=True)
-        confirmed: bool = Field(strict=True)
-
-    @api.post("/api/admin/modules/kiwix/update-activation")
-    def activate_reader_updates(payload: UpdateActivationSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm separate automatic update activation")
-        try:
-            if payload.enabled:maintenance_idle()
-            return update_preferences.activate(payload.enabled)
-        except (OSError,ValueError,TypeError):raise HTTPException(409,"Automatic update activation unavailable") from None
-
-    class UpdatePreparationSelection(BaseModel):
-        candidate: str = Field(min_length=1,max_length=256)
-        platform: str = Field(min_length=1,max_length=32)
-        previous_image_id: str = Field(min_length=71,max_length=71)
-        target_image_id: str = Field(min_length=71,max_length=71)
-        confirmed: bool = Field(strict=True)
-
-    @api.get("/api/admin/modules/kiwix/update-preparation")
-    def update_preparation_status(request: Request):
-        require_admin(request)
-        try:code,result=call("/update-preparation/kiwix")
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=200:raise HTTPException(503,"Update preparation history unavailable")
-        return result
-
-    @api.post("/api/admin/modules/kiwix/update-preparation",status_code=202)
-    def queue_update_preparation(payload: UpdatePreparationSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm protected capture and verification")
-        maintenance_idle()
-        try:code,result=call("/update-preparation",payload.model_dump(exclude={"confirmed"}))
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Approved update preparation unavailable")
-        return result
-
-    @api.post("/api/admin/modules/grocy/guided-update",status_code=202)
-    def queue_grocy_update(payload: RepositoryConfirmation,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed or recovery_core_only or recovery_offline:
-            raise HTTPException(409,"Confirm the reviewed update and verified backup")
-        maintenance_idle()
-        try:code,result=call("/jobs",{"module":"grocy","action":"grocy-update","backup_confirmed":True})
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Reviewed Grocy update unavailable")
-        return result
-
-    @api.post("/api/admin/modules/kiwix/guarded-update",status_code=202)
-    def queue_guarded_update(payload: UpdatePreparationSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm protected backup, archived previous image and service interruption")
-        maintenance_idle()
-        try:code,result=call("/guarded-update",payload.model_dump(exclude={"confirmed"}))
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Approved guarded update unavailable")
-        return result
-
-    class RollbackResolutionSelection(BaseModel):
-        failed_job: int = Field(strict=True,gt=0)
-        image_id: str = Field(min_length=71,max_length=71)
-        confirmed: bool = Field(strict=True)
-
-    @api.post("/api/admin/modules/kiwix/resolve-rollback",status_code=202)
-    def queue_reader_resolution(payload: RollbackResolutionSelection,request: Request):
-        require_admin(request)
-        same_origin(request)
-        if not payload.confirmed:raise HTTPException(409,"Confirm exact recovered image and protected evidence")
-        maintenance_idle()
-        try:code,result=call("/resolve-rollback",payload.model_dump(exclude={"confirmed"}))
-        except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
-        if code!=202:raise HTTPException(code if code in {400,409} else 502,"Rollback resolution unavailable")
         return result
 
     @api.post("/api/admin/modules/{ident}/registry-check")
@@ -2509,7 +2356,8 @@ def create_app(data_dir=None):
             raise HTTPException(409, str(exc)) from None
 
     class ModuleActionOptions(BaseModel):
-        backup_confirmed: bool = Field(default=False,strict=True)
+        version: str | None = Field(default=None,max_length=64)
+        backup: bool | None = Field(default=None,strict=True)
 
     @api.post("/api/admin/modules/{ident}/{action}", status_code=202)
     def module_action(ident: str, action: str, request: Request, options: ModuleActionOptions | None = None):
@@ -2519,13 +2367,15 @@ def create_app(data_dir=None):
             raise HTTPException(400, "Unsupported module or action")
         payload={"module":ident,"action":action}
         if action=="update":
-            if ident=="routing":
-                raise HTTPException(409,"Routing updates require separate graph migration validation")
-            if ident=="grocy":
-                raise HTTPException(409,"Use the reviewed update in System > Updates")
-            if not options or not options.backup_confirmed:
-                raise HTTPException(409,"Confirm a current application-consistent backup before updating")
-            payload["backup_confirmed"]=True
+            if recovery_core_only or recovery_offline or ident=="routing" or ident not in module_releases.SOURCES:
+                raise HTTPException(409,"Native update unavailable")
+            if not options or options.version is None or options.backup is None:
+                raise HTTPException(409,"Select an upstream version and backup choice")
+            try:module_releases.version(options.version,module_releases.SOURCES[ident][2])
+            except ValueError:raise HTTPException(400,"Invalid upstream version") from None
+            if maintenance() is not None:raise HTTPException(409,"Finish recovery maintenance first")
+            maintenance_idle()
+            payload.update(version=options.version,backup=options.backup)
         try:
             code, result = call("/jobs",payload)
         except WorkerUnavailable:
