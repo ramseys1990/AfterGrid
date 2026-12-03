@@ -119,6 +119,8 @@ def browser_maps():
             denied=page.request.post(BASE+"/api/admin/themes/default",data={"theme":"essential"},headers={"Origin":BASE})
             assert denied.status==401
             page.goto(BASE+"/communications")
+            expect(page.locator(".ag-tool-header .ag-tool-title")).to_have_text("Communications")
+            expect(page.get_by_role("link",name="AfterGrid home")).to_have_attribute("href","/")
             expect(page.locator("html")).to_have_attribute("data-ag-theme","essential")
             expect(page.locator("#ag-appearance summary")).to_be_visible()
             page.goto(BASE)
@@ -419,6 +421,8 @@ def browser_maps():
             page.locator('[data-ag-comms-tab="all"]').click()
             expect(page.locator('[data-ag-comms-tab="all"]')).to_have_attribute("aria-pressed","true")
             page.goto(BASE+"/maps")
+            expect(page.locator(".ag-tool-header .ag-tool-title")).to_have_text("Offline Maps")
+            expect(page.get_by_role("link",name="AfterGrid home")).to_have_attribute("href","/")
             expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
             expect(page.locator("#map-archive-picker")).to_be_visible()
             expect(page.locator("#map-archive-select")).to_have_value("all")
@@ -447,6 +451,9 @@ def browser_maps():
             expect(page.locator('[data-ag-map-tab="map"]')).to_have_attribute("aria-pressed","true")
             expect(page.locator("#route-panel")).to_be_hidden()
             expect(page.locator("#map canvas.maplibregl-canvas")).to_be_visible()
+            assert page.locator(".ag-tool-header #ag-appearance summary").evaluate("e => e.getBoundingClientRect().width") == 44
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            capture(page,"native-mobile-map-header")
             page.locator('[data-ag-map-tab="route"]').click()
             expect(page.locator("#route-form")).to_be_visible()
             expect(page.locator("#route-form [name=start]")).to_have_value("9.5209,47.1394")

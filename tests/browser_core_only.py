@@ -104,6 +104,13 @@ def main():
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
                     shot("mobile-core-only-overview")
+                    def check_tool_header(title):
+                        header=page.locator("body > header.ag-tool-header")
+                        expect(header.get_by_role("link",name="AfterGrid home")).to_have_attribute("href","/")
+                        expect(header.locator(".ag-tool-title")).to_have_text(title)
+                        expect(header.locator("#ag-appearance summary")).to_be_visible()
+                        assert header.locator("#ag-appearance summary").evaluate("e => e.getBoundingClientRect().width") == 44
+                        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), title
                     # Marketplace fixtures exercise UI without public WAN access.
                     market_calls = []
                     market_entry = {"manifest": {"id": "community.fixture.theme", "type": "theme",
@@ -610,6 +617,11 @@ def main():
                     import json
                     page.goto(BASE+"/contribute")
                     expect(page.locator("#contributor-admin")).to_be_visible()
+                    check_tool_header("Marketplace")
+                    page.set_viewport_size({"width":360,"height":800})
+                    check_tool_header("Marketplace")
+                    shot("small-mobile-contributor-header")
+                    page.set_viewport_size({"width":390,"height":844})
                     form=page.locator("#contributor-form")
                     for name,value in {"id":"community.fixture.browser-draft","name":"Browser draft","description":"Local export only",
                         "publisher":"Fixture","license":"CC BY-SA 4.0","source_url":"https://example.invalid/fixture",
@@ -635,6 +647,7 @@ def main():
                     page.set_viewport_size({"width":390,"height":844})
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-admin")).to_be_visible(timeout=20000)
+                    check_tool_header("Appearance")
                     # Studio is local-only, previews both modes, and refuses invalid contrast.
                     page.locator("#studio-template").select_option("overwatch")
                     page.locator("#studio-load").click()
