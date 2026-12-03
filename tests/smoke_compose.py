@@ -280,6 +280,47 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
     assert module(ident)["status"]=="stopped"
     action("start",ident)
     assert module(ident)["status"]=="running"
+    if ident=="grocy":
+        # Only this fresh disposable fixture uses the initial native credentials.
+        # Exercise the documented v4.7.1 user preference API, not a portal
+        # theme integration. The module has returned to loopback-only above.
+        import base64
+        import urllib.parse
+        grocy_base="http://127.0.0.1:8083"
+        def grocy_request(session,path,payload=None,method=None,form=False):
+            body=None if payload is None else (
+                urllib.parse.urlencode(payload) if form else json.dumps(payload)
+            ).encode()
+            headers={"Content-Type":"application/x-www-form-urlencoded" if form else "application/json"}
+            request=urllib.request.Request(grocy_base+path,data=body,headers=headers,method=method)
+            with session.open(request,timeout=15) as response:
+                raw=response.read()
+                return json.loads(raw) if raw and path.startswith("/api/") else None
+        def grocy_session():
+            session=urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            grocy_request(session,"/login",{"username":"admin",
+                "password_base64":base64.b64encode(b"admin").decode()},form=True)
+            users=grocy_request(session,"/api/user")
+            assert len(users)==1 and users[0]["username"]=="admin"
+            return session
+        session=grocy_session()
+        preference="/api/user/settings/night_mode"
+        before=grocy_request(session,preference)["value"]
+        assert before in ("on","off","follow-system")
+        selected="off" if before=="on" else "on"
+        try:
+            grocy_request(session,preference,{"value":selected},method="PUT")
+            assert grocy_request(session,preference)["value"]==selected
+            action("restart","grocy")
+            session=grocy_session()
+            assert grocy_request(session,preference)["value"]==selected
+        finally:
+            session=grocy_session()
+            grocy_request(session,preference,{"value":before},method="PUT")
+            assert grocy_request(session,preference)["value"]==before
+            grocy_request(session,"/logout")
+        print("Grocy native per-user night mode changed, persisted after restart, and reset.",flush=True)
     # Keep the already-pulled native repository online for the rest of the smoke test.
     # Its uninstall/persistence acceptance is exercised at the end.
     if ident!="kopia":
