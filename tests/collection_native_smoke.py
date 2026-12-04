@@ -93,8 +93,15 @@ def main():
                     match=re.search(r"Collection refresh failure: stage=(?:cached indexes|branch reference|collection index|theme index|content index|theme manifest|cache transaction) kind=(?:http|timeout|sqlite|transport|io|validation) http_status=(?:0|[1-5][0-9]{2})$",line)
                     if match:print(match.group(0),flush=True)
                 raise
-            entry=next(e for e in index["catalog"]["packages"] if e["manifest"]["id"]==COLLECTION and e["manifest"]["version"]=="1.0.0")
-            selected={"id":COLLECTION,"version":"1.0.0","sha256":entry["manifest_sha256"]}
+            # Review the newest listed compatible revision; the exact ZIM
+            # identities below remain pinned, regardless of manifest revisions.
+            version=lambda v:tuple(map(int,v.split(".")))
+            current=version(api("/api/status")["version"].removesuffix("-dev"))
+            entries=[e for e in index["catalog"]["packages"] if e["manifest"]["id"]==COLLECTION
+                and version(e["manifest"]["compatibility"]["core_min"])<=current<version(e["manifest"]["compatibility"]["core_max_exclusive"])]
+            assert entries,"No compatible published starter collection"
+            entry=max(entries,key=lambda e:version(e["manifest"]["version"]))
+            selected={"id":COLLECTION,"version":entry["manifest"]["version"],"sha256":entry["manifest_sha256"]}
             query=urllib.parse.urlencode({**selected,"optional":THEME})
             def review():return api(PREFIX+"/review?"+query)
             def submit(plan,expected=202):return api(PREFIX+"/install",{**selected,"optional":[THEME],"fingerprint":plan["fingerprint"],"confirmed":True},expected)
