@@ -939,3 +939,5 @@ Release closeout: [v1.0.2](https://github.com/ramseys1990/AfterGrid/releases/tag
 - [ ] Obtain separate publication approval, verify published tag/archive/version/notes, and record closeout. No live appliance deployment implied.
 
 Deferred: physical shortcuts #212, physical Marketplace transfer #166, large routing graph capacity #124, community application security #141. Do not treat the representative Grocy scheduled acceptance as certification of every upstream migration or unattended live discovery.
+
+- [ ] Marketplace compatibility preflight: initial v1.2.0 candidate Core runs 47286333934 and 47286342189 rejected four install fixtures because their exclusive upper bound was 1.2.0 (728 passed, 3 skipped). Marketplace PR #24 stages six immutable 1.0.1 revisions, upper bound 1.3.0, preserving old sources/history and exact resource bytes/identities (theme payload version only). Historical Expedition fixture remains tested at its supported core; new exact revision fixture tests 1.2.0. Validate publisher checks, actual published catalog native journey, and exact-main Core/UI before release.
