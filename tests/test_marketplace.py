@@ -1,6 +1,7 @@
 """Marketplace data-only client and offline cache regression tests."""
 import copy
 import json
+from marketplace_ref_fixture import advertisement, packet
 import sqlite3
 import shutil
 from pathlib import Path
@@ -39,20 +40,51 @@ def test_commit_pinned_retrieval(monkeypatch):
     def fetch(url, limit):
         calls.append((url,limit))
         if len(calls)==1:
-            return json.dumps({"ref":"refs/heads/main","object":{"type":"commit","sha":COMMIT}}).encode()
+            return advertisement(COMMIT)
         return m.canonical(INITIAL)
     monkeypatch.setattr(m,"fetch",fetch)
     assert m.retrieve() == (COMMIT, INITIAL)
-    assert calls == [(m.REF_URL,16384),(m.RAW_BASE+COMMIT+"/catalog/index.json",m.MAX_BYTES)]
+    assert calls == [(m.REF_URL,m.MAX_BYTES),(m.RAW_BASE+COMMIT+"/catalog/index.json",m.MAX_BYTES)]
 
 @pytest.mark.parametrize("bad", ["HEAD","a"*39,"../main","https://example.invalid"])
 def test_bad_ref_never_fetches_index(monkeypatch,bad):
     calls=[]
     def fetch(url,limit):
         calls.append(url)
-        return json.dumps({"ref":"refs/heads/main","object":{"type":"commit","sha":bad}}).encode()
+        return advertisement(bad)
     monkeypatch.setattr(m,"fetch",fetch)
     with pytest.raises(ValueError): m.retrieve()
+    assert calls==[m.REF_URL]
+
+def test_public_ref_accepts_only_exact_main():
+    assert m.parse_branch_ref(advertisement("b"*40,"HEAD",(
+        b"a"*40+b" refs/heads/main\n",
+        b"c"*40+b" refs/heads/main-old\n",
+        b"d"*40+b" refs/tags/v1.0.0^{}\n",
+    )))==COMMIT
+
+@pytest.mark.parametrize("raw",[
+    b"",
+    b"not a git advertisement",
+    advertisement(COMMIT,"HEAD"),
+    advertisement(COMMIT,"refs/heads/main-old"),
+    advertisement("0"*40),
+    advertisement(COMMIT,extra=(b"b"*40+b" refs/heads/main\n",)),
+    advertisement(COMMIT)[:-1],
+    advertisement(COMMIT)+b"garbage",
+    advertisement(COMMIT).replace(b"git-upload-pack",b"git-receive-pack"),
+    advertisement(COMMIT,extra=(b"malformed record\n",)),
+    advertisement(COMMIT,extra=(b"b"*40+b" refs/tags/foo\0extra\n",)),
+    b" "* (m.MAX_BYTES+1),
+])
+def test_malformed_ref_never_fetches_index(monkeypatch,raw):
+    calls=[]
+    def fetch(url,limit):
+        calls.append(url)
+        return raw
+    monkeypatch.setattr(m,"fetch",fetch)
+    with pytest.raises(ValueError):
+        m.retrieve()
     assert calls==[m.REF_URL]
 
 @pytest.mark.parametrize("raw",[b'{"a":1,"a":2}',b" "*1048577,b"\xff",b"["*2000])
@@ -162,7 +194,7 @@ def test_optional_refresh_daily_commit_condition_and_retry(tmp_path,monkeypatch)
         calls.append(url)
         if active["fail"]:raise OSError("offline")
         if url==m.REF_URL:
-            return json.dumps({"ref":"refs/heads/main","object":{"type":"commit","sha":active["sha"]}}).encode()
+            return advertisement(active["sha"])
         assert url==m.RAW_BASE+active["sha"]+"/catalog/index.json"
         return m.canonical(listed())
     monkeypatch.setattr(m,"fetch",fetch)
