@@ -208,7 +208,8 @@ jobs:
         timeout-minutes: 20
         env:
           AFTERGRID_UI_SCREENSHOTS: ${{ runner.temp }}/native-ui-screenshots
-          AFTERGRID_SHARED_UPDATE_TEST: ${{ (startsWith(github.head_ref, 'updates/shared-compose-') || startsWith(github.ref, 'refs/heads/updates/shared-compose-') || startsWith(github.head_ref, 'releases/') || startsWith(github.ref, 'refs/heads/releases/')) && '1' || '0' }}
+          AFTERGRID_SHARED_UPDATE_TEST: ${{ (startsWith(github.head_ref, 'updates/shared-compose-') || startsWith(github.ref, 'refs/heads/updates/shared-compose-') || startsWith(github.head_ref, 'releases/') || startsWith(github.ref, 'refs/heads/releases/') || github.head_ref == 'feature/opt-in-native-auto-updates' || github.ref == 'refs/heads/feature/opt-in-native-auto-updates') && '1' || '0' }}
+          AFTERGRID_AUTO_UPDATE_TEST: ${{ (github.head_ref == 'feature/opt-in-native-auto-updates' || github.ref == 'refs/heads/feature/opt-in-native-auto-updates') && '1' || '0' }}
           AFTERGRID_SHARED_UPDATE_BACKUP: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         shell: bash
         run: |

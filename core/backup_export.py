@@ -115,6 +115,10 @@ def export_database(data,job):
                 dst.execute("PRAGMA journal_mode=DELETE")
                 dst.execute("PRAGMA secure_delete=ON")
                 dst.execute("DELETE FROM sessions")
+                # A recovered appliance must not inherit unattended update
+                # authorization or job IDs from the original machine.
+                if dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_auto_updates'").fetchone():
+                    dst.execute("UPDATE module_auto_updates SET enabled=0,job=NULL,result='not checked'")
                 dst.commit()
                 dst.set_progress_handler(lambda: int(time.monotonic()>deadline),10000)
                 if dst.execute("PRAGMA integrity_check").fetchmany(2)!=[("ok",)]:

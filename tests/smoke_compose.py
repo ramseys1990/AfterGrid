@@ -277,7 +277,61 @@ for ident, port in [("homebox",8082),("grocy",8083),("kopia",51515)]:
                 return cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()
             unchanged={ident:identity(ident) for ident in ("notes","kopia")}
             backup=os.environ.get("AFTERGRID_SHARED_UPDATE_BACKUP","1")=="1"
-            job=api("/api/admin/modules/grocy/update",{"version":"4.7.1-ls353","backup":backup})["id"]
+            if os.environ.get("AFTERGRID_AUTO_UPDATE_TEST")=="1":
+                # Use a temporary policy DB and a deterministic release metadata
+                # fixture in the disposable core container. Real worker socket,
+                # registry check, shared job, image pull and backup stay native.
+                # No clock or active portal policy is changed.
+                script = r"""
+import json, sqlite3, sys, tempfile, time
+from contextlib import contextmanager
+from pathlib import Path
+import auto_updates as a
+from worker_client import call
+
+backup=sys.argv[1]=="1"
+@contextmanager
+def db():
+    con=sqlite3.connect(path)
+    try:
+        with con:yield con
+    finally:con.close()
+
+def fetch(url,limit):
+    base="https://api.github.com/repos/linuxserver/docker-grocy"
+    if url==base+"/releases/latest":
+        return json.dumps({"tag_name":"v4.7.1-ls353","draft":False,"prerelease":False,
+            "published_at":"2026-12-01T00:00:00Z","body":"Disposable known upstream release fixture"}).encode()
+    if url==base+"/releases?per_page=20":return b"[]"
+    raise ValueError("Unexpected fixture origin")
+
+def idle():
+    code,jobs=call("/jobs")
+    assert code==200 and not any(j["state"] in a.ACTIVE for j in jobs)
+
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"policy.sqlite3"
+    a.module_releases.marketplace.fetch=fetch
+    with db() as con:
+        a.init(con)
+        a.configure(con,"grocy",True,backup,now=100)
+    a.tick(db,call,idle,now=100+a.WEEK)
+    with db() as con:row=a.policies(con)["grocy"]
+    assert row["result"]=="queued",row
+    job=row["job"]
+    deadline=time.monotonic()+240
+    while time.monotonic()<deadline:
+        a.tick(db,call,idle,now=101+a.WEEK)
+        with db() as con:row=a.policies(con)["grocy"]
+        if row["result"] not in a.ACTIVE:break
+        time.sleep(2)
+    assert row["result"]=="succeeded" and row["job"]==job,row
+    print(job)
+"""
+                job=int(subprocess.check_output(["docker","compose","exec","-T","core","python","-c",script,"1" if backup else "0"],text=True,timeout=360).strip())
+                print("Automatic weekly policy dispatched and reconciled the actual native worker update.",flush=True)
+            else:
+                job=api("/api/admin/modules/grocy/update",{"version":"4.7.1-ls353","backup":backup})["id"]
             wait_job(job,"shared native module update")
             result=next(j for j in api("/api/admin/jobs") if j["id"]==job)
             assert ("Native snapshot reported complete:" in result["log"])==backup

@@ -44,7 +44,7 @@ try:
     from .routing_downloads import RoutingDownloads
     from .place_search import PlaceSearch
     from .communications import Communications
-    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases, module_releases
+    from . import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases, module_releases, auto_updates
 except ImportError:
     from worker_client import call, WorkerUnavailable, READER_LIMIT, upload_reader, download_reader
     from content import search_catalog, local_inventory, CatalogUnavailable
@@ -60,7 +60,7 @@ except ImportError:
     from routing_downloads import RoutingDownloads
     from place_search import PlaceSearch
     from communications import Communications
-    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases, module_releases
+    import ui_themes, marketplace, marketplace_content, marketplace_collections, contributor, portable_packages, portable_local, portable_staging, geographic_index, region_presets, core_releases, module_releases, auto_updates
 
 ROOT = Path(__file__).parent
 APP_VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
@@ -195,6 +195,11 @@ def create_app(data_dir=None):
                     pass
                 try:
                     if maintenance() is None:
+                        await asyncio.to_thread(auto_updates.tick,db,call,maintenance_idle)
+                except (HTTPException,WorkerUnavailable,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+                    pass
+                try:
+                    if maintenance() is None:
                         await asyncio.to_thread(marketplace.scheduled_refresh,db,also_refresh=marketplace_content.refresh)
                 except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     pass
@@ -222,6 +227,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
                 CREATE TABLE IF NOT EXISTS marketplace_theme_receipts (id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, package_sha256 TEXT NOT NULL, commit_sha TEXT NOT NULL);
             """)
+            auto_updates.init(con)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
         households.init()
         inventory.init()
@@ -2384,6 +2390,38 @@ def create_app(data_dir=None):
             return await asyncio.to_thread(prepare_native, ident, payload)
         except NativeSetupError as exc:
             raise HTTPException(409, str(exc)) from None
+
+    class AutoUpdateSelection(BaseModel):
+        module: str = Field(min_length=1,max_length=40)
+        enabled: bool = Field(strict=True)
+        backup: bool = Field(strict=True)
+        confirmed: bool = Field(strict=True)
+
+    @api.get("/api/admin/application-update-policy")
+    def application_update_policy(request: Request):
+        require_admin(request)
+        try:
+            with db() as con:rows=auto_updates.policies(con)
+        except (ValueError,TypeError,sqlite3.Error):
+            raise HTTPException(409,"Automatic update settings unavailable") from None
+        return {"applications":rows,"available":sorted(auto_updates.MODULES),
+                "interval":"weekly","execution_enabled":not (recovery_core_only or recovery_offline)}
+
+    @api.post("/api/admin/application-update-policy")
+    def configure_application_update(payload: AutoUpdateSelection,request: Request):
+        require_admin(request)
+        same_origin(request)
+        if not payload.confirmed or recovery_core_only or recovery_offline or payload.module not in auto_updates.MODULES:
+            raise HTTPException(409,"Confirm supported application, backup choice and possible downtime")
+        if payload.enabled:
+            try:code,modules=call("/modules")
+            except WorkerUnavailable:raise HTTPException(503,"Module manager unavailable") from None
+            if code!=200 or not isinstance(modules,list) or not any(m.get("id")==payload.module and m.get("status")=="running" for m in modules):
+                raise HTTPException(409,"Start the application before enabling automatic updates")
+        try:
+            with db() as con:return auto_updates.configure(con,payload.module,payload.enabled,payload.backup)
+        except (ValueError,TypeError,sqlite3.Error):
+            raise HTTPException(409,"Automatic update settings unavailable or current update pending") from None
 
     class ModuleActionOptions(BaseModel):
         version: str | None = Field(default=None,max_length=64)
