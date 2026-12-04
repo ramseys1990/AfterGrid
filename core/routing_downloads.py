@@ -296,7 +296,13 @@ def metadata(region):
         # No further redirects permitted, including the checksum response.
         with head(url) as r:
             size=int(r.headers.get("Content-Length","0"))
-    if not 0<size<=LIMIT:raise ValueError("Unsupported dataset size (2 GiB development cap)")
+    if size<=0:raise ValueError("Dataset size unavailable; estimate again")
+    if size>LIMIT:
+        # Metadata-only review: report actual source size without fetching
+        # checksum or body, or admitting an oversized dataset.
+        snapshot=re.search(r"-([0-9]{6})[.]osm[.]pbf$",url)
+        date_label="; snapshot "+datetime.strptime("20"+snapshot[1],"%Y%m%d").date().isoformat() if snapshot else ""
+        raise ValueError(f"Dataset is {size/1024**3:.2f} GiB{date_label}; current routing limit is 2 GiB. Choose a smaller region.")
     with opener.open(url+".md5",timeout=20) as r:
         digest=parse_md5(r.read(1025),url.rsplit("/",1)[-1])
     return url,size,digest
