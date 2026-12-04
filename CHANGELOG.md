@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 - Add opt-in weekly automatic updates per supported running application, with explicit backup choice, pause on failed or uncertain updates, and disabled policies in managed recovery exports. Reuse the existing scheduler and native updater.
 - Add bounded Marketplace collection refresh diagnostics without logging URLs, response bodies or secrets; preserve existing catalog validation and saved data.
 - Verify Jellyfin's native browser-local theme selection, restart persistence and reset; document the scope and remaining physical/visual limitations.
+- Show the reported size and dated snapshot for oversized routing extracts without relaxing existing download limits.
+- Add searchable offline instructions for automatic app updates, backup choices and recovery behavior.
+- Improve native Jellyfin login test readiness and add bounded disposable recovery diagnostics; no recovery safeguards changed.
 
 ## 1.1.0
 - Document ordinary LAN browser home-screen shortcuts and verified native preference persistence/reset for Grocy, Homebox and MeshMonitor. Physical shortcut acceptance and Jellyfin theme validation remain outstanding.

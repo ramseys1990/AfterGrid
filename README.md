@@ -182,7 +182,7 @@ See the [release history](https://github.com/ramseys1990/AfterGrid/releases) for
 
 - **Marketplace expansion** — continue expanding the curated themes, content packs and reviewed modules available through the portal; see the roadmap for current coverage and validation.
 - **Further usability acceptance** — validate native home-screen shortcuts on physical LAN devices and remaining upstream appearance behavior. Dashboard customization, Activity and offline help are already implemented on `main`; see the roadmap for release and acceptance status.
-- **Opt-in per-app automatic updates** — implemented on `main` for supported running applications, disabled by default, with weekly scheduling, an explicit backup choice and failure pausing. Not included in the published v1.1.0 release; see the [acceptance records](docs/ROADMAP.md).
+- **Opt-in per-app automatic updates** — implemented on `main` for supported running applications, disabled by default, with weekly scheduling, an explicit backup choice and failure pausing. Included in the v1.2.0 source candidate; confirm publication on the [latest stable release page](https://github.com/ramseys1990/AfterGrid/releases/latest) and see the [acceptance records](docs/ROADMAP.md).
 - **Additional offline tools** — candidate file sharing, weather/power integrations, translation, local AI and further communications options.
 
 See the [full roadmap](docs/ROADMAP.md), [UI overhaul](docs/UI_OVERHAUL.md) and [marketplace plan](docs/MARKETPLACE.md) for tracked scope and acceptance. Local AI and optional marketplace resources are not requirements to operate the core.

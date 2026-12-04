@@ -927,3 +927,15 @@ Release closeout: [v1.0.2](https://github.com/ramseys1990/AfterGrid/releases/tag
 ## Post-v1.1.0 — opt-in native automatic application updates
 
 - [x] Shared updater scheduling, administrator controls, backup choice, failure handling and managed recovery export protection (#222). Default off, per-running-app opt-in, fixed weekly check, same native updater and existing Activity records. No additional service or core auto-updates. PR #223 merged as `929e98d536860d9f2ef6a41e110f1d9f0dcd21bb`. Exact-head Core PR run 47243983779 (job 144742216890) passed the full suite, including scheduled Grocy update with real Kopia backup, Compose pull/recreate, restart and unchanged unrelated containers. Core push retry 47243980666 (job 144755274275) passed the same scheduled native journey with explicit backup skip, then failed a later unrelated Jellyfin login selector timing assertion; earlier attempt stopped in existing recovery rollback protection. Both Production UI runs 47243980715 and 47243983702 passed; both Core runs reported 730 tests passed and 3 skipped. Scheduled native tests use deterministic official-release metadata fixtures and actual registry/image checks, worker jobs and application operations; unattended live publisher discovery and physical deployment are not claimed. Integrated-main validation remains separate. See [Updates](UPDATES.md#opt-in-automatic-application-updates).
+
+
+### v1.2.0 release preparation
+
+- [x] Integrated automatic-update baseline `e0336b54499b87e97180791d795ea4f5d4bcac22`: Core 47252332545 and UI 47252332525 passed (730 regressions, 3 skipped).
+- [x] Stabilization #224, #225 and #227 merged; consolidated main `0daa636cfecac83ad7b1bd26bcbc1f4019a3ebd0` Core 47260289635 (job 144797777974) and UI 47260289697 passed (732 regressions, 3 skipped; published Marketplace collection, guided recovery and native Jellyfin theme acceptance). Recovery guard #226 and collection transport #192 remain open for intermittent cause investigation; no relaxation of checks.
+- [x] Offline help #228 merged as `a128b70098f28d760ca482ce24ed7abe4b16c5a5`; exact-head push Core 47257032992 and UI push/PR 47257032662/47257039967 passed; duplicate PR Core was in progress at merge. Integrated release validation is still required.
+- [x] Prepare matching version and changelog for the backward-compatible v1.2.0 feature release.
+- [ ] Merge reviewed candidate; verify exact-main Core and Production UI, immutable draft and generated release notes.
+- [ ] Obtain separate publication approval, verify published tag/archive/version/notes, and record closeout. No live appliance deployment implied.
+
+Deferred: physical shortcuts #212, physical Marketplace transfer #166, large routing graph capacity #124, community application security #141. Do not treat the representative Grocy scheduled acceptance as certification of every upstream migration or unattended live discovery.
