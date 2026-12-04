@@ -32,7 +32,7 @@ def policies(con):
         if (module not in MODULES or enabled not in (0,1) or backup not in (0,1)
             or type(due) is not int or due<0
             or (job is not None and (type(job) is not int or job<=0))
-            or result not in ACTIVE|TERMINAL|{"not checked","current","check unavailable",
+            or result not in ACTIVE|TERMINAL|{"not checked","current","ahead","check unavailable",
                 "not running","backup unavailable","dispatching","unknown"}
             or (result in ACTIVE and job is None)):
             raise ValueError("Invalid automatic update policy")
@@ -72,10 +72,10 @@ def tick(db,call,idle,now=None):
             if row["result"]=="dispatching":
                 row.update(enabled=False,result="unknown")
                 save(con,module,row)
-    if not any(row["enabled"] or row["result"] in ACTIVE for row in rows.values()):
+    if not any(row["result"] in ACTIVE or (row["enabled"] and row["next_due"]<=now) for row in rows.values()):
         return
     code,jobs=call("/jobs")
-    if code!=200 or not isinstance(jobs,list):return
+    if code!=200 or not isinstance(jobs,list) or not all(isinstance(j,dict) for j in jobs):return
     with db() as con:
         for module,row in rows.items():
             if row["result"] not in ACTIVE:continue
@@ -107,8 +107,9 @@ def tick(db,call,idle,now=None):
             if code!=200 or local.get("manual_update_supported") is not True:return
             release=module_releases.discover(module,local)
             if release["installed_matches_reference"] is not True:return
-            if release["comparison"]!="newer":
-                row["result"]="current"
+            if release["comparison"] in {"current","ahead"}:
+                row["result"]=release["comparison"]
+            elif release["comparison"]!="newer":return
             else:
                 version=release["latest_version"]
                 code,image=call("/native-release-image-check",{"module":module,"version":version},timeout=45)
