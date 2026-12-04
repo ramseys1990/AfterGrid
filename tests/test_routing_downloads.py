@@ -348,3 +348,39 @@ def test_graph_source_marker_binds_only_current_verified_receipt(tmp_path):
     source.write_bytes(b"changed")
     assert manager.status()["selected_graph_source"] is None
     assert manager.status()["graph_ready"] is True
+
+
+@pytest.mark.parametrize("dated",[True,False])
+def test_oversized_region_reports_size_without_checksum_or_download(tmp_path,monkeypatch,dated):
+    import io
+    import urllib.error
+    from email.message import Message
+    region={"id":"us/south","name":"US South","path":"/north-america/us/us-south/us-south-latest.osm.pbf"}
+    latest=m.url_for(m.catalog_region(region))
+    snapshot=latest.replace("-latest","-261101")
+    calls=[]
+    class Response(io.BytesIO):
+        headers={"Content-Length":str(3*1024**3)}
+    class Opener:
+        def open(self,request,timeout):
+            assert request.get_method()=="HEAD"
+            url=request.full_url
+            calls.append(url)
+            if dated and url==latest:
+                headers=Message();headers["Location"]=snapshot
+                raise urllib.error.HTTPError(url,302,"Found",headers,io.BytesIO())
+            assert url==(snapshot if dated else latest)
+            return Response()
+    monkeypatch.setattr(m.urllib.request,"build_opener",lambda *args:Opener())
+    content=tmp_path/"routing";content.mkdir()
+    manager=m.RoutingDownloads(tmp_path,content)
+    monkeypatch.setattr(manager,"launch",lambda job,phase:manager.execute(job,phase))
+    monkeypatch.setattr(manager,"transfer",lambda *args:pytest.fail("Oversized transfer must not start"))
+    manager.estimate_catalog(region)
+    result=manager.status()
+    assert result["state"]=="failed"
+    assert "3.00 GiB" in result["detail"] and "2 GiB" in result["detail"]
+    assert ("2026-11-01" in result["detail"])==dated
+    assert calls==([latest,snapshot] if dated else [latest])
+    with pytest.raises(ValueError):manager.download()
+    assert not list(content.iterdir())
