@@ -886,11 +886,16 @@ with sync_playwright() as pw:
         if response.status>=400 and urlsplit(response.url).netloc=="127.0.0.1:8096" else None)
     try:
         page.goto(media_base+"/web/index.html")
-        manual=page.locator("#loginPage .btnManual")
         expect(page.locator("#loginPage")).to_be_visible(timeout=30000)
-        if not page.locator("#txtManualName").is_visible():
-            manual.click()
-        page.locator("#txtManualName").fill("ciadmin")
+        # Login-page visibility precedes its asynchronously loaded login
+        # mode. Wait for the actual usable native form or manual-login button.
+        username=page.locator("#txtManualName:visible")
+        manual_visible=page.locator("#loginPage .btnManual:visible")
+        expect(username.or_(manual_visible).first).to_be_visible(timeout=30000)
+        if not username.is_visible():
+            manual_visible.click()
+        expect(username).to_be_visible(timeout=30000)
+        username.fill("ciadmin")
         page.locator("#txtManualPassword").fill("disposable-media-test-password")
         page.locator(".manualLoginForm button[type=submit]").click()
         expect(page.locator("#loginPage")).to_be_hidden(timeout=30000)
