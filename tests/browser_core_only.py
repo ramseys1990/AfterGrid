@@ -492,6 +492,32 @@ def main():
                     page.route("**/api/modules",lambda route:route.fulfill(json=update_modules))
                     page.evaluate("async()=>{await renderModules();}")
                     expect(page.locator("#module-update-list article")).to_have_count(2)
+                    policy_calls=[]
+                    policies={}
+                    def update_policy(route):
+                        if route.request.method=="POST":
+                            payload=route.request.post_data_json
+                            policy_calls.append(payload)
+                            row={"enabled":payload["enabled"],"backup":payload["backup"],"result":"not checked","job":None,"next_due":9999999999}
+                            policies[payload["module"]]=row
+                            route.fulfill(json=row)
+                        else:route.fulfill(json={"applications":policies,"available":["kiwix","homebox"],"execution_enabled":True,"interval":"weekly"})
+                    page.route("**/api/admin/application-update-policy",update_policy)
+                    auto=page.locator('[data-auto-update="kiwix"]')
+                    auto.locator("summary").click()
+                    expect(auto.locator("select")).to_have_value("off")
+                    expect(auto.locator("select")).to_be_enabled()
+                    auto.locator("select").select_option("backup")
+                    auto.get_by_role("button",name="Save").click()
+                    expect(auto.locator('[role="status"]')).to_have_text("Enabled.")
+                    auto.locator("select").select_option("off")
+                    auto.get_by_role("button",name="Save").click()
+                    expect(auto.locator('[role="status"]')).to_have_text("Off.")
+                    assert policy_calls==[
+                        {"module":"kiwix","enabled":True,"backup":True,"confirmed":True},
+                        {"module":"kiwix","enabled":False,"backup":False,"confirmed":True}]
+                    auto.locator("summary").click()
+                    page.unroute("**/api/admin/application-update-policy")
                     module_checks=[]
                     def record_release_check(route):
                         ident=route.request.url.split("/")[-2]
