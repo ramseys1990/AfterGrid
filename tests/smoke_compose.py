@@ -869,7 +869,7 @@ assert module("media")["status"]=="running"
 assert media_login()["AccessToken"]
 # The pinned Jellyfin web client stores its ordinary theme per browser/user,
 # not in the server display-preferences record. Use its real display picker.
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeoutError
 from urllib.parse import urlsplit
 from browser_maps import capture
 with sync_playwright() as pw:
@@ -893,7 +893,14 @@ with sync_playwright() as pw:
         manual_visible=page.locator("#loginPage .btnManual:visible")
         expect(username.or_(manual_visible).first).to_be_visible(timeout=30000)
         if not username.is_visible():
-            manual_visible.click()
+            try:
+                manual_visible.click(timeout=5000)
+            except PlaywrightTimeoutError:
+                # The native client can switch to manual login while
+                # Playwright is waiting for the old button to stabilize.
+                # Accept only the real replacement form, not a failed login.
+                if not username.is_visible():
+                    raise
         expect(username).to_be_visible(timeout=30000)
         username.fill("ciadmin")
         page.locator("#txtManualPassword").fill("disposable-media-test-password")
