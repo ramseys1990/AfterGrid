@@ -836,9 +836,11 @@ database rollback, reinstall, or repeated uncertain dispatch.
 
 The development backend stores opt-in policy and last known job identity
 in the existing core SQLite database. Restricted recovery modes do not run
-the schedule. A restored core database may contain earlier opt-ins; test
-normal-mode recovery behavior and document how to review/disable policies
-before resuming regular operation. The backend is not an accepted feature
-until minimal UI controls, permission tests, native disposable scheduling
-acceptance and backup/recovery behavior are validated. No live appliance
+the schedule. Managed recovery exports disable automatic update policies in the exported
+copy and clear old worker job references, without changing the running
+appliance's settings. Re-enable deliberately on the recovered appliance.
+The administrator uses the existing Applications update dashboard: open
+Automatic updates, select Off or a weekly backup choice, and Save. This
+remains a draft until permission, UI, recovery and native disposable
+scheduling tests pass. No live appliance
 activation is planned in this slice. Track #222.
