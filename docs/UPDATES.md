@@ -812,3 +812,33 @@ Keep pending changes under `## Unreleased` at the top of CHANGELOG.md. Choose th
 After merge, the existing release workflow recognizes a stable core version newer than the current approved version, waits for exact-main Core and Production UI success, and prepares the immutable draft and generated notes. There is no per-release workflow edit. Review the draft archive/source checksums and merge the separate approval record as before. Repeated ordinary commits at the already-approved version do not start a new release. Never retag a published release. Review README claims and screenshots, and record evidence in the roadmap after publication. No release is initiated by this tooling change itself; the runtime remains v1.0.2.
 
 Release housekeeping closeout (#196): #200 merged at `d5b146dcdce9b8372c5232d6c6e4bf18e04a143d`; exact-head Core 47032792957 and 47032800585 and Production UI 47032792977 and 47032800645 passed. Integrated main `97674b59e2d0112c591b3ce52897cc44c52be6f1` Core 47037708785 and UI 47037709196 passed. Tests cover patch/minor/major calculation, preview without writes, matching version/changelog edits, invalid and duplicate notes, and version mismatch rejection; existing artifact preparation and separate approval remain. Latest stable v1.0.2 verified unchanged. Generalized automatic draft creation will be exercised on the next intentional version bump; no dummy release or retag.
+
+
+### Opt-in automatic application updates (next development slice)
+
+Use the existing portal schedule loop and the same worker update action as
+manual updates; no new container, daemon or update engine. Proposed initial
+behavior: disabled by default; an administrator opts in separately per running
+supported application, chooses whether a new Kopia backup is required, and
+accepts possible application downtime. A fixed weekly interval starts one
+week after enabling. Routing and experimental TAK remain excluded. Core
+updates remain explicitly separate.
+
+Each due check uses the existing fixed upstream stable release and image
+checks. Unavailable metadata, a stopped app, or no newer eligible image
+does not install anything. A missing/uninstalled app disables its policy.
+A requested backup must be supported and complete; never fall back to
+skipping it. Only one update is admitted at a time, and active worker jobs,
+content operations, recovery and maintenance take precedence. The existing
+Activity job records show the update outcome; failure, interruption, or
+uncertain dispatch pauses the policy until explicit re-enable. No automatic
+database rollback, reinstall, or repeated uncertain dispatch.
+
+The development backend stores opt-in policy and last known job identity
+in the existing core SQLite database. Restricted recovery modes do not run
+the schedule. A restored core database may contain earlier opt-ins; test
+normal-mode recovery behavior and document how to review/disable policies
+before resuming regular operation. The backend is not an accepted feature
+until minimal UI controls, permission tests, native disposable scheduling
+acceptance and backup/recovery behavior are validated. No live appliance
+activation is planned in this slice. Track #222.
