@@ -688,11 +688,55 @@ async function checkModuleRelease(id,button,root,owner){
   }}
   finally{button.disabled=false;}
 }
+function automaticUpdateControl(mod){
+  const panel=document.createElement("details"),summary=document.createElement("summary"),label=document.createElement("label"),select=document.createElement("select"),save=document.createElement("button"),message=document.createElement("p"),notice=document.createElement("p");
+  panel.dataset.autoUpdate=mod.id;summary.textContent="Automatic updates";label.textContent="Update policy";
+  for(const [value,text] of [["off","Off"],["backup","Weekly — back up first"],["skip","Weekly — without backup"]]){
+    const option=document.createElement("option");option.value=value;option.textContent=text;select.append(option);
+  }
+  label.append(select);save.type="button";save.textContent="Save";save.disabled=select.disabled=true;
+  notice.textContent="Updates may briefly restart this app. Failed or uncertain updates pause the policy.";
+  message.setAttribute("role","status");message.textContent="Open to view saved settings.";
+  panel.append(summary,label,notice,save,message);
+  const allowed=()=>status?.admin&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance&&panel.isConnected;
+  let loading=false;
+  function show(row){
+    select.value=row?.enabled?(row.backup?"backup":"skip"):"off";
+    const state=row?.result||"not checked";
+    message.textContent=(row?.enabled?"Enabled. ":"Off. ")+
+      (state==="not checked"?"":state==="queued"||state==="running"?"Update "+state+".":state==="failed"||state==="interrupted"||state==="unknown"?"Update paused; review Activity.":"Last result: "+state+".");
+    const active=["queued","running","dispatching"].includes(state);
+    for(const option of select.options)option.disabled=option.value!=="off"&&(active||mod.status!=="running");
+    select.disabled=save.disabled=!allowed();
+  }
+  panel.addEventListener("toggle",async()=>{
+    if(!panel.open||loading||!allowed())return;
+    loading=true;save.disabled=select.disabled=true;message.textContent="Loading saved settings…";
+    try{
+      const policy=await api("/api/admin/application-update-policy");
+      if(!allowed()||!panel.open)return;
+      if(!policy.execution_enabled||!policy.available?.includes(mod.id)){message.textContent="Automatic updates unavailable.";return;}
+      show(policy.applications?.[mod.id]);
+    }catch(e){if(allowed())message.textContent="Automatic update settings unavailable.";}
+    finally{loading=false;}
+  });
+  save.addEventListener("click",async()=>{
+    if(!allowed()||loading||save.disabled)return;
+    const choice=select.value;loading=true;save.disabled=select.disabled=true;
+    try{
+      const row=await api("/api/admin/application-update-policy",{module:mod.id,enabled:choice!=="off",backup:choice==="backup",confirmed:true});
+      if(allowed())show(row);
+    }catch(e){if(allowed()){message.textContent=e.message;save.disabled=select.disabled=false;}}
+    finally{loading=false;}
+  });
+  return panel;
+}
 function renderModuleUpdateDashboard(modules){
   const root=$("module-update-list"),all=$("module-update-check-all");
   const installed=status?.admin?modules.filter(m=>m.status!=="not installed"&&releaseModuleIds.has(m.id)):[];
   for(const id of updateNotices.modules.keys())if(!installed.some(m=>m.id===id))updateNotices.modules.delete(id);
-  const signature=JSON.stringify(installed.map(m=>[m.id,m.name,m.status]));
+  const restricted=!!(status?.recovery_core_only||status?.recovery_offline||status?.recovery_maintenance);
+  const signature=JSON.stringify([restricted,installed.map(m=>[m.id,m.name,m.status])]);
   if(signature===moduleUpdateSignature&&status?.admin)return;
   moduleUpdateSignature=signature;moduleUpdateGeneration++;
   root.replaceChildren();all.disabled=!installed.length;
@@ -705,7 +749,9 @@ function renderModuleUpdateDashboard(modules){
     details.textContent="Manage app";details.addEventListener("click",()=>openApplication(mod.id));
     check.addEventListener("click",()=>checkModuleRelease(mod.id,check,info,row));
     info.dataset.releaseInfo=mod.id;info.setAttribute("role","status");info.textContent="Not checked.";
-    controls.append(check,details);row.append(name,controls,info);root.append(row);
+    controls.append(check,details);row.append(name,controls,info);
+    if(!restricted&&!['routing','tak'].includes(mod.id))row.append(automaticUpdateControl(mod));
+    root.append(row);
   }
 }
 $("module-update-check-all").addEventListener("click",async()=>{
