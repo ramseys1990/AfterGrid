@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Add bounded Marketplace collection refresh diagnostics without logging URLs, response bodies or secrets; preserve existing catalog validation and saved data.
+- Verify Jellyfin's native browser-local theme selection, restart persistence and reset; document the scope and remaining physical/visual limitations.
+
 ## 1.1.0
 - Document ordinary LAN browser home-screen shortcuts and verified native preference persistence/reset for Grocy, Homebox and MeshMonitor. Physical shortcut acceptance and Jellyfin theme validation remain outstanding.
 - Bundled offline help with searchable local guides for setup, apps, content, maps, networking, updates, backups and recovery.
