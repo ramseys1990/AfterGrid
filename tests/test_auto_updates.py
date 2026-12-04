@@ -165,3 +165,44 @@ def test_disable_does_not_cancel_queued_job(db,upstream):
     worker.jobs[0]["state"]="succeeded"
     a.tick(db,worker,lambda:None,now=now+1)
     assert policy(db)["result"]=="succeeded" and not worker.dispatches()[1:]
+
+
+def test_admin_policy_permissions_and_managed_recovery_export(tmp_path,monkeypatch):
+    import importlib
+    from fastapi.testclient import TestClient
+    from core.backup_export import export_database, clear_export
+    from core.downloads import Downloads
+    app=importlib.import_module("core.app")
+    data=tmp_path/"data";data.mkdir()
+    content=tmp_path/"content";content.mkdir()
+    monkeypatch.setenv("AFTERGRID_KIWIX_CONTENT",str(content))
+    monkeypatch.setattr(Downloads,"loop",lambda self:None)
+    (data/"setup-token").write_text("token")
+    worker=Worker()
+    monkeypatch.setattr(app,"call",worker)
+    headers={"Origin":"http://testserver"}
+    path="/api/admin/application-update-policy"
+    payload={"module":"grocy","enabled":True,"backup":False,"confirmed":True}
+    with TestClient(app.create_app(data)) as client:
+        assert client.get(path).status_code==401
+        assert client.post(path,headers=headers,json=payload).status_code==401
+        assert client.post("/api/setup",headers=headers,json={"username":"admin","password":"disposable test password","token":"token","server_name":"Fixture"}).status_code==201
+        assert client.get(path).json()["applications"]=={}
+        assert client.post(path,json=payload).status_code==403
+        assert client.post(path,headers=headers,json={**payload,"confirmed":False}).status_code==409
+        assert client.post(path,headers=headers,json={**payload,"module":"routing"}).status_code==409
+        worker.status="stopped"
+        assert client.post(path,headers=headers,json=payload).status_code==409
+        worker.status="running"
+        assert client.post(path,headers=headers,json=payload).json()["enabled"] is True
+        assert client.get(path).json()["applications"]["grocy"]["backup"] is False
+        assert not worker.dispatches()
+        folder=export_database(data,1)
+        try:
+            with sqlite3.connect(folder/"core.sqlite3") as con:
+                assert a.policies(con)["grocy"]["enabled"] is False
+                assert a.policies(con)["grocy"]["job"] is None
+            assert client.get(path).json()["applications"]["grocy"]["enabled"] is True
+        finally:clear_export(data,1)
+        assert client.post(path,headers=headers,json={**payload,"enabled":False}).json()["enabled"] is False
+        assert not worker.dispatches()
