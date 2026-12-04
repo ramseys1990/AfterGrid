@@ -136,6 +136,27 @@ assert candidate.parent == root.parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "worker"))
 import core_update_tools as update
+# Disposable-only observation of the existing volume guard. Do not alter its
+# result, retry the query, or stop an unexpected container.
+original_docker = update.assets.docker
+def observe_volume_guard(*args, **kwargs):
+    result = original_docker(*args, **kwargs)
+    if args == ("ps", "-q", "--filter", "volume=aftergrid-core_worker_state") and result:
+        ids = result.splitlines()
+        observations = []
+        for ident in ids[:8]:
+            try:
+                fmt = '{{json .State.Status}}|{{json .Config.Labels}}'
+                status, labels = map(json.loads, original_docker("container", "inspect", "--format", fmt, ident).split("|"))
+                service = labels.get("com.docker.compose.service")
+                known = labels.get("com.docker.compose.project") == "aftergrid-core" and service in {"core", "worker"}
+                observations.append({"service": service if known else "other",
+                    "state": status if status in {"created", "running", "restarting", "exited", "paused", "dead", "removing"} else "unknown"})
+            except Exception:
+                observations.append({"service": "unknown", "state": "unavailable"})
+        print("Disposable worker volume guard:", json.dumps({"count": len(ids), "observed": observations}), flush=True)
+    return result
+update.assets.docker = observe_volume_guard
 prior = json.loads(sys.argv[3])
 fail_restore = sys.argv[4] == "fail-restore"
 container_mutations = sys.argv[5] == "container"
