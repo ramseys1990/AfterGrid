@@ -814,10 +814,10 @@ After merge, the existing release workflow recognizes a stable core version newe
 Release housekeeping closeout (#196): #200 merged at `d5b146dcdce9b8372c5232d6c6e4bf18e04a143d`; exact-head Core 47032792957 and 47032800585 and Production UI 47032792977 and 47032800645 passed. Integrated main `97674b59e2d0112c591b3ce52897cc44c52be6f1` Core 47037708785 and UI 47037709196 passed. Tests cover patch/minor/major calculation, preview without writes, matching version/changelog edits, invalid and duplicate notes, and version mismatch rejection; existing artifact preparation and separate approval remain. Latest stable v1.0.2 verified unchanged. Generalized automatic draft creation will be exercised on the next intentional version bump; no dummy release or retag.
 
 
-### Opt-in automatic application updates (next development slice)
+### Opt-in automatic application updates
 
 Use the existing portal schedule loop and the same worker update action as
-manual updates; no new container, daemon or update engine. Proposed initial
+manual updates; no new container, daemon or update engine. Initial
 behavior: disabled by default; an administrator opts in separately per running
 supported application, chooses whether a new Kopia backup is required, and
 accepts possible application downtime. A fixed weekly interval starts one
@@ -834,13 +834,12 @@ Activity job records show the update outcome; failure, interruption, or
 uncertain dispatch pauses the policy until explicit re-enable. No automatic
 database rollback, reinstall, or repeated uncertain dispatch.
 
-The development backend stores opt-in policy and last known job identity
+The backend stores opt-in policy and last known job identity
 in the existing core SQLite database. Restricted recovery modes do not run
 the schedule. Managed recovery exports disable automatic update policies in the exported
 copy and clear old worker job references, without changing the running
 appliance's settings. Re-enable deliberately on the recovered appliance.
 The administrator uses the existing Applications update dashboard: open
-Automatic updates, select Off or a weekly backup choice, and Save. This
-remains a draft until permission, UI, recovery and native disposable
-scheduling tests pass. No live appliance
-activation is planned in this slice. Track #222.
+Automatic updates, select Off or a weekly backup choice, and Save. No live appliance activation is implied; this feature is on main and not in published v1.1.0. Track #222.
+
+PR #223 merged as `929e98d536860d9f2ef6a41e110f1d9f0dcd21bb`. Exact-head Core PR run 47243983779 (job 144742216890) passed the full suite, including scheduled Grocy update with real Kopia backup, Compose pull/recreate, restart and unchanged unrelated containers. Core push retry 47243980666 (job 144755274275) passed the same scheduled native journey with explicit backup skip, then failed a later unrelated Jellyfin login selector timing assertion; earlier attempt stopped in existing recovery rollback protection. Both Production UI runs 47243980715 and 47243983702 passed; both Core runs reported 730 tests passed and 3 skipped. Scheduled native tests use deterministic official-release metadata fixtures and actual registry/image checks, worker jobs and application operations; unattended live publisher discovery and physical deployment are not claimed. Integrated-main validation remains separate.

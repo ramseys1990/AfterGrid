@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add opt-in weekly automatic updates per supported running application, with explicit backup choice, pause on failed or uncertain updates, and disabled policies in managed recovery exports. Reuse the existing scheduler and native updater.
 - Add bounded Marketplace collection refresh diagnostics without logging URLs, response bodies or secrets; preserve existing catalog validation and saved data.
 - Verify Jellyfin's native browser-local theme selection, restart persistence and reset; document the scope and remaining physical/visual limitations.
 
