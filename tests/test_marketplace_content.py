@@ -1,6 +1,7 @@
 """Content catalog tests with no WAN; core uses identical publisher validator."""
 import copy
 import json
+from marketplace_ref_fixture import advertisement
 import pytest
 from fastapi.testclient import TestClient
 from core.app import create_app
@@ -33,7 +34,7 @@ def test_content_cache_and_recovery(tmp_path,monkeypatch):
         calls.append(url)
         if active["offline"]:raise OSError("offline")
         if url==m.REF_URL:
-            return json.dumps({"ref":"refs/heads/main","object":{"sha":active["commit"],"type":"commit"}}).encode()
+            return advertisement(active["commit"])
         assert url==m.RAW_BASE+active["commit"]+"/content-catalog/index.json"
         return c.canonical(active["index"])
     monkeypatch.setattr(m,"fetch",fetch)

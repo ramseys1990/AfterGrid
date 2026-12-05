@@ -4,6 +4,7 @@ Fixtures pinned to AfterGrid-Marketplace commit a625c3344789d775760357a93042b6ba
 Only outbound HTTP bytes are substituted; no public WAN or live LAN claim.
 """
 import json
+from marketplace_ref_fixture import advertisement
 import importlib
 import pytest
 import shutil
@@ -49,7 +50,7 @@ def test_exact_expedition_release_and_disconnected_restore(tmp_path, monkeypatch
         if not active["online"]:
             raise OSError("simulated WAN isolation")
         if url == m.REF_URL:
-            data = json.dumps({"ref":"refs/heads/main","object":{"type":"commit","sha":active["commit"]}}).encode()
+            data = advertisement(active["commit"])
         elif url == m.RAW_BASE + PREVIOUS_COMMIT + "/catalog/index.json":
             data = PREVIOUS
         elif url == m.RAW_BASE + commit + "/catalog/index.json":

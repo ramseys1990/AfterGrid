@@ -7,7 +7,9 @@ import re
 import time
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
-REF_URL = "https://api.github.com/repos/ramseys1990/AfterGrid-Marketplace/git/ref/heads/main"
+# Read the fixed public Git remote directly, without the REST API quota.
+REF_URL = "https://github.com/ramseys1990/AfterGrid-Marketplace.git/info/refs?service=git-upload-pack"
+REF_MEDIA_TYPE = "application/x-git-upload-pack-advertisement"
 RAW_BASE = "https://raw.githubusercontent.com/ramseys1990/AfterGrid-Marketplace/"
 MAX_BYTES = 1024 * 1024
 SHA = r"[a-f0-9]{64}"
@@ -167,12 +169,18 @@ class NoRedirect(HTTPRedirectHandler):
 def fetch(url, limit):
     # No environment proxies, credentials or caller-defined destination.
     opener = build_opener(ProxyHandler({}), NoRedirect())
-    request = Request(url, headers={"User-Agent": "AfterGrid-Marketplace",
-                                   "Accept": "application/json", "Accept-Encoding": "identity"})
+    headers = {"User-Agent": "AfterGrid-Marketplace",
+               "Accept": REF_MEDIA_TYPE if url == REF_URL else "application/json",
+               "Accept-Encoding": "identity"}
+    if url == REF_URL:
+        headers["Cache-Control"] = "no-cache"
+    request = Request(url, headers=headers)
     deadline = time.monotonic() + 10
     with opener.open(request, timeout=5) as response:
         if response.status != 200 or response.geturl() != url:
             fail("Unexpected marketplace response")
+        if url == REF_URL and response.headers.get_content_type() != REF_MEDIA_TYPE:
+            fail("Unexpected marketplace reference format")
         if response.headers.get("Content-Encoding", "identity") != "identity":
             fail("Unexpected marketplace encoding")
         length = response.headers.get("Content-Length")
@@ -198,16 +206,48 @@ def retrieve():
     except TransportError as exc:
         raise ValueError("Marketplace response incomplete") from exc
 
-def resolve_commit():
-    ref = parse(fetch(REF_URL, 16384), 16384)
-    if not isinstance(ref, dict) or ref.get("ref") != "refs/heads/main" or not isinstance(ref.get("object"), dict):
-        fail("Invalid marketplace branch reference")
-    obj = ref["object"]
-    commit = obj.get("sha")
-    if obj.get("type") != "commit":
-        fail("Invalid marketplace source")
-    match(commit, COMMIT)
+def parse_branch_ref(raw):
+    """Read only the bounded smart-HTTP v0 reference advertisement, not a pack."""
+    if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
+        fail("Invalid marketplace reference")
+    offset = 0
+    def packet():
+        nonlocal offset
+        header = raw[offset:offset+4]
+        if not re.fullmatch(rb"[0-9a-f]{4}", header):
+            fail("Invalid marketplace reference packet")
+        size = int(header, 16)
+        offset += 4
+        if size == 0:
+            return None
+        if not 4 < size <= 65520 or offset + size - 4 > len(raw):
+            fail("Invalid marketplace reference packet")
+        payload = raw[offset:offset+size-4]
+        offset += size-4
+        return payload.removesuffix(b"\n")
+    if packet() != b"# service=git-upload-pack" or packet() is not None:
+        fail("Invalid marketplace reference service")
+    commit = None
+    first = True
+    while (line := packet()) is not None:
+        if first:
+            line, sep, capabilities = line.partition(b"\0")
+            if not sep or not capabilities:
+                fail("Invalid marketplace reference capabilities")
+            first = False
+        if not re.fullmatch(rb"[a-f0-9]{40} (?:HEAD|refs/[^\x00-\x20\x7f]+|capabilities\^\{\})", line):
+            fail("Invalid marketplace reference record")
+        sha, name = line.split(b" ", 1)
+        if name == b"refs/heads/main":
+            if commit is not None or sha == b"0"*40:
+                fail("Invalid marketplace main reference")
+            commit = sha.decode("ascii")
+    if offset != len(raw) or commit is None:
+        fail("Missing or incomplete marketplace main reference")
     return commit
+
+def resolve_commit():
+    return parse_branch_ref(fetch(REF_URL, MAX_BYTES))
 
 def retrieve_index(previous=None):
     commit = resolve_commit()
