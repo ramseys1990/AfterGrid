@@ -133,7 +133,8 @@ def test_reject_unsafe_dated_redirect(location):
     with pytest.raises(ValueError,match="Unexpected upstream redirect"):
         m.dated_url("liechtenstein",location)
 
-def test_official_dated_snapshot_metadata(monkeypatch):
+@pytest.mark.parametrize("location_scheme",["https","http"])
+def test_official_dated_snapshot_metadata(monkeypatch,location_scheme):
     import io
     import urllib.error
     from email.message import Message
@@ -154,7 +155,7 @@ def test_official_dated_snapshot_metadata(monkeypatch):
             method="GET" if isinstance(request,str) else request.get_method()
             calls.append((method,url))
             if url==latest:
-                headers=Message();headers["Location"]=dated
+                headers=Message();headers["Location"]=location_scheme+"://"+dated.removeprefix("https://")
                 raise urllib.error.HTTPError(url,302,"Found",headers,io.BytesIO())
             if url==dated:return Response()
             if url==dated+".md5":return Response((digest+"  "+filename+"\n").encode())
