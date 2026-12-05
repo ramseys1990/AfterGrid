@@ -81,3 +81,17 @@ malformed/unapproved definitions, offline operation and native recovery. Test
 on disposable Linux before designated appliance acceptance. Stateless pilot must
 prove no user state is lost; do not invent a meaningless data backup. Preserve
 all existing application workloads and do not enable new modules by default.
+
+## Risk-based vulnerability review
+
+Follow the repository-wide security review in AGENTS.md. Retain complete scan
+reports, including high/critical findings. Distinguish a successful scan from
+a release decision. Group duplicate occurrences by vulnerability and affected
+component; examine advisory prerequisites, exact image, actual runtime feature
+use, exposure, privileges, impact, mitigations and upstream fixes. Document
+remaining risk and the basis of the decision in the candidate review. An
+unreachable or unused affected component may be acceptable with evidence;
+an unresolved material risk or unavailable scan is not an approval. Keep
+normal upstream updates simple and never treat a clean scanner as proof of
+safety. This does not change the existing executable admission policy,
+worker allowlists, functional acceptance or required release approval.
