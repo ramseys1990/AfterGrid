@@ -30,11 +30,12 @@ except ImportError:
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
 COMMUNITY_REVIEWS = {}
-COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
+COMMUNITY_TAILSCALE_ACTIONS = {"enable-remote-access", "disable-remote-access"}
+ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
 ROUTING_ACTIONS = {"prepare-graph", "activate-graph", "rollback-graph", "archive-original", "archive-replacement"}
-ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest"} | ROUTING_ACTIONS
+ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest"} | ROUTING_ACTIONS | TAILSCALE_ACTIONS
 ROOT = os.environ.get("AFTERGRID_ROOT", "/opt/aftergrid")
 BIND = os.environ.get("AFTERGRID_BIND", "127.0.0.1")
 LAN_BIND = os.environ.get("AFTERGRID_LAN_BIND") or BIND
@@ -550,6 +551,11 @@ def enqueue(ident, action, source_job=None, protect=False, *, version=None, back
         if type(backup) is not bool or not isinstance(version,str) or (backup and not update_backup_supported(ident)):
             raise ValueError("Select a stable version and backup choice")
         module_update_target(ident,version)
+    if action in TAILSCALE_ACTIONS:
+        if ident != "tailscale" or RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+            raise ValueError("Tailscale route operation unavailable")
+        if action == "enable-remote-access":
+            tailscale_status.appliance_route(BIND, LAN_BIND)
     if action in ROUTING_ACTIONS and ident != "routing":
         raise ValueError("Routing-only action")
     if action in {"share","unshare"} and not manifest.get("lan_shareable"):
@@ -2171,6 +2177,28 @@ def execute(row):
         community_admission(ident,action)
         if RECOVERY_OFFLINE:offline_admission(ident,action)
         kiwix_lifecycle_admission(ident,action)
+        if action in TAILSCALE_ACTIONS:
+            if ident != "tailscale" or RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
+                raise ValueError("Tailscale route operation unavailable")
+            enabled = action == "enable-remote-access"
+            if enabled:
+                tailscale_status.appliance_route(BIND, LAN_BIND)
+            change(job, state="running", total=1, completed=0, stage="Change native Tailscale route")
+            try:
+                result = tailscale_status.set_native_route(command(ident), compose_env(ident),
+                    BIND, LAN_BIND, enabled=enabled)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                # Stop only this module if the outcome is uncertain; never
+                # leave an unverified route active or log native preferences.
+                try:
+                    run(job, ident, "stop")
+                    log(job, "Tailscale stopped after unconfirmed route change. Inspect before restarting.\n")
+                except Exception:
+                    log(job, "Tailscale stop not confirmed; revoke route in Tailscale admin console.\n")
+                raise RuntimeError("Route change not confirmed; inspect Tailscale before restarting") from None
+            change(job, state="succeeded", completed=1,
+                stage="Route advertised; verify tailnet approval and access" if result=="advertised" else "Route withdrawn")
+            return
         if action=="update":
             native_module_update(job,ident)
             return
@@ -2322,6 +2350,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 result = tailscale_status.read_native_status(command("tailscale"),
                     compose_env("tailscale"), include_login_url=True)
+                result["route"] = tailscale_status.read_route_preferences(command("tailscale"), compose_env("tailscale"), BIND, LAN_BIND)
+                try:
+                    result["appliance_route"] = tailscale_status.appliance_route(BIND, LAN_BIND)
+                except ValueError:
+                    pass
                 return self.send_json(200, result)
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 return self.send_json(503, {"detail": "Tailscale status unavailable"})
