@@ -271,7 +271,7 @@ def test_bundled_seed_offline_startup_and_newer_cache(tmp_path,monkeypatch):
     raw=json.dumps(doc).encode()
     retrieved=datetime.now(timezone.utc)-timedelta(days=3)
     meta={"schema_version":1,"source":g.GEOMETRY_INDEX,"license":"ODbL-1.0",
-          "retrieved_at":retrieved.isoformat(timespec="seconds"),
+          "retrieved_at":retrieved.strftime("%Y-%m-%dT%H:%M:%SZ"),
           "size_bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
     (directory/"index.json").write_bytes(raw)
     (directory/"snapshot.json").write_text(json.dumps(meta))
@@ -288,7 +288,7 @@ def test_bundled_seed_offline_startup_and_newer_cache(tmp_path,monkeypatch):
         assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
         result=client.get(PATH,params={"q":"South Carolina"}).json()
         assert result["catalog_origin"]=="bundled"
-        assert result["checked_at"]==meta["retrieved_at"]
+        assert datetime.fromisoformat(result["checked_at"])==datetime.fromisoformat(meta["retrieved_at"])
         assert result["regions"][0]["id"]=="us/sc"
         assert client.get(PATH+"/boundary",params={"id":"us/sc"}).status_code==200
     with sqlite3.connect(state/"core.sqlite3") as con:
