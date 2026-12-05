@@ -559,7 +559,7 @@ async function renderModules(){
               info.append(section);
             }
             const note=document.createElement("p");note.textContent="Local comparison only. No registry check. A matching image does not prove the latest upstream version.";info.append(note);
-            if(!result.manual_update_supported){const n=document.createElement("p");n.textContent="Routing image updates are deferred until graph compatibility and recovery are validated.";info.append(n);}
+            if(!result.manual_update_supported){const n=document.createElement("p");n.textContent=mod.id==="routing"?"Routing image updates are deferred until graph compatibility and recovery are validated.":"Native image updates are not available for this application yet.";info.append(n);}
             for(const entry of result.history){const p=document.createElement("p");p.textContent="Update #"+entry.id+" · "+new Date(entry.created*1000).toLocaleString()+" · "+entry.state+" · "+entry.stage;info.append(p);}
           }catch(e){if(status?.admin&&card.isConnected)info.textContent=e.message;}
           finally{check.disabled=false;}
@@ -623,7 +623,7 @@ async function renderModules(){
     syncCatalogFilters(status?.admin?modules:modules.filter(launchable));syncApplicationView();applyCatalogFilters();
     if(focusedFavorite)$("app-"+focusedFavorite)?.querySelector("[data-ag-favorite]")?.focus({preventScroll:true});
 }
-const releaseModuleIds=new Set(["kiwix","homebox","grocy","media","kolibri","meshmonitor","kopia","maps","routing","notes","tak"]);
+const releaseModuleIds=new Set(["kiwix","homebox","grocy","media","kolibri","meshmonitor","tailscale","kopia","maps","routing","notes","tak"]);
 let moduleUpdateSignature="",moduleUpdateGeneration=0;
 function renderReleaseHistory(result,root,scope){
   const changes=Array.isArray(result.changes)?result.changes.filter(row=>row.version!==result.latest_version):[];
