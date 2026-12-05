@@ -10,9 +10,18 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.geographic_index import fetch, marketplace_snapshot
-from core.routing_downloads import catalog_region, metadata, LIMIT, HOST
+from core.routing_downloads import catalog_region, metadata, url_for, LIMIT, HOST
 
 NAMES = {"US Midwest", "US Northeast", "US Pacific", "US South", "US West"}
+
+# Fixed previously observed provider records are diagnostic-only. Never
+# publish them as a refreshed index or use them to admit a download.
+REFERENCE_ROWS = [
+    {"id": "us-" + suffix, "name": "US " + suffix.title(),
+     "path": "/north-america/us-" + suffix + "/us-" + suffix + "-latest.osm.pbf"}
+    for suffix in ("midwest", "northeast", "pacific", "south", "west")
+]
+
 
 
 def safe_location(value):
@@ -70,16 +79,18 @@ def main():
                     origin = "marketplace:" + commit
                     print("Discovery snapshot:", retrieved.isoformat(), flush=True)
                 except (OSError, ValueError, TimeoutError):
-                    Path("combined-metadata-review.json").write_text(json.dumps({
-                        "state": "discovery_unavailable", "regions": []}, indent=2))
-                    raise RuntimeError("Both provider and validated Marketplace discovery unavailable") from None
+                    origin = "previously_observed_diagnostic_only"
+                    rows = REFERENCE_ROWS
+                    print("Discovery unavailable; probing previously observed URLs only", flush=True)
                 break
             time.sleep(5 * (attempt + 1))
     rows = [row for row in rows if row["name"] in NAMES and row["path"]]
     assert len(rows) == 5 and {row["name"] for row in rows} == NAMES
     results = []
-    for row in sorted(rows, key=lambda row: row["name"]):
-        spec = catalog_region(row)
+    # Small, already-supported state extract is the transport control.
+    rows.append({"id":"sc","name":"South Carolina (control)", "path":url_for("sc").removeprefix(HOST)})
+    for row in sorted(rows, key=lambda row: (row["id"] != "sc", row["name"])):
+        spec = "sc" if row["id"] == "sc" else catalog_region(row)
         result = {"id": spec.id, "name": spec.name, "path": spec.path, "discovery_origin": origin}
         result["requests"] = []
         try:
@@ -107,6 +118,7 @@ def main():
         print(json.dumps(result), flush=True)
     Path("combined-metadata-review.json").write_text(json.dumps(results, indent=2))
     assert all(row["state"] != "metadata_unavailable" for row in results), "Provider metadata incomplete"
+    assert origin != "previously_observed_diagnostic_only", "Live or validated saved discovery still unavailable"
 
 
 if __name__ == "__main__":
