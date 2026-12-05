@@ -10,7 +10,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from worker.tailscale_status import project_status, read_native_status
 
-FIXTURE = Path(__file__).resolve().parent / "fixtures/tailscale/compose.yaml"
+FIXTURE = Path(__file__).resolve().parents[1] / "modules/tailscale/compose.yaml"
 PROJECT = f"aftergrid-tailscale-smoke-{os.getpid()}"
 
 
@@ -25,10 +25,9 @@ def run(args, *, check=True, timeout=60):
 def main(*, online_login=False):
     with tempfile.TemporaryDirectory() as directory:
         override = Path(directory) / "offline.yaml"
-        override.write_text("services:\n  tailscale:\n    network_mode: none\n")
+        override.write_text("services:\n  tailscale:\n    environment:\n      TS_HOSTNAME: aftergrid-disposable-pilot\n" + ("" if online_login else "    network_mode: none\n"))
         compose = ["docker", "compose", "-p", PROJECT, "-f", str(FIXTURE),
-                   "-f", str(override)] if not online_login else [
-                       "docker", "compose", "-p", PROJECT, "-f", str(FIXTURE)]
+                   "-f", str(override)]
 
         def dc(*args, **kwargs):
             return run(compose + list(args), **kwargs)
