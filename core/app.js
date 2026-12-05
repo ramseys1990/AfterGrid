@@ -460,10 +460,28 @@ async function renderModules(){
             try{
               const connection=await api("/api/admin/tailscale/status",{});
               if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication!==mod.id||portalSelection!=="apps")return;
-              const labels={unavailable:"Connection status unavailable.",starting:"Tailscale is starting.",needs_login:"Sign in to your Tailscale account.",needs_approval:"Approve this device in your Tailscale account.",connected:"Signed in to Tailscale. Remote access is not configured.",stopped:"Tailscale is stopped."};
-              const message=document.createElement("p");message.textContent=labels[connection.state]||labels.unavailable;details.replaceChildren(message);
+              const labels={unavailable:"Connection status unavailable.",starting:"Tailscale is starting.",needs_login:"Sign in to your Tailscale account.",needs_approval:"Approve this device in your Tailscale account.",connected:"Signed in to Tailscale.",stopped:"Tailscale is stopped."};
+              const message=document.createElement("p");message.textContent=connection.state==="connected"&&!connection.route?"Signed in to Tailscale. Remote access is not configured.":labels[connection.state]||labels.unavailable;details.replaceChildren(message);
               if(connection.state==="needs_login"&&typeof connection.login_url==="string"&&/^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9]{1,128}$/.test(connection.login_url)){
                 const login=document.createElement("a");login.href=connection.login_url;login.target="_blank";login.rel="noopener noreferrer";login.textContent="Sign in to Tailscale";details.append(login);
+              }
+              if(connection.state==="connected"&&connection.route){
+                const routeNote=document.createElement("p");
+                routeNote.textContent=connection.route==="advertised"?"Appliance route advertised. Approval and access are managed in Tailscale; connectivity is not verified.":connection.route==="disabled"?"Remote access is disabled.":"Route state needs review in Tailscale.";
+                details.append(routeNote);
+                const policy=document.createElement("a");policy.href="https://login.tailscale.com/admin/acls";policy.target="_blank";policy.rel="noopener noreferrer";policy.textContent="Manage Tailscale access controls";details.append(policy);
+                const enabling=connection.route==="disabled";
+                if(!enabling||typeof connection.appliance_route==="string"){
+                  const routeButton=document.createElement("button");routeButton.type="button";routeButton.textContent=enabling?"Enable remote access":"Disable remote access";routeButton.disabled=pending.has(mod.id);
+                  routeButton.addEventListener("click",async()=>{
+                    const warning=enabling?"Confirm in Tailscale that only your intended users can reach the appliance's explicitly selected ports, no broad grant permits other services, and automatic route approval is disabled. AfterGrid will request the appliance route only. Approve it separately in Tailscale. Continue?":"Withdraw the appliance route? This may disconnect your current remote session.";
+                    if(!await confirmPortalAction(warning)||generation!==credentialGeneration||!card.isConnected||!status?.admin)return;
+                    routeButton.disabled=true;
+                    try{await api("/api/admin/tailscale/route/"+(enabling?"enable":"disable"),{confirmed:true});details.replaceChildren();details.hidden=true;await renderJobs();await renderModules();}
+                    catch(e){if(card.isConnected&&status?.admin)error(e.message);routeButton.disabled=false;}
+                  });
+                  details.append(routeButton);
+                }
               }
               details.hidden=false;reveal.textContent="Hide connection details";
             }catch(e){if(generation===credentialGeneration&&card.isConnected&&status?.admin)error(e.message);}
