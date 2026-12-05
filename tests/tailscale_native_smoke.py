@@ -3,8 +3,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from worker.tailscale_status import project_status
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures/tailscale/compose.yaml"
 PROJECT = f"aftergrid-tailscale-smoke-{os.getpid()}"
@@ -44,6 +48,8 @@ def main():
                     time.sleep(2)
                     continue
                 if status.get("BackendState") in {"NeedsLogin", "NoState", "Stopped"}:
+                    assert project_status(result.stdout) == {"state": {"NeedsLogin": "needs_login",
+                        "NoState": "starting", "Stopped": "stopped"}[status["BackendState"]]}
                     assert not status.get("TailscaleIPs"), "Unexpected enrolled identity"
                     assert not status.get("Self", {}).get("TailscaleIPs"), "Unexpected node IP"
                     return
