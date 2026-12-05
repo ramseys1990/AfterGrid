@@ -9,7 +9,7 @@ import time
 import unicodedata
 import urllib.request
 import urllib.error
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from pathlib import Path
 
 HOST="https://download.geofabrik.de"
@@ -265,6 +265,49 @@ def refresh_marketplace(db):
         con.execute("INSERT INTO geographic_boundaries VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET geometry_json=excluded.geometry_json,etag=excluded.etag,modified=excluded.modified,checked_at=excluded.checked_at",
                     (json.dumps(geometry,ensure_ascii=True,separators=(",",":")),marker,None,checked))
     return len(rows),len(geometry)
+
+def scheduled_refresh(db,now=None):
+    """One weekly full-index refresh using the existing portal scheduler.
+
+    Persist a daily retry before networking so an outage or restart cannot
+    cause a tight loop. Only run after owner setup. Keep both saved tables
+    unchanged on a failed provider fetch or validation.
+    """
+    now=now or datetime.now(timezone.utc)
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM admin WHERE id=1").fetchone() is None:return False
+        row=con.execute("SELECT next_at FROM geographic_refresh WHERE id=1").fetchone()
+        if row and datetime.fromisoformat(row[0])>now:return False
+        if row is None:
+            saved=cached(con)
+            bounds=cached_boundaries(con)
+            if saved and bounds:
+                due=min(datetime.fromisoformat(saved["checked_at"]),datetime.fromisoformat(bounds["checked_at"]))+timedelta(days=7)
+                if due>now:
+                    con.execute("INSERT INTO geographic_refresh VALUES(1,?)",(due.isoformat(),))
+                    return False
+        con.execute("INSERT INTO geographic_refresh VALUES(1,?) ON CONFLICT(id) DO UPDATE SET next_at=excluded.next_at",((now+timedelta(days=1)).isoformat(),))
+    try:
+        fetched=request_index(GEOMETRY_INDEX,GEOMETRY_MAX_BYTES)
+        if fetched is None:return False
+        data,etag,modified=fetched
+        rows=normalize(data)
+        geometry=boundaries(data)
+        if len(rows)<=100 or len(geometry)<=100:raise ValueError("Incomplete geographic index")
+        checked=datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with db() as con:
+            con.execute("BEGIN IMMEDIATE")
+            if any(old and datetime.fromisoformat(old["checked_at"])>datetime.fromisoformat(checked) for old in (cached(con),cached_boundaries(con))):
+                return False
+            for table,column,value in (("geographic_index","rows_json",rows),("geographic_boundaries","geometry_json",geometry)):
+                con.execute(f"INSERT INTO {table} VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET {column}=excluded.{column},etag=excluded.etag,modified=excluded.modified,checked_at=excluded.checked_at",
+                            (json.dumps(value,ensure_ascii=True,separators=(",",":")),etag,modified,checked))
+            con.execute("UPDATE geographic_refresh SET next_at=? WHERE id=1",((now+timedelta(days=7)).isoformat(),))
+    except (OSError,ValueError,TypeError,OverflowError):
+        return False
+    return True
+
 
 def refresh(db):
     with db() as con:old=cached(con)
