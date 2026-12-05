@@ -1,7 +1,8 @@
 import json
 import unittest
 
-from worker.tailscale_status import project_status
+from worker.tailscale_status import (project_status, appliance_route, route_arguments,
+                                     project_route_preferences)
 
 
 class TailscaleStatusTest(unittest.TestCase):
@@ -50,6 +51,56 @@ class TailscaleStatusTest(unittest.TestCase):
         for raw in (None, "", b"\xff", "{}", "[]", '{"BackendState":[]}',
                     '{"BackendState":null}', "x" * (1024 * 1024 + 1)):
             self.assertEqual(project_status(raw), {"state": "unavailable"})
+
+
+class TailscaleRouteTest(unittest.TestCase):
+    def test_only_matching_private_appliance_address(self):
+        for address in ("192.168.2.5", "10.0.0.7", "172.20.1.4"):
+            self.assertEqual(appliance_route(address, address), address + "/32")
+        for address in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "100.64.0.1",
+                        "192.168.1.0/24", "192.168.1.2,10.0.0.0/8",
+                        "::1", "", None, "192.168.1.2 --ssh"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                appliance_route(address, address)
+        with self.assertRaises(ValueError):
+            appliance_route("192.168.1.2", "192.168.1.3")
+
+    def test_fixed_native_flags(self):
+        args = route_arguments("192.168.1.2", "192.168.1.2", enabled=True)
+        self.assertEqual(args[:5], ("exec", "-T", "tailscale", "tailscale", "set"))
+        self.assertIn("--advertise-routes=192.168.1.2/32", args)
+        self.assertIn("--advertise-exit-node=false", args)
+        self.assertIn("--accept-routes=false", args)
+        self.assertIn("--accept-dns=false", args)
+        self.assertIn("--ssh=false", args)
+        self.assertIn("--exit-node=", args)
+        self.assertIn("--advertise-routes=", route_arguments("", "", enabled=False))
+        with self.assertRaises(ValueError):
+            route_arguments("192.168.1.2", "192.168.1.2", enabled="yes")
+
+    def test_project_only_expected_preferences(self):
+        data = {"RouteAll": False, "CorpDNS": False, "RunSSH": False,
+                "AdvertiseRoutes": [], "ExitNodeID": "", "ExitNodeIP": "",
+                "Persist": {"PrivateNodeKey": "not-for-output"}}
+        def project():
+            return project_route_preferences(json.dumps(data), "192.168.1.2", "192.168.1.2")
+        self.assertEqual(project(), "disabled")
+        data["AdvertiseRoutes"] = None
+        self.assertEqual(project(), "disabled")
+        data["AdvertiseRoutes"] = ["192.168.1.2/32"]
+        self.assertEqual(project(), "advertised")
+        for routes in (["192.168.1.0/24"], ["0.0.0.0/0"], ["192.168.1.3/32"],
+                       ["192.168.1.2/32", "::/0"], "192.168.1.2/32"):
+            data["AdvertiseRoutes"] = routes
+            self.assertEqual(project(), "unexpected")
+        data["AdvertiseRoutes"] = []
+        for flag in ("RouteAll", "CorpDNS", "RunSSH"):
+            data[flag] = True
+            self.assertEqual(project(), "unexpected")
+            data[flag] = False
+        data["ExitNodeID"] = "some-node"
+        self.assertEqual(project(), "unexpected")
+        self.assertEqual(project_route_preferences("[]", "", ""), "unavailable")
 
 
 if __name__ == "__main__":
