@@ -385,7 +385,9 @@ def source_containers(root):
                 or mounts[0].get("Name")!="aftergrid-tailscale_state"
                 or mounts[0].get("Destination")!="/var/lib/tailscale"
                 or labels.get("com.docker.compose.project.working_dir")!="/modules/tailscale"
-                or labels.get("com.docker.compose.project.config_files")!="/modules/tailscale/compose.yaml"):
+                or labels.get("com.docker.compose.project.config_files") not in {
+                    "/modules/tailscale/compose.yaml",
+                    "/modules/tailscale/compose.yaml,/worker-state/selected-image-tailscale.json"}):
                 raise ValueError("Unexpected Tailscale identity volume or source configuration")
         elif not local or any(root not in p.parents or ".." in p.parts for p in local):
             raise ValueError("Container bind outside source root")
