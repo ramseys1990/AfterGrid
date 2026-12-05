@@ -1790,13 +1790,13 @@ def create_app(data_dir=None):
             raise HTTPException(503, "Module manager unavailable") from None
         if code != 200:
             raise HTTPException(code if code in (404, 503) else 502, "Tailscale status unavailable")
-        if not isinstance(result, dict) or result.get("state") not in {
+        if not isinstance(result, dict) or not isinstance(result.get("state"), str) or result["state"] not in {
                 "unavailable", "starting", "needs_login", "needs_approval", "connected", "stopped"}:
             raise HTTPException(502, "Invalid Tailscale status")
         response = {"state": result["state"]}
         url = result.get("login_url")
         if result["state"] == "needs_login" and isinstance(url, str) and re.fullmatch(
-                r"https://login[.]tailscale[.]com/a/[a-zA-Z0-9_-]{1,128}", url):
+                r"https://login[.]tailscale[.]com/a/[a-zA-Z0-9]{1,128}", url):
             response["login_url"] = url
         return response
 
