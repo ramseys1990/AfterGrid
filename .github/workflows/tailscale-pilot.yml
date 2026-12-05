@@ -21,10 +21,12 @@ permissions:
 jobs:
   disconnected-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Check bounded enrollment status projection
         run: python3 -m unittest discover -s tests -p test_tailscale_status.py
       - name: Test isolated native startup and volume reuse
         run: python3 tests/tailscale_native_smoke.py
+      - name: Verify native pending browser login without enrollment
+        run: python3 tests/tailscale_native_smoke.py --online-login
