@@ -304,3 +304,51 @@ def test_bundled_seed_offline_startup_and_newer_cache(tmp_path,monkeypatch):
         with sqlite3.connect(state/"core.sqlite3") as con:
             assert g.cached(con)["etag"]=='"newer"'
             assert g.cached_boundaries(con)["etag"].startswith(g.BUNDLED_PREFIX)
+
+
+def test_weekly_geographic_refresh_keeps_cache_on_outage(tmp_path,monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+    from datetime import datetime,timezone,timedelta
+    @contextmanager
+    def db():
+        with sqlite3.connect(tmp_path/"geo.db") as con:
+            yield con
+    with db() as con:
+        con.executescript("""
+        CREATE TABLE admin(id INTEGER PRIMARY KEY);
+        CREATE TABLE geographic_index(id INTEGER PRIMARY KEY,rows_json,etag,modified,checked_at);
+        CREATE TABLE geographic_boundaries(id INTEGER PRIMARY KEY,geometry_json,etag,modified,checked_at);
+        CREATE TABLE geographic_refresh(id INTEGER PRIMARY KEY,next_at);
+        """)
+    doc=geometry_fixture()
+    for i in range(110):
+        item=feature("weekly-"+str(i),"Weekly "+str(i),url=g.HOST+"/europe/weekly-"+str(i)+"-latest.osm.pbf")
+        item["geometry"]=copy.deepcopy(doc["features"][2]["geometry"])
+        doc["features"].append(item)
+    now=datetime.now(timezone.utc)
+    calls=[]
+    def fetch(*args):
+        calls.append(args)
+        return doc,'"provider"',None
+    monkeypatch.setattr(g,"request_index",fetch)
+    assert not g.scheduled_refresh(db,now)
+    assert not calls
+    with db() as con:con.execute("INSERT INTO admin VALUES(1)")
+    assert g.scheduled_refresh(db,now)
+    assert len(calls)==1
+    with db() as con:
+        original=(g.cached(con),g.cached_boundaries(con))
+        assert datetime.fromisoformat(con.execute("SELECT next_at FROM geographic_refresh").fetchone()[0])==now+timedelta(days=7)
+    assert not g.scheduled_refresh(db,now+timedelta(days=6))
+    assert len(calls)==1
+    def outage(*args):
+        calls.append(args)
+        raise OSError("offline")
+    monkeypatch.setattr(g,"request_index",outage)
+    assert not g.scheduled_refresh(db,now+timedelta(days=7))
+    assert not g.scheduled_refresh(db,now+timedelta(days=7,hours=1))
+    assert len(calls)==2
+    with db() as con:
+        assert (g.cached(con),g.cached_boundaries(con))==original
+        assert datetime.fromisoformat(con.execute("SELECT next_at FROM geographic_refresh").fetchone()[0])==now+timedelta(days=8)
