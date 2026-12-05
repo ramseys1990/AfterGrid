@@ -91,7 +91,8 @@ def main():
     rows.append({"id":"sc","name":"South Carolina (control)", "path":url_for("sc").removeprefix(HOST)})
     for row in sorted(rows, key=lambda row: (row["id"] != "sc", row["name"])):
         spec = "sc" if row["id"] == "sc" else catalog_region(row)
-        result = {"id": spec.id, "name": spec.name, "path": spec.path, "discovery_origin": origin}
+        result = {**row, "discovery_origin": origin}
+        result = {key: result[key] for key in ("id", "name", "path", "discovery_origin")}
         result["requests"] = []
         try:
             url, size, digest = trace_metadata(spec, result["requests"])
