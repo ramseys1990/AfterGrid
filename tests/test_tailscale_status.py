@@ -1,8 +1,10 @@
 import json
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 from worker.tailscale_status import (project_status, appliance_route, route_arguments,
-                                     project_route_preferences)
+                                     project_route_preferences, set_native_route)
 
 
 class TailscaleStatusTest(unittest.TestCase):
@@ -101,6 +103,35 @@ class TailscaleRouteTest(unittest.TestCase):
         data["ExitNodeID"] = "some-node"
         self.assertEqual(project(), "unexpected")
         self.assertEqual(project_route_preferences("[]", "", ""), "unavailable")
+
+
+class NativeRouteMutationTest(unittest.TestCase):
+    prefix = ["docker", "compose", "-p", "aftergrid-tailscale"]
+    address = "192.168.25.7"
+
+    @patch("worker.tailscale_status.subprocess.run")
+    def test_enable_requires_enrollment_and_verified_readback(self, run):
+        run.return_value = SimpleNamespace(stdout=b'{"BackendState":"NeedsLogin"}')
+        with self.assertRaisesRegex(ValueError, "Sign in"):
+            set_native_route(self.prefix, {}, self.address, self.address, enabled=True)
+        self.assertEqual(run.call_count, 1)
+        run.reset_mock()
+        prefs = {"RouteAll": False, "CorpDNS": False, "RunSSH": False,
+                 "AdvertiseRoutes": [self.address + "/32"], "ExitNodeID": "", "ExitNodeIP": ""}
+        run.side_effect = [SimpleNamespace(stdout=b'{"BackendState":"Running"}'),
+                           SimpleNamespace(stdout=b"private"),
+                           SimpleNamespace(stdout=json.dumps(prefs).encode())]
+        self.assertEqual(set_native_route(self.prefix, {}, self.address, self.address, enabled=True), "advertised")
+        self.assertEqual(run.call_count, 3)
+        self.assertIn("--advertise-routes="+self.address+"/32", run.call_args_list[1].args[0])
+        self.assertTrue(all(call.kwargs.get("capture_output") for call in run.call_args_list))
+
+    @patch("worker.tailscale_status.subprocess.run")
+    def test_disable_refuses_unconfirmed_preferences(self, run):
+        run.side_effect = [SimpleNamespace(stdout=b"private"), SimpleNamespace(stdout=b'{}')]
+        with self.assertRaisesRegex(RuntimeError, "preferences not confirmed"):
+            set_native_route(self.prefix, {}, "", "", enabled=False)
+        self.assertIn("--advertise-routes=", run.call_args_list[0].args[0])
 
 
 if __name__ == "__main__":
