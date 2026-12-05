@@ -243,7 +243,7 @@ def validate_package_scope(captured,modules,acknowledge_blocked=False):
     if set(modules)&blocked.keys():
         raise ValueError("Selected module has an unaccepted recovery path")
     if blocked and not acknowledge_blocked:
-        raise ValueError("Explicitly acknowledge excluded MicroTAK recovery before packaging")
+        raise ValueError("Explicitly acknowledge excluded module recovery before packaging: "+", ".join(sorted(blocked)))
     return blocked
 
 
@@ -377,6 +377,16 @@ def source_containers(root):
                 or obj["Config"]["Image"]!=assets.STATELESS_IMAGES[service]
                 or json.loads(assets.docker("image","inspect","--format","{{json .Id}}",assets.STATELESS_IMAGES[service]))!=obj["Image"]):
                 raise ValueError("Stateless source identity differs from reviewed image")
+        elif service=="tailscale":
+            # Identity remains in the original appliance named volume, not in
+            # the recovery repository. Only recognize the fixed native project.
+            mounts=obj["Mounts"]
+            if (binds or len(mounts)!=1 or mounts[0].get("Type")!="volume"
+                or mounts[0].get("Name")!="aftergrid-tailscale_state"
+                or mounts[0].get("Destination")!="/var/lib/tailscale"
+                or labels.get("com.docker.compose.project.working_dir")!="/modules/tailscale"
+                or labels.get("com.docker.compose.project.config_files")!="/modules/tailscale/compose.yaml"):
+                raise ValueError("Unexpected Tailscale identity volume or source configuration")
         elif not local or any(root not in p.parents or ".." in p.parts for p in local):
             raise ValueError("Container bind outside source root")
         result[service]={"id":cid,"image_id":obj["Image"],"project":project,"state":state}
@@ -801,7 +811,7 @@ def main():
     bundle.add_argument("--module",action="append",choices=sorted(data.SOURCES),default=[])
     bundle.add_argument("--confirm-quiescent",action="store_true")
     bundle.add_argument("--require-sealed",action="store_true")
-    bundle.add_argument("--acknowledge-blocked",action="store_true",help="Acknowledge that captured MicroTAK data is excluded from recovery")
+    bundle.add_argument("--acknowledge-blocked",action="store_true",help="Acknowledge modules excluded from recovery (MicroTAK and Tailscale identity when present)")
     combined=sub.add_parser("create-package")
     for name in ("root","destination"):combined.add_argument("--"+name,required=True,type=Path)
     combined.add_argument("--url",required=True)
