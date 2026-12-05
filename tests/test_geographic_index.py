@@ -255,3 +255,32 @@ def test_viewport_search_filters_before_pagination(tmp_path,monkeypatch):
         assert client.get(PATH,params={"viewport":"europe"}).json()["total"]==0
         assert client.get(PATH,params={"viewport":"bad"}).status_code==400
         assert client.get(PATH,params={"q":"Quebec"}).json()["total"]==1
+
+
+@pytest.mark.parametrize("slug",["us-midwest","us-northeast","us-pacific","us-south","us-west"])
+def test_official_combined_us_legacy_paths(slug):
+    old=f"/north-america/{slug}/{slug}-latest.osm.pbf"
+    canonical=f"/north-america/us/{slug}/{slug}-latest.osm.pbf"
+    for path in (old,f"/north-america/{slug}-latest.osm.pbf",canonical,
+                 f"/north-america/us/{slug}-latest.osm.pbf"):
+        assert g.public_path(g.HOST+path)==canonical
+    from core.routing_downloads import catalog_region, url_for
+    row={"id":slug,"name":slug,"path":canonical}
+    assert url_for(catalog_region(row))==g.HOST+canonical
+    with pytest.raises(ValueError):
+        catalog_region({**row,"path":old})
+
+
+def test_cached_combined_us_discovery_path_repair():
+    import sqlite3
+    with sqlite3.connect(":memory:") as con:
+        con.execute("CREATE TABLE geographic_index(id,rows_json,etag,modified,checked_at)")
+        old="/north-america/us-pacific/us-pacific-latest.osm.pbf"
+        rows=[{"id":"us-pacific","path":old},{"id":"other","path":"/europe/example/example-latest.osm.pbf"},{"id":"none","path":None}]
+        raw=json.dumps(rows)
+        con.execute("INSERT INTO geographic_index VALUES(1,?,?,?,?)",(raw,"etag","modified","2026-12-01T00:00:00+00:00"))
+        saved=g.cached(con)
+        assert saved["rows"][0]["path"]=="/north-america/us/us-pacific/us-pacific-latest.osm.pbf"
+        assert saved["rows"][1:]==rows[1:]
+        assert saved["etag"]=="etag"
+        assert con.execute("SELECT rows_json FROM geographic_index").fetchone()[0]==raw
