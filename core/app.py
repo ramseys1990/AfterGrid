@@ -229,6 +229,9 @@ def create_app(data_dir=None):
             """)
             auto_updates.init(con)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
+        if not (recovery_core_only or recovery_offline):
+            # Local release seed only; no provider request in startup.
+            geographic_index.seed_bundled(db)
         households.init()
         inventory.init()
         downloads.start()
