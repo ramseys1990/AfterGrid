@@ -1776,6 +1776,30 @@ def create_app(data_dir=None):
             raise HTTPException(code if code==404 else 502,result.get("detail","Module manager request failed"))
         return result
 
+    @api.post("/api/admin/tailscale/status")
+    def tailscale_connection_status(request: Request):
+        require_admin(request)
+        same_origin(request)
+        if recovery_core_only or recovery_offline:
+            raise HTTPException(409, "Tailscale unavailable during recovery")
+        if not local_credential_origin():
+            raise HTTPException(403, "Use the configured private LAN or trusted HTTPS portal")
+        try:
+            code, result = call("/tailscale/status")
+        except WorkerUnavailable:
+            raise HTTPException(503, "Module manager unavailable") from None
+        if code != 200:
+            raise HTTPException(code if code in (404, 503) else 502, "Tailscale status unavailable")
+        if not isinstance(result, dict) or result.get("state") not in {
+                "unavailable", "starting", "needs_login", "needs_approval", "connected", "stopped"}:
+            raise HTTPException(502, "Invalid Tailscale status")
+        response = {"state": result["state"]}
+        url = result.get("login_url")
+        if result["state"] == "needs_login" and isinstance(url, str) and re.fullmatch(
+                r"https://login[.]tailscale[.]com/a/[a-zA-Z0-9_-]{1,128}", url):
+            response["login_url"] = url
+        return response
+
     @api.post("/api/admin/kopia/credentials")
     def kopia_credentials(request: Request):
         require_admin(request)
