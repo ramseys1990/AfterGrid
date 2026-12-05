@@ -8,7 +8,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from worker.tailscale_status import project_status
+from worker.tailscale_status import project_status, read_native_status
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures/tailscale/compose.yaml"
 PROJECT = f"aftergrid-tailscale-smoke-{os.getpid()}"
@@ -54,6 +54,9 @@ def main(*, online_login=False):
                     if projected["state"] == "needs_login" and "login_url" in projected:
                         assert not status.get("TailscaleIPs"), "Unexpected node IP"
                         assert "login_url" not in project_status(result.stdout)
+                        actual = read_native_status(compose, os.environ, include_login_url=True)
+                        assert actual["state"] == "needs_login" and "login_url" in actual
+                        assert read_native_status(compose, os.environ) == {"state": "needs_login"}
                         return
                     time.sleep(2)
                     continue
