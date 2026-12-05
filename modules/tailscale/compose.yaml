@@ -7,6 +7,7 @@ services:
       TS_USERSPACE: "true"
       TS_AUTH_ONCE: "true"
       TS_ACCEPT_DNS: "false"
+      TS_EXTRA_ARGS: "--accept-routes=false --ssh=false"
       TS_STATE_DIR: /var/lib/tailscale
       TS_HOSTNAME: aftergrid
       TS_ENABLE_HEALTH_CHECK: "true"
