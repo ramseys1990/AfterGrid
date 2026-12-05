@@ -342,7 +342,7 @@ def main():
                     page.locator("#ag-catalog-refresh").click()
                     card=page.locator("#app-tailscale")
                     expect(card).to_be_visible()
-                    card.get_by_role("button",name="View details",exact=True).click()
+                    card.get_by_role("button",name="View details for Tailscale",exact=True).click()
                     expect(card.get_by_role("link",name="Open application",exact=True)).to_have_count(0)
                     expect(card.get_by_role("button",name="Favorite Tailscale")).to_have_count(0)
                     card.get_by_role("button",name="Connect / check status").click()
