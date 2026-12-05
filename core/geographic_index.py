@@ -49,6 +49,11 @@ def public_path(url):
     if not match:raise ValueError("Unsupported public extract format")
     slug=match[1]
     if parts[-2]!=slug:parts.insert(-1,slug)
+    # The five official US combined extracts are indexed under North America
+    # but published in the US subdirectory. Normalize only their exact legacy
+    # paths, not arbitrary provider redirects or unrelated geographic IDs.
+    if slug in {"us-midwest","us-northeast","us-pacific","us-south","us-west"} and parts==["north-america",slug,slug+"-latest.osm.pbf"]:
+        parts.insert(1,"us")
     return "/"+"/".join(parts)
 
 def pairs(items):
