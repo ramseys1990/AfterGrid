@@ -205,6 +205,7 @@ def offline_mapping(ident):
     return row,override
 
 def offline_admission(ident,action):
+    if ident == "tailscale":raise ValueError("Tailscale requires explicit online re-enrollment after recovery")
     if action not in OFFLINE_ACTIONS|OFFLINE_BACKUP_ACTIONS:raise ValueError("Action unavailable in offline recovery")
     try:
         row,_=offline_mapping(ident)
@@ -1949,6 +1950,12 @@ def native_release_image_report(ident,version):
         REGISTRY_LOCK.release()
 
 def ready(ident):
+    if ident == "tailscale":
+        if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
+            return False
+        result = tailscale_status.read_native_status(command(ident), compose_env(ident))
+        # Daemon readiness is distinct from account enrollment/remote access.
+        return result["state"] in {"needs_login", "needs_approval", "connected", "stopped"}
     url = catalog()[ident].get("readiness_url")
     if not url:
         return True
