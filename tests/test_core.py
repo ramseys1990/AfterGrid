@@ -599,3 +599,34 @@ def test_tailscale_status_admin_origin_and_redaction(tmp_path, monkeypatch):
         payload["state"] = "connected"
         assert client.post(path, headers=origin).json() == {"state":"connected"}
         assert calls == ["/tailscale/status"] * 3
+
+
+def test_tailscale_route_requires_admin_origin_and_explicit_confirmation(tmp_path, monkeypatch):
+    from core import app as core_app
+    origin = {"Origin": "http://192.168.25.7:8080"}
+    monkeypatch.setenv("AFTERGRID_ORIGIN", origin["Origin"])
+    calls = []
+    def fake_call(path, payload=None):
+        calls.append((path, payload))
+        if path == "/tailscale/status":
+            return 200, {"state":"connected","route":"disabled",
+                         "appliance_route":"192.168.25.7/32","private_key":"secret"}
+        return 202, {"id":42}
+    monkeypatch.setattr(core_app, "call", fake_call)
+    (tmp_path/"setup-token").write_text("token")
+    base = "/api/admin/tailscale/route/"
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(base+"enable", json={"confirmed":True}, headers=origin).status_code == 401
+        assert client.post("/api/setup", json={"token":"token","username":"admin",
+            "password":"long test password"}, headers=origin).status_code == 201
+        assert client.post(base+"enable", json={"confirmed":True}).status_code == 403
+        assert client.post(base+"enable", json={"confirmed":False}, headers=origin).status_code == 400
+        assert client.post(base+"arbitrary", json={"confirmed":True}, headers=origin).status_code == 400
+        assert calls == []
+        response = client.post("/api/admin/tailscale/status", headers=origin)
+        assert response.json() == {"state":"connected","route":"disabled","appliance_route":"192.168.25.7/32"}
+        for action in ("enable", "disable"):
+            assert client.post(base+action, json={"confirmed":True}, headers=origin).status_code == 202
+        assert calls == [("/tailscale/status", None),
+                         ("/jobs", {"module":"tailscale","action":"enable-remote-access"}),
+                         ("/jobs", {"module":"tailscale","action":"disable-remote-access"})]
