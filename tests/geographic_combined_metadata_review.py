@@ -53,9 +53,11 @@ def main():
                 result.update(state="above_current_source_limit",
                               displayed_gib=match[1], snapshot_date=match[2])
             else:
-                result.update(state="metadata_unavailable")
-        except (urllib.error.URLError, TimeoutError, OSError):
-            result.update(state="metadata_unavailable")
+                result.update(state="metadata_unavailable", failure="native_metadata_validation")
+        except urllib.error.HTTPError as exc:
+            result.update(state="metadata_unavailable", failure="http_error", http_status=exc.code)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            result.update(state="metadata_unavailable", failure=type(exc).__name__)
         results.append(result)
         print(json.dumps(result), flush=True)
     Path("combined-metadata-review.json").write_text(json.dumps(results, indent=2))
