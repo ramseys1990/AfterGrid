@@ -7,27 +7,39 @@ import time
 import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core.geographic_index import request_index, GEOMETRY_INDEX, GEOMETRY_MAX_BYTES, normalize
+from core.geographic_index import fetch, marketplace_snapshot
 from core.routing_downloads import catalog_region, metadata, LIMIT
 
 NAMES = {"US Midwest", "US Northeast", "US Pacific", "US South", "US West"}
 
 
 def main():
+    # Only discovery metadata is needed; avoid fetching full geometry.
+    # The existing validated Marketplace snapshot is a discovery fallback,
+    # never a substitute for fresh native PBF size/checksum metadata.
+    origin = "geofabrik"
     for attempt in range(3):
         try:
-            data, _, _ = request_index(GEOMETRY_INDEX, GEOMETRY_MAX_BYTES)
+            rows, _, _ = fetch()
             break
-        except (urllib.error.URLError, TimeoutError):
+        except (OSError, TimeoutError):
             if attempt == 2:
-                raise
+                try:
+                    commit, retrieved, rows, _ = marketplace_snapshot()
+                    origin = "marketplace:" + commit
+                    print("Discovery snapshot:", retrieved.isoformat(), flush=True)
+                except (OSError, ValueError, TimeoutError):
+                    Path("combined-metadata-review.json").write_text(json.dumps({
+                        "state": "discovery_unavailable", "regions": []}, indent=2))
+                    raise RuntimeError("Both provider and validated Marketplace discovery unavailable") from None
+                break
             time.sleep(5 * (attempt + 1))
-    rows = [row for row in normalize(data) if row["name"] in NAMES and row["path"]]
+    rows = [row for row in rows if row["name"] in NAMES and row["path"]]
     assert len(rows) == 5 and {row["name"] for row in rows} == NAMES
     results = []
     for row in sorted(rows, key=lambda row: row["name"]):
         spec = catalog_region(row)
-        result = {"id": spec.id, "name": spec.name, "path": spec.path}
+        result = {"id": spec.id, "name": spec.name, "path": spec.path, "discovery_origin": origin}
         try:
             url, size, digest = metadata(spec)
             assert 0 < size <= LIMIT and re.fullmatch(r"[a-f0-9]{32}", digest)
