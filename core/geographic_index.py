@@ -207,8 +207,9 @@ def validate_snapshot_manifest(meta):
 def validate_snapshot(meta,raw):
     size=validate_snapshot_manifest(meta)
     try:
-        retrieved=datetime.fromisoformat(meta["retrieved_at"])
-        if retrieved.tzinfo is None:raise ValueError("Missing snapshot timezone")
+        value=meta["retrieved_at"]
+        if not isinstance(value,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",value):raise ValueError("Invalid snapshot UTC timestamp")
+        retrieved=datetime.strptime(value,"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except (TypeError,ValueError):raise ValueError("Invalid geographic snapshot date") from None
     if retrieved>datetime.now(timezone.utc):
         raise ValueError("Geographic snapshot date is in the future")
