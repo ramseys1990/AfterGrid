@@ -1887,6 +1887,7 @@ NATIVE_RELEASE_IMAGES={
     "media":("jellyfin/jellyfin","",_NATIVE_RELEASE_NUMBER+r"\."+_NATIVE_RELEASE_NUMBER+r"(?:\."+_NATIVE_RELEASE_NUMBER+r")?"),
     "kolibri":("ghcr.io/learningequality/kolibri","",_NATIVE_RELEASE_SEMVER),
     "meshmonitor":("ghcr.io/yeraze/meshmonitor","",_NATIVE_RELEASE_SEMVER),
+    "tailscale":("ghcr.io/tailscale/tailscale","v",_NATIVE_RELEASE_SEMVER),
     "kopia":("kopia/kopia","",_NATIVE_RELEASE_SEMVER),
     "maps":("maptiler/tileserver-gl-light","v",_NATIVE_RELEASE_SEMVER),
     "routing":("ghcr.io/valhalla/valhalla","",_NATIVE_RELEASE_SEMVER),
