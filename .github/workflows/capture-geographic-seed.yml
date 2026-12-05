@@ -1,0 +1,54 @@
+name: Capture geographic release seed
+on:
+  push:
+    branches: [feature/bundled-geographic-index]
+    paths:
+      - '.github/workflows/capture-geographic-seed.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture and validate official provider index
+        run: python3 scripts/capture_geographic_seed.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-geographic-release-seed
+          path: |
+            core/geography/index.json
+            core/geography/snapshot.json
+          if-no-files-found: error
+          retention-days: 14
+  commit:
+    if: github.repository == 'ramseys1990/AfterGrid' && github.ref == 'refs/heads/feature/bundled-geographic-index'
+    needs: capture
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-geographic-release-seed
+          path: core/geography
+      - name: Verify artifact and commit only the validated snapshot pair
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from core.geographic_index import validate_snapshot
+          root=Path("core/geography")
+          print("Verified",len(validate_snapshot(json.loads((root/"snapshot.json").read_text()),(root/"index.json").read_bytes())[1]),"regions")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- core/geography/index.json core/geography/snapshot.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Bundle validated official Geofabrik geographic snapshot"
+          git push origin HEAD:refs/heads/feature/bundled-geographic-index
