@@ -325,6 +325,50 @@ def main():
                     expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
                     expect(page.locator("#app-community-fixture").get_by_role("button",name="install",exact=True)).to_be_visible()
                     page.unroute("**/api/modules")
+                    # Tailscale is an administrator control, not a launchable
+                    # native web application. Never follow a fixture login URL.
+                    tailscale={"id":"tailscale","name":"Tailscale","category":"Communications",
+                        "description":"Private remote access","port":None,"installable":True,
+                        "status":"running","admin_only":True}
+                    connection={"state":"needs_login","login_url":"https://login.tailscale.com/a/test123"}
+                    connection_calls=[]
+                    def tailscale_connection(route):
+                        assert route.request.method=="POST"
+                        connection_calls.append(route.request.method)
+                        route.fulfill(json=connection)
+                    page.route("**/api/modules",lambda route:route.fulfill(json=[tailscale]))
+                    page.route("**/api/admin/tailscale/status",tailscale_connection)
+                    page.locator("#ag-app-back").click()
+                    page.locator("#ag-catalog-refresh").click()
+                    card=page.locator("#app-tailscale")
+                    expect(card).to_be_visible()
+                    card.get_by_role("button",name="View details",exact=True).click()
+                    expect(card.get_by_role("link",name="Open application",exact=True)).to_have_count(0)
+                    expect(card.get_by_role("button",name="Favorite Tailscale")).to_have_count(0)
+                    card.get_by_role("button",name="Connect / check status").click()
+                    login=card.get_by_role("link",name="Sign in to Tailscale",exact=True)
+                    expect(login).to_have_attribute("href",connection["login_url"])
+                    expect(login).to_have_attribute("rel","noopener noreferrer")
+                    card.get_by_role("button",name="Hide connection details").click()
+                    expect(login).to_have_count(0)
+                    connection["login_url"]="https://login.tailscale.com.evil.example/a/test123"
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card.get_by_role("button",name="Hide connection details")).to_be_visible()
+                    expect(login).to_have_count(0)
+                    card.get_by_role("button",name="Hide connection details").click()
+                    connection.update(state="connected")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("Signed in to Tailscale. Remote access is not configured.")
+                    expect(login).to_have_count(0)
+                    card.get_by_role("button",name="Hide connection details").click()
+                    connection.update(state="needs_login",login_url="https://login.tailscale.com/a/test123")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(login).to_be_visible()
+                    page.locator('[data-ag-app-tab="maintenance"]').click()
+                    expect(login).to_have_count(0)
+                    assert len(connection_calls)==4
+                    page.unroute("**/api/admin/tailscale/status")
+                    page.unroute("**/api/modules")
                     page.locator('[data-ag-section="marketplace"]').click()
                     page.locator("#marketplace-category").select_option("")
 
