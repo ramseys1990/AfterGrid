@@ -12,6 +12,7 @@ from worker import worker as w
     ("media","jellyfin/jellyfin:12.4","12.4.1","jellyfin/jellyfin:12.4.1"),
     ("maps","maptiler/tileserver-gl-light:v5.7.0","5.8.0","maptiler/tileserver-gl-light:v5.8.0"),
     ("notes","dokuwiki/dokuwiki:2026-07-14c","2026-07-14d","dokuwiki/dokuwiki:2026-07-14d"),
+    ("tailscale","ghcr.io/tailscale/tailscale:v1.106.4@sha256:"+"a"*64,"1.106.5","ghcr.io/tailscale/tailscale:v1.106.5"),
 ])
 def test_reviewed_tag_convention(ident,configured,newer,target):
     assert w.native_release_reference(ident,newer,configured)==target
@@ -28,6 +29,9 @@ def test_reviewed_tag_convention(ident,configured,newer,target):
     ("media","jellyfin/jellyfin:12.4","12.4.0"),
     ("notes","dokuwiki/dokuwiki:2026-07-14c","2026-02-30"),
     ("tak","ghcr.io/microtak/microtak-server:0.18.1","0.19.0"),
+    ("tailscale","ghcr.io/tailscale/tailscale:v1.106.4","1.106.3"),
+    ("tailscale","ghcr.io/tailscale/tailscale:v1.106.4","1.106.5-rc1"),
+    ("tailscale","evil.invalid/tailscale:v1.106.4","1.106.5"),
 ])
 def test_unreviewed_or_nonnewer_reference_refused(ident,configured,version):
     with pytest.raises(ValueError):w.native_release_reference(ident,version,configured)
