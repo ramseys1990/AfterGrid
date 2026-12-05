@@ -66,6 +66,51 @@ def main(*, online_login=False):
                 time.sleep(2)
             raise AssertionError("No expected unauthenticated native status within deadline")
 
+        def check_applicability():
+            # Exact runtime evidence, not an assertion of all future code paths.
+            # Only boolean flags and counts leave the disposable container.
+            probe = """
+set -eu
+command -v apk >/dev/null
+if apk info -e busybox-extras-openrc >/dev/null 2>&1; then
+    echo openrc_httpd_package=present
+else
+    echo openrc_httpd_package=absent
+fi
+httpd=0
+native=0
+openssl=0
+for comm in /proc/[0-9]*/comm; do
+    name=$(cat "$comm" 2>/dev/null) || continue
+    case "$name" in
+        httpd|openrc|openrc-init) httpd=$((httpd+1));;
+        containerboot|tailscaled)
+            native=$((native+1))
+            maps=${comm%/comm}/maps
+            test -r "$maps"
+            if grep -E 'lib(ssl|crypto)[.]so' "$maps" >/dev/null; then
+                openssl=$((openssl+1))
+            else
+                test "$?" -eq 1
+            fi
+            ;;
+    esac
+done
+echo httpd_or_openrc_processes=$httpd
+echo native_processes=$native
+echo native_processes_mapping_openssl=$openssl
+"""
+            result = dc("exec", "-T", "tailscale", "sh", "-c", probe)
+            flags = dict(line.split("=", 1) for line in result.stdout.splitlines())
+            assert flags["openrc_httpd_package"] in {"present", "absent"}
+            for key in ("httpd_or_openrc_processes", "native_processes",
+                        "native_processes_mapping_openssl"):
+                assert flags[key].isdigit()
+            assert int(flags["native_processes"]) >= 1
+            print("Applicability observation:", json.dumps(flags, sort_keys=True))
+            # Absence of a loaded library at this instant is not proof that
+            # static linkage, later loading or enrolled routing is unaffected.
+
         try:
             dc("pull", timeout=180)
             dc("up", "-d", timeout=90)
@@ -82,6 +127,7 @@ def main(*, online_login=False):
             state = [m for m in first["Mounts"] if m["Destination"] == "/var/lib/tailscale"]
             assert len(state) == 1
             check_status()
+            check_applicability()
             if online_login:
                 print("PASS: native pending browser enrollment URL, redacted by default; no login completed")
                 return
