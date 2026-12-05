@@ -19,7 +19,7 @@ def main():
     data, _, _ = fetched
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     meta = {"schema_version":1, "source":geo.GEOMETRY_INDEX, "license":"ODbL-1.0",
-            "retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "retrieved_at":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()}
     _, rows, geometry = geo.validate_snapshot(meta,raw)
     directory = ROOT / "core/geography"
