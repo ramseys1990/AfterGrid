@@ -1794,6 +1794,18 @@ def create_app(data_dir=None):
                 "unavailable", "starting", "needs_login", "needs_approval", "connected", "stopped"}:
             raise HTTPException(502, "Invalid Tailscale status")
         response = {"state": result["state"]}
+        route_state = result.get("route")
+        if isinstance(route_state, str) and route_state in {"unavailable", "unexpected", "disabled", "advertised"}:
+            response["route"] = route_state
+        route = result.get("appliance_route")
+        try:
+            network = ipaddress.IPv4Network(route) if isinstance(route, str) else None
+            # The first pilot uses the original LAN IPv4 portal URL, not
+            # a second origin, DNS integration or an arbitrary destination.
+            if network and network.prefixlen == 32 and str(network.network_address) == urlsplit(configured_origin).hostname:
+                response["appliance_route"] = str(network)
+        except ValueError:
+            pass
         url = result.get("login_url")
         if result["state"] == "needs_login" and isinstance(url, str) and re.fullmatch(
                 r"https://login[.]tailscale[.]com/a/[a-zA-Z0-9]{1,128}", url):
@@ -1945,6 +1957,32 @@ def create_app(data_dir=None):
 
     class RepositoryConfirmation(BaseModel):
         confirmed: bool = Field(strict=True)
+
+    @api.post("/api/admin/tailscale/route/{action}", status_code=202)
+    def tailscale_route(action: str, payload: RepositoryConfirmation, request: Request):
+        require_admin(request)
+        same_origin(request)
+        if recovery_core_only or recovery_offline:
+            raise HTTPException(409, "Tailscale unavailable during recovery")
+        if action not in {"enable", "disable"} or not payload.confirmed:
+            raise HTTPException(400, "Confirm the specific remote access change")
+        if not local_credential_origin():
+            raise HTTPException(403, "Use the configured private LAN or trusted HTTPS portal")
+        if action == "enable":
+            try:
+                host = ipaddress.IPv4Address(urlsplit(configured_origin).hostname)
+                if not any(host in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+                    raise ValueError("Private LAN address required")
+            except ValueError:
+                raise HTTPException(409, "Configure the portal on its private IPv4 LAN address first") from None
+        try:
+            code, result = call("/jobs", {"module": "tailscale",
+                "action": "enable-remote-access" if action == "enable" else "disable-remote-access"})
+        except WorkerUnavailable:
+            raise HTTPException(503, "Module manager unavailable") from None
+        if code != 202:
+            raise HTTPException(code if code in (400,409) else 502, "Tailscale route change unavailable")
+        return result
 
     class MaintenanceSelection(RepositoryConfirmation):
         modules: list[str] = Field(default_factory=list,max_length=10)
