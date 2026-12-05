@@ -5,12 +5,53 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.request
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.geographic_index import fetch, marketplace_snapshot
-from core.routing_downloads import catalog_region, metadata, LIMIT
+from core.routing_downloads import catalog_region, metadata, LIMIT, HOST
 
 NAMES = {"US Midwest", "US Northeast", "US Pacific", "US South", "US West"}
+
+
+def safe_location(value):
+    # Only report bounded public provider paths. Do not log arbitrary headers,
+    # query strings, credentials or unexpected external redirect destinations.
+    if not isinstance(value, str) or len(value) > 512:
+        return None
+    if re.fullmatch(r"(?:https://download[.]geofabrik[.]de)?/?[a-zA-Z0-9_.\-/]+", value):
+        return value
+    return "other_or_invalid"
+
+
+def trace_metadata(spec, trace):
+    """Observe the real native requests; no redirect or admission changes."""
+    original = urllib.request.OpenerDirector.open
+
+    def traced(opener, target, *args, **kwargs):
+        url = target.full_url if isinstance(target, urllib.request.Request) else target
+        method = target.get_method() if isinstance(target, urllib.request.Request) else "GET"
+        # The existing native estimator only issues HEAD and checksum GET.
+        assert isinstance(url, str) and url.startswith(HOST + "/")
+        assert method == "HEAD" or (method == "GET" and url.endswith(".md5"))
+        entry = {"method": method, "url": safe_location(url)}
+        trace.append(entry)
+        try:
+            response = original(opener, target, *args, **kwargs)
+        except urllib.error.HTTPError as exc:
+            entry.update(status=exc.code, location=safe_location(exc.headers.get("Location")))
+            raise
+        except (OSError, TimeoutError) as exc:
+            entry["transport_error"] = type(exc).__name__
+            raise
+        entry["status"] = response.status
+        size = response.headers.get("Content-Length", "")
+        entry["content_length"] = int(size) if re.fullmatch(r"[0-9]{1,18}", size) else None
+        return response
+
+    with patch.object(urllib.request.OpenerDirector, "open", traced):
+        return metadata(spec)
 
 
 def main():
@@ -40,8 +81,9 @@ def main():
     for row in sorted(rows, key=lambda row: row["name"]):
         spec = catalog_region(row)
         result = {"id": spec.id, "name": spec.name, "path": spec.path, "discovery_origin": origin}
+        result["requests"] = []
         try:
-            url, size, digest = metadata(spec)
+            url, size, digest = trace_metadata(spec, result["requests"])
             assert 0 < size <= LIMIT and re.fullmatch(r"[a-f0-9]{32}", digest)
             result.update(state="within_current_source_limit", source_url=url,
                           size_bytes=size, published_md5=digest)
@@ -53,7 +95,10 @@ def main():
                 result.update(state="above_current_source_limit",
                               displayed_gib=match[1], snapshot_date=match[2])
             else:
-                result.update(state="metadata_unavailable", failure="native_metadata_validation")
+                reason = {"Unexpected upstream redirect": "redirect_refused",
+                          "Dataset size unavailable; estimate again": "size_unavailable",
+                          "Unexpected upstream checksum metadata": "checksum_refused"}.get(str(exc), "other_validation")
+                result.update(state="metadata_unavailable", failure=reason)
         except urllib.error.HTTPError as exc:
             result.update(state="metadata_unavailable", failure="http_error", http_status=exc.code)
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
