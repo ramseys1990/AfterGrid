@@ -10,6 +10,7 @@ import unicodedata
 import urllib.request
 import urllib.error
 from datetime import datetime,timezone
+from pathlib import Path
 
 HOST="https://download.geofabrik.de"
 INDEX=HOST+"/index-v1-nogeom.json"
@@ -20,6 +21,8 @@ GEOMETRY_POINTS=2000000
 OUTLINE_POINTS=250000
 MAX_ROWS=2048
 MARKETPLACE_PREFIX='aftergrid-marketplace:'
+BUNDLED_PREFIX='aftergrid-bundled:'
+BUNDLED_DIR=Path(__file__).resolve().parent/'geography'
 ID=re.compile(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*")
 SEG=r"[a-z0-9][a-z0-9_-]{0,100}"
 
@@ -162,12 +165,15 @@ def cached(con):
     return {"rows":json.loads(row[0]),"etag":row[1],"modified":row[2],"checked_at":row[3]}
 
 def provider_headers(old):
-    if old is None or str(old["etag"]).startswith(MARKETPLACE_PREFIX):
+    if old is None or str(old["etag"]).startswith((MARKETPLACE_PREFIX,BUNDLED_PREFIX)):
         return None,None
     return old["etag"],old["modified"]
 
 def cache_origin(saved):
-    return "marketplace" if saved and str(saved["etag"]).startswith(MARKETPLACE_PREFIX) else "geofabrik" if saved else "built-in"
+    if not saved:return "built-in"
+    marker=str(saved["etag"])
+    if marker.startswith(BUNDLED_PREFIX):return "bundled"
+    return "marketplace" if marker.startswith(MARKETPLACE_PREFIX) else "geofabrik"
 
 def marketplace_snapshot():
     try:
@@ -178,6 +184,14 @@ def marketplace_snapshot():
     m.match(commit,m.COMMIT)
     base=m.RAW_BASE+commit+"/geography/"
     meta=parse(m.fetch(base+"snapshot.json",4096),4096)
+    size=validate_snapshot_manifest(meta)
+    raw=m.fetch(base+"index.json",size)
+    retrieved,rows,geometry=validate_snapshot(meta,raw)
+    return commit,retrieved,rows,geometry
+
+
+def validate_snapshot_manifest(meta):
+    """Shared manifest contract for bundled and Marketplace source snapshots."""
     if not isinstance(meta,dict) or set(meta)!={"schema_version","source","license","retrieved_at","size_bytes","sha256"}:
         raise ValueError("Invalid geographic snapshot manifest")
     if type(meta["schema_version"]) is not int or meta["schema_version"]!=1 or meta["source"]!=GEOMETRY_INDEX or meta["license"]!="ODbL-1.0":
@@ -185,11 +199,19 @@ def marketplace_snapshot():
     size=meta["size_bytes"]
     if type(size) is not int or not 1<=size<=GEOMETRY_MAX_BYTES:
         raise ValueError("Invalid geographic snapshot size")
-    m.match(meta["sha256"],m.SHA)
-    retrieved=m.stamp(meta["retrieved_at"])
+    if not isinstance(meta["sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",meta["sha256"]):
+        raise ValueError("Invalid geographic snapshot digest")
+    return size
+
+
+def validate_snapshot(meta,raw):
+    size=validate_snapshot_manifest(meta)
+    try:
+        retrieved=datetime.fromisoformat(meta["retrieved_at"])
+        if retrieved.tzinfo is None:raise ValueError("Missing snapshot timezone")
+    except (TypeError,ValueError):raise ValueError("Invalid geographic snapshot date") from None
     if retrieved>datetime.now(timezone.utc):
         raise ValueError("Geographic snapshot date is in the future")
-    raw=m.fetch(base+"index.json",size)
     if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=meta["sha256"]:
         raise ValueError("Geographic snapshot integrity check failed")
     data=parse(raw,GEOMETRY_MAX_BYTES)
@@ -197,7 +219,35 @@ def marketplace_snapshot():
     geometry=boundaries(data)
     if len(rows)<=100 or len(geometry)<=100:
         raise ValueError("Incomplete geographic snapshot")
-    return commit,retrieved,rows,geometry
+    return retrieved,rows,geometry
+
+
+def seed_bundled(db,directory=BUNDLED_DIR):
+    """Import a verified shipped snapshot atomically; never fetch at startup."""
+    directory=Path(directory)
+    try:
+        with (directory/"snapshot.json").open("rb") as stream:meta=parse(stream.read(4097),4096)
+        size=validate_snapshot_manifest(meta)
+        with (directory/"index.json").open("rb") as stream:raw=stream.read(size+1)
+        retrieved,rows,geometry=validate_snapshot(meta,raw)
+    except (OSError,ValueError,TypeError,OverflowError):return False
+    marker=BUNDLED_PREFIX+meta["sha256"]
+    checked=retrieved.isoformat(timespec="seconds")
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        old_catalog,old_geometry=cached(con),cached_boundaries(con)
+        # Fill missing components, and replace older seed/provider data only
+        # when the paired snapshot is at least as recent as both. Never
+        # overwrite a newer saved catalog or boundary with an older release.
+        if any(old and datetime.fromisoformat(old["checked_at"])>retrieved for old in (old_catalog,old_geometry)):
+            return False
+        if all(old and datetime.fromisoformat(old["checked_at"])>=retrieved for old in (old_catalog,old_geometry)):
+            return False
+        for table,column,value in (("geographic_index","rows_json",rows),("geographic_boundaries","geometry_json",geometry)):
+            con.execute(f"INSERT INTO {table} VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET {column}=excluded.{column},etag=excluded.etag,modified=excluded.modified,checked_at=excluded.checked_at",
+                        (json.dumps(value,ensure_ascii=True,separators=(",",":")),marker,None,checked))
+    return True
+
 
 def refresh_marketplace(db):
     commit,retrieved,rows,geometry=marketplace_snapshot()
