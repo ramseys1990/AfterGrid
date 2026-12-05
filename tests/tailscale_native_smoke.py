@@ -22,12 +22,13 @@ def run(args, *, check=True, timeout=60):
     return result
 
 
-def main():
+def main(*, online_login=False):
     with tempfile.TemporaryDirectory() as directory:
         override = Path(directory) / "offline.yaml"
         override.write_text("services:\n  tailscale:\n    network_mode: none\n")
         compose = ["docker", "compose", "-p", PROJECT, "-f", str(FIXTURE),
-                   "-f", str(override)]
+                   "-f", str(override)] if not online_login else [
+                       "docker", "compose", "-p", PROJECT, "-f", str(FIXTURE)]
 
         def dc(*args, **kwargs):
             return run(compose + list(args), **kwargs)
@@ -38,7 +39,7 @@ def main():
             return json.loads(run(["docker", "inspect", cid]).stdout)[0]
 
         def check_status():
-            deadline = time.monotonic() + 60
+            deadline = time.monotonic() + (120 if online_login else 60)
             while time.monotonic() < deadline:
                 result = dc("exec", "-T", "tailscale", "tailscale", "status",
                             "--json", check=False, timeout=10)
@@ -47,14 +48,23 @@ def main():
                 except (ValueError, TypeError):
                     time.sleep(2)
                     continue
+                if online_login:
+                    projected = project_status(result.stdout, include_login_url=True)
+                    assert projected["state"] != "connected", "Unexpected enrolled identity"
+                    if projected["state"] == "needs_login" and "login_url" in projected:
+                        assert not status.get("TailscaleIPs"), "Unexpected node IP"
+                        assert "login_url" not in project_status(result.stdout)
+                        return
+                    time.sleep(2)
+                    continue
                 if status.get("BackendState") in {"NeedsLogin", "NoState", "Stopped"}:
                     assert project_status(result.stdout) == {"state": {"NeedsLogin": "needs_login",
                         "NoState": "starting", "Stopped": "stopped"}[status["BackendState"]]}
                     assert not status.get("TailscaleIPs"), "Unexpected enrolled identity"
-                    assert not status.get("Self", {}).get("TailscaleIPs"), "Unexpected node IP"
+                    assert not (status.get("Self") or {}).get("TailscaleIPs"), "Unexpected node IP"
                     return
                 time.sleep(2)
-            raise AssertionError("No unauthenticated native daemon status within deadline")
+            raise AssertionError("No expected unauthenticated native status within deadline")
 
         try:
             dc("pull", timeout=180)
@@ -62,7 +72,7 @@ def main():
             first = inspect()
             config = first["HostConfig"]
             assert not config["Privileged"]
-            assert config["NetworkMode"] == "none"
+            assert config["NetworkMode"] == (f"{PROJECT}_default" if online_login else "none")
             assert not config.get("CapAdd")
             assert "ALL" in config["CapDrop"]
             assert not config.get("Devices")
@@ -72,6 +82,9 @@ def main():
             state = [m for m in first["Mounts"] if m["Destination"] == "/var/lib/tailscale"]
             assert len(state) == 1
             check_status()
+            if online_login:
+                print("PASS: native pending browser enrollment URL, redacted by default; no login completed")
+                return
             # Check persistent volume reuse across recreation, not identity restore.
             dc("exec", "-T", "tailscale", "touch", "/var/lib/tailscale/.smoke-marker")
             dc("stop", timeout=30)
@@ -88,4 +101,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] not in ([], ["--online-login"]):
+        raise SystemExit("Usage: tailscale_native_smoke.py [--online-login]")
+    main(online_login=sys.argv[1:] == ["--online-login"])
