@@ -23,9 +23,9 @@ from contextlib import contextmanager
 from pathlib import Path
 import platform
 try:
-    from . import community_policy, portable_reader
+    from . import community_policy, portable_reader, tailscale_status
 except ImportError:
-    import community_policy, portable_reader
+    import community_policy, portable_reader, tailscale_status
 
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
@@ -2305,6 +2305,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (OSError,ValueError,TypeError):
                 if self.path=="/portable-reader":return self.send_json(409,{"detail":"Reader transfer unavailable"})
                 return
+        if self.path == "/tailscale/status":
+            # The candidate is not discoverable until its reviewed module is
+            # shipped. Never inspect a standalone or unrelated Docker project.
+            if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or "tailscale" not in catalog():
+                return self.send_json(404, {"detail": "Tailscale module unavailable"})
+            try:
+                result = tailscale_status.read_native_status(command("tailscale"),
+                    compose_env("tailscale"), include_login_url=True)
+                return self.send_json(200, result)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                return self.send_json(503, {"detail": "Tailscale status unavailable"})
         if self.path == "/core-update/status":
             try:return self.send_json(200,core_update_request("status"))
             except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):
