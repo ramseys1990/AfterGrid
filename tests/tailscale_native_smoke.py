@@ -8,7 +8,8 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from worker.tailscale_status import project_status, read_native_status
+from worker.tailscale_status import (project_status, read_native_status, route_arguments,
+                                     project_route_preferences)
 
 FIXTURE = Path(__file__).resolve().parents[1] / "modules/tailscale/compose.yaml"
 PROJECT = f"aftergrid-tailscale-smoke-{os.getpid()}"
@@ -133,6 +134,15 @@ echo native_processes_mapping_openssl=$openssl
             if online_login:
                 print("PASS: native pending browser enrollment URL, redacted by default; no login completed")
                 return
+            # Exercise native route preference changes only in the network-none
+            # fixture. No tailnet account or actual advertised network exists.
+            address = "192.168.250.7"
+            for enabled, expected in ((True, "advertised"), (False, "disabled")):
+                dc(*route_arguments(address, address, enabled=enabled), timeout=20)
+                prefs = dc("exec", "-T", "tailscale", "tailscale", "debug", "prefs")
+                assert project_route_preferences(prefs.stdout, address, address) == expected, "Native route preferences did not match request"
+                assert read_native_status(compose, os.environ)["state"] != "connected"
+            print("PASS: isolated native host-route preference and withdrawal; no traffic or enrollment")
             # Check persistent volume reuse across recreation, not identity restore.
             dc("exec", "-T", "tailscale", "touch", "/var/lib/tailscale/.smoke-marker")
             dc("stop", timeout=30)
