@@ -1737,6 +1737,7 @@ BACKUP_GUIDANCE={
     "maps":"Finish regional downloads and file changes before snapshotting map content.",
     "routing":"Finish downloads, graph builds, switches and archives; stop routing before snapshotting the complete routing directory.",
     "meshmonitor":"Stop MeshMonitor before snapshotting data; preserve its worker-generated credentials and session secret.",
+    "tailscale":"Device identity is retained across local restarts and removal. It is excluded from portable recovery; enroll a replacement as a new device and revoke the old device in the Tailscale admin console.",
     "tak":"Recovery unsupported: MicroTAK 0.18.1 has no confirmed clean shutdown or native consistent restore. Preserve CA/private-key material securely; managed snapshot is diagnostic only and refuses nonzero exit.",
     "kolibri":"Stop Kolibri and finish imports before capturing facility databases and learning content.",
     "media":"Stop Jellyfin before snapshotting configuration; finish media imports; cache is regenerable.",
