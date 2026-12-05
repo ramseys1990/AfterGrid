@@ -1,0 +1,24 @@
+name: Tailscale pilot
+on:
+  pull_request:
+    paths:
+      - 'tests/fixtures/tailscale/**'
+      - 'tests/tailscale_native_smoke.py'
+      - '.github/workflows/tailscale-pilot.yml'
+  push:
+    branches:
+      - feature/tailscale-native-pilot
+    paths:
+      - 'tests/fixtures/tailscale/**'
+      - 'tests/tailscale_native_smoke.py'
+      - '.github/workflows/tailscale-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  disconnected-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test isolated native startup and volume reuse
+        run: python3 tests/tailscale_native_smoke.py
