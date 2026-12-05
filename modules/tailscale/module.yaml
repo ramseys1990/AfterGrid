@@ -1,0 +1,11 @@
+{
+  "id": "tailscale",
+  "name": "Tailscale",
+  "category": "Communications",
+  "description": "Optional private remote access using your own Tailscale account.",
+  "port": null,
+  "dependencies": [],
+  "admin_only": true,
+  "setup_note": "Connect your Tailscale account from this page. Remote access is not enabled in this development candidate.",
+  "upstream": "https://tailscale.com/"
+}

@@ -312,3 +312,55 @@ def test_stopped_candidate_fixture_requires_network_and_data_isolation(tmp_path)
     obj["HostConfig"]["NetworkMode"]="none"
     obj["Mounts"][0]["Source"]=str(root/project/"worker")
     assert not recover.stopped_candidate_fixture(root,project,obj)
+
+
+def test_tailscale_identity_omission_requires_acknowledgment():
+    captured = {"kopia", "kiwix", "tailscale"}
+    with pytest.raises(ValueError, match="acknowledge"):
+        recover.validate_package_scope(captured, ["kiwix"])
+    assert recover.validate_package_scope(captured, ["kiwix"], True) == {
+        "tailscale": recover.data.BLOCKED_RECOVERY["tailscale"]}
+    with pytest.raises(ValueError):
+        recover.validate_package_scope(captured, ["tailscale"], True)
+    with pytest.raises(ValueError, match="new device"):
+        recover.data.required_records({}, "tailscale")
+
+
+@pytest.mark.parametrize("variant", ["native", "updated", "wrong-volume", "extra-mount", "wrong-project-dir", "wrong-config"])
+def test_tailscale_source_inventory_accepts_only_fixed_identity_volume(tmp_path, monkeypatch, variant):
+    rows = {k: v for k, v in source_rows().items() if k in {"core", "worker", "kopia"}}
+    rows["tailscale"] = {"id":"a"*64, "image_id":"sha256:"+"b"*64,
+                         "project":"aftergrid-tailscale", "state":"running"}
+    monkeypatch.setattr(recover.assets, "local_docker", lambda: "linux/amd64")
+    def docker(*args, **kwargs):
+        if args[0] == "ps":
+            return "\n".join(json.dumps(v["id"])+" "+json.dumps(v["project"]) for v in rows.values())
+        name = next(k for k,v in rows.items() if v["id"] == args[-1])
+        row = rows[name]
+        labels = {"com.docker.compose.project":row["project"], "com.docker.compose.service":name}
+        if name == "tailscale":
+            labels.update({"com.docker.compose.project.working_dir":"/modules/tailscale",
+                           "com.docker.compose.project.config_files":"/modules/tailscale/compose.yaml"})
+            mounts = [{"Type":"volume", "Name":"aftergrid-tailscale_state", "Destination":"/var/lib/tailscale"}]
+            if variant == "updated":
+                labels["com.docker.compose.project.config_files"] += ",/worker-state/selected-image-tailscale.json"
+            if variant == "wrong-volume":
+                mounts[0]["Name"] = "unrelated_state"
+            if variant == "extra-mount":
+                mounts.append({"Type":"bind", "Destination":"/host", "Source":"/"})
+            if variant == "wrong-project-dir":
+                labels["com.docker.compose.project.working_dir"] = "/unrelated"
+            if variant == "wrong-config":
+                labels["com.docker.compose.project.config_files"] += ",/unrelated.yaml"
+        else:
+            dest, relative = {"core":("/data","data/core"), "worker":("/modules","modules"),
+                              "kopia":("/repository","backups")}[name]
+            mounts = [{"Type":"bind", "Destination":dest, "Source":str(tmp_path/relative)}]
+        return json.dumps({"Id":row["id"], "Image":row["image_id"], "State":{"Status":row["state"]},
+                           "Config":{"Labels":labels}, "Mounts":mounts})
+    monkeypatch.setattr(recover.assets, "docker", docker)
+    if variant in {"native", "updated"}:
+        assert recover.source_containers(tmp_path) == rows
+    else:
+        with pytest.raises(ValueError, match="Tailscale identity"):
+            recover.source_containers(tmp_path)

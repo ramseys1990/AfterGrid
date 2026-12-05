@@ -15,6 +15,7 @@ SOURCES={
     "media":("jellyfin/jellyfin","jellyfin/jellyfin","jellyfin"),
     "kolibri":("ghcr.io/learningequality/kolibri","learningequality/kolibri","semver"),
     "meshmonitor":("ghcr.io/yeraze/meshmonitor","Yeraze/meshmonitor","semver"),
+    "tailscale":("ghcr.io/tailscale/tailscale","tailscale/tailscale","semver"),
     "kopia":("kopia/kopia","kopia/kopia","semver"),
     "maps":("maptiler/tileserver-gl-light","maptiler/tileserver-gl","semver"),
     "routing":("ghcr.io/valhalla/valhalla","valhalla/valhalla","semver"),

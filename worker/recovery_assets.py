@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 IMAGE_ID=re.compile(r"sha256:[a-f0-9]{64}")
-MODULES={"grocy","homebox","kiwix","kolibri","kopia","maps","media","meshmonitor","notes","routing","tak"}
+MODULES={"grocy","homebox","kiwix","kolibri","kopia","maps","media","meshmonitor","notes","routing","tak","tailscale"}
 # Explicitly reviewed stateless app; never enumerate arbitrary Docker projects.
 STATELESS_IMAGES={} # No production community image approved; populated only by reviewed release.
 MODULES.update(STATELESS_IMAGES)
