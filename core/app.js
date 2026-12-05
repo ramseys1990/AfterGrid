@@ -428,7 +428,7 @@ async function renderModules(){
         card.append(favorite);
       }
       const service=document.createElement("div");service.dataset.agAppSection="service";card.append(service);
-      if(mod.installable && mod.status==="running" && (!mod.admin_only||status.admin) && (!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname))){
+      if(launchable(mod)){
         if(mod.id==="tak"){
           const host=mod.shared&&mod.lan_url?new URL(mod.lan_url).hostname:"127.0.0.1";
           const note=document.createElement("p");note.textContent="Native TAK client endpoints: "+host+":8446 (enrollment TLS), "+host+":8443 (Marti mTLS), "+host+":8089 (CoT mTLS). Import the trusted CA and enroll a client first.";service.append(note);
@@ -448,6 +448,27 @@ async function renderModules(){
         }
         if(mod.loopback_only && !mod.shared && !["homebox","grocy","media","kolibri","notes"].includes(mod.id) && !["127.0.0.1","localhost"].includes(location.hostname)){
           const note=document.createElement("small");note.textContent=mod.id==="meshmonitor"?"Save the generated credentials, select Share on LAN, then Open application and sign in. Native authentication remains required.":mod.id==="kopia"?"Save the generated backup credentials. If you need the native backup interface, select Share on LAN, then Open application and sign in.":mod.id==="tak"?"Local setup only. Use the native admin CLI over SSH forwards for 8446 and 8443, with the trusted CA.":mod.id==="kolibri"?"Local setup only. Forward both 8086 and 8087 over SSH; open http://127.0.0.1:8086.":mod.community_review?"Select Share on LAN to open this application from your device.":"Local setup only. SSH forward port "+mod.port+" and open http://127.0.0.1:"+mod.port;service.append(note);
+        }
+        if(mod.id==="tailscale" && mod.status==="running"){
+          const reveal=document.createElement("button");reveal.type="button";reveal.textContent="Connect / check status";reveal.dataset.agReveal=reveal.textContent;
+          const details=document.createElement("div");details.hidden=true;details.dataset.agCredential="";details.setAttribute("aria-live","polite");
+          reveal.addEventListener("click",async()=>{
+            if(!details.hidden){details.replaceChildren();details.hidden=true;reveal.textContent=reveal.dataset.agReveal;return;}
+            if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!await confirmPortalAction("The sign-in link travels over unencrypted HTTP. Continue only on your trusted LAN?"))return;
+            reveal.disabled=true;
+            const generation=credentialGeneration;
+            try{
+              const connection=await api("/api/admin/tailscale/status",{});
+              if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication!==mod.id||portalSelection!=="apps")return;
+              const labels={unavailable:"Connection status unavailable.",starting:"Tailscale is starting.",needs_login:"Sign in to your Tailscale account.",needs_approval:"Approve this device in your Tailscale account.",connected:"Signed in to Tailscale. Remote access is not configured.",stopped:"Tailscale is stopped."};
+              const message=document.createElement("p");message.textContent=labels[connection.state]||labels.unavailable;details.replaceChildren(message);
+              if(connection.state==="needs_login"&&typeof connection.login_url==="string"&&/^https:\/\/login\.tailscale\.com\/a\/[A-Za-z0-9]{1,128}$/.test(connection.login_url)){
+                const login=document.createElement("a");login.href=connection.login_url;login.target="_blank";login.rel="noopener noreferrer";login.textContent="Sign in to Tailscale";details.append(login);
+              }
+              details.hidden=false;reveal.textContent="Hide connection details";
+            }catch(e){if(generation===credentialGeneration&&card.isConnected&&status?.admin)error(e.message);}
+            finally{reveal.disabled=false;}
+          });service.append(reveal,details);
         }
         if(mod.id==="meshmonitor" && mod.status==="running"){
           const reveal=document.createElement("button");reveal.textContent="Show initial MeshMonitor credentials";
@@ -1219,10 +1240,10 @@ $("backup-core-check").addEventListener("click",async()=>{
   finally{button.disabled=false;}
 });
 function launchable(mod){
-  return !!(mod?.installable&&mod.status==="running"&&(!mod.admin_only||status?.admin)&&(!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname)));
+  return !!(mod?.installable&&Number.isInteger(mod.port)&&mod.port>0&&mod.status==="running"&&(!mod.admin_only||status?.admin)&&(!mod.loopback_only||(mod.shared&&mod.lan_url)||["127.0.0.1","localhost"].includes(location.hostname)));
 }
 function moduleIcon(id){
-  return ({kiwix:"knowledge",maps:"navigation",routing:"navigation",meshmonitor:"communications",tak:"communications",homebox:"resources",grocy:"resources",kolibri:"learning",media:"learning",notes:"learning",kopia:"system"})[id]||"apps";
+  return ({kiwix:"knowledge",maps:"navigation",routing:"navigation",meshmonitor:"communications",tailscale:"communications",tak:"communications",homebox:"resources",grocy:"resources",kolibri:"learning",media:"learning",notes:"learning",kopia:"system"})[id]||"apps";
 }
 const favoriteAppsKey="aftergrid-favorite-apps-v1";
 const favoriteApps=new Set();
