@@ -255,3 +255,52 @@ def test_viewport_search_filters_before_pagination(tmp_path,monkeypatch):
         assert client.get(PATH,params={"viewport":"europe"}).json()["total"]==0
         assert client.get(PATH,params={"viewport":"bad"}).status_code==400
         assert client.get(PATH,params={"q":"Quebec"}).json()["total"]==1
+
+
+def test_bundled_seed_offline_startup_and_newer_cache(tmp_path,monkeypatch):
+    from datetime import datetime,timezone,timedelta
+    import hashlib
+    import sqlite3
+    directory=tmp_path/"seed"
+    directory.mkdir()
+    doc=geometry_fixture()
+    for i in range(110):
+        item=feature("seed-"+str(i),"Seed "+str(i),url=g.HOST+"/europe/seed-"+str(i)+"-latest.osm.pbf")
+        item["geometry"]=copy.deepcopy(doc["features"][2]["geometry"])
+        doc["features"].append(item)
+    raw=json.dumps(doc).encode()
+    retrieved=datetime.now(timezone.utc)-timedelta(days=3)
+    meta={"schema_version":1,"source":g.GEOMETRY_INDEX,"license":"ODbL-1.0",
+          "retrieved_at":retrieved.isoformat(timespec="seconds"),
+          "size_bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+    (directory/"index.json").write_bytes(raw)
+    (directory/"snapshot.json").write_text(json.dumps(meta))
+    actual_seed=g.seed_bundled
+    monkeypatch.setattr(g,"seed_bundled",lambda db:actual_seed(db,directory))
+    def offline(*args,**kwargs):
+        raise AssertionError("No network required for seed or search")
+    monkeypatch.setattr(g,"request_index",offline)
+    monkeypatch.setattr(g,"marketplace_snapshot",offline)
+    state=tmp_path/"state"
+    state.mkdir()
+    (state/"setup-token").write_text("token")
+    with TestClient(create_app(state)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        result=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert result["catalog_origin"]=="bundled"
+        assert result["checked_at"]==meta["retrieved_at"]
+        assert result["regions"][0]["id"]=="us/sc"
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).status_code==200
+    with sqlite3.connect(state/"core.sqlite3") as con:
+        assert g.provider_headers(g.cached(con))==(None,None)
+        newer=datetime.now(timezone.utc).isoformat(timespec="seconds")
+        con.execute("UPDATE geographic_index SET etag=?,checked_at=?",('"newer"',newer))
+    with TestClient(create_app(state)):
+        with sqlite3.connect(state/"core.sqlite3") as con:
+            assert g.cached(con)["etag"]=='"newer"'
+            assert g.cached(con)["checked_at"]==newer
+    (directory/"index.json").write_bytes(b"invalid")
+    with TestClient(create_app(state)):
+        with sqlite3.connect(state/"core.sqlite3") as con:
+            assert g.cached(con)["etag"]=='"newer"'
+            assert g.cached_boundaries(con)["etag"].startswith(g.BUNDLED_PREFIX)
