@@ -1,6 +1,6 @@
-"""Project native Tailscale status for a future authenticated admin-only route.
+"""Bounded native status and route operations for the reviewed Compose project.
 
-No subprocess, storage, logging, network access or enrollment side effects.
+Never return raw native output or persist login URLs or private preferences.
 Callers must enforce admin authorization and never cache or log the login URL.
 A running backend does not prove that any remote application is reachable.
 """
@@ -111,3 +111,30 @@ def project_route_preferences(raw, bind, lan_bind):
     except ValueError:
         return "unexpected"
     return "advertised" if routes == [expected] else "unexpected"
+
+
+def read_route_preferences(compose_command, env, bind, lan_bind):
+    try:
+        result = subprocess.run(
+            [*compose_command, "exec", "-T", "tailscale", "tailscale", "debug", "prefs"],
+            env=env, capture_output=True, timeout=8, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    return project_route_preferences(result.stdout, bind, lan_bind)
+
+
+def set_native_route(compose_command, env, bind, lan_bind, *, enabled):
+    """Only a fixed host route or withdrawal; no enrollment or policy mutation."""
+    arguments = route_arguments(bind, lan_bind, enabled=enabled)
+    if enabled and read_native_status(compose_command, env)["state"] != "connected":
+        raise ValueError("Sign in to Tailscale first")
+    try:
+        subprocess.run([*compose_command, *arguments], env=env, capture_output=True,
+                       timeout=20, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("Native route change not confirmed") from None
+    expected = "advertised" if enabled else "disabled"
+    if read_route_preferences(compose_command, env, bind, lan_bind) != expected:
+        raise RuntimeError("Native route preferences not confirmed")
+    return expected
