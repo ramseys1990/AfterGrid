@@ -567,3 +567,35 @@ def test_core_update_dashboard_status_is_read_only_and_admin_only(tmp_path):
         assert client.post(path,json={},headers=ORIGIN).status_code==409
         marker.write_text("broken")
         assert client.get(path).json()["host_reconciliation_required"]
+
+
+def test_tailscale_status_admin_origin_and_redaction(tmp_path, monkeypatch):
+    from core import app as core_app
+    monkeypatch.setenv("AFTERGRID_ORIGIN", "http://127.0.0.1:8080")
+    origin = {"Origin": "http://127.0.0.1:8080"}
+    calls = []
+    payload = {"state": "needs_login", "login_url": "https://login.tailscale.com/a/abc123",
+               "Peer": {"private": {}}, "AuthURL": "private"}
+    def fake_call(path):
+        calls.append(path)
+        return 200, payload
+    monkeypatch.setattr(core_app, "call", fake_call)
+    (tmp_path/"setup-token").write_text("token")
+    path = "/api/admin/tailscale/status"
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(path, headers=origin).status_code == 401
+        assert client.post("/api/setup", json={"token":"token","username":"admin",
+            "password":"long test password"}, headers=origin).status_code == 201
+        assert client.post(path).status_code == 403
+        assert client.post(path, headers={"Origin":"https://untrusted.example"}).status_code == 403
+        assert not calls
+        response = client.post(path, headers=origin)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.json() == {"state":"needs_login","login_url":"https://login.tailscale.com/a/abc123"}
+        payload["login_url"] = "https://login.tailscale.com.evil.example/a/abc"
+        assert client.post(path, headers=origin).json() == {"state":"needs_login"}
+        payload["state"] = "connected"
+        assert client.post(path, headers=origin).json() == {"state":"connected"}
+        assert calls == ["/tailscale/status"] * 3
