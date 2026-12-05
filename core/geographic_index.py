@@ -22,6 +22,9 @@ MAX_ROWS=2048
 MARKETPLACE_PREFIX='aftergrid-marketplace:'
 ID=re.compile(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*")
 SEG=r"[a-z0-9][a-z0-9_-]{0,100}"
+_COMBINED_US_LEGACY={f"/north-america/{slug}/{slug}-latest.osm.pbf":
+    f"/north-america/us/{slug}/{slug}-latest.osm.pbf"
+    for slug in ("us-midwest","us-northeast","us-pacific","us-south","us-west")}
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -52,9 +55,8 @@ def public_path(url):
     # The five official US combined extracts are indexed under North America
     # but published in the US subdirectory. Normalize only their exact legacy
     # paths, not arbitrary provider redirects or unrelated geographic IDs.
-    if slug in {"us-midwest","us-northeast","us-pacific","us-south","us-west"} and parts==["north-america",slug,slug+"-latest.osm.pbf"]:
-        parts.insert(1,"us")
-    return "/"+"/".join(parts)
+    path="/"+"/".join(parts)
+    return _COMBINED_US_LEGACY.get(path,path)
 
 def pairs(items):
     result={}
@@ -164,7 +166,14 @@ def fetch(etag=None,modified=None):
 def cached(con):
     row=con.execute("SELECT rows_json,etag,modified,checked_at FROM geographic_index WHERE id=1").fetchone()
     if row is None:return None
-    return {"rows":json.loads(row[0]),"etag":row[1],"modified":row[2],"checked_at":row[3]}
+    rows=json.loads(row[0])
+    # Repair only known legacy discovery paths on read, including on 304.
+    # Retained verified source/graph receipts and files are not rewritten.
+    for item in rows:
+        path=item.get("path")
+        if isinstance(path,str) and path in _COMBINED_US_LEGACY:
+            item["path"]=_COMBINED_US_LEGACY[path]
+    return {"rows":rows,"etag":row[1],"modified":row[2],"checked_at":row[3]}
 
 def provider_headers(old):
     if old is None or str(old["etag"]).startswith(MARKETPLACE_PREFIX):
