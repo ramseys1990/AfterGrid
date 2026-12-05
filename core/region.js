@@ -255,7 +255,7 @@
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20&viewport="+encodeURIComponent(viewport));
       if(token!==generation)return;
       result.replaceChildren();
-      note.textContent=(value.catalog_origin==="marketplace"?"Saved Marketplace regions":value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
+      note.textContent=(value.catalog_origin==="bundled"?"Included regions":value.catalog_origin==="marketplace"?"Saved Marketplace regions":value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
       if(viewport&&value.unknown_bounds)note.textContent+=" · "+value.unknown_bounds+" regions lack saved boundaries; turn off map-view filtering to find them.";
       refresh.disabled=!value.refresh_allowed;
       for(const group of value.matching_presets||[]){
