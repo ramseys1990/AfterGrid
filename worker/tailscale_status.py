@@ -6,6 +6,7 @@ A running backend does not prove that any remote application is reachable.
 """
 import json
 import re
+import subprocess
 
 _MAX_STATUS_BYTES = 1024 * 1024
 _LOGIN_URL = re.compile(r"https://login\.tailscale\.com/a/[A-Za-z0-9]{1,128}", re.ASCII)
@@ -39,3 +40,16 @@ def project_status(raw, *, include_login_url=False):
         if isinstance(url, str) and _LOGIN_URL.fullmatch(url):
             result["login_url"] = url
     return result
+
+
+def read_native_status(compose_command, env, *, include_login_url=False):
+    """Use a trusted, fixed Compose prefix; never stream native output to logs."""
+    try:
+        result = subprocess.run(
+            [*compose_command, "exec", "-T", "tailscale", "tailscale", "status", "--json"],
+            env=env, capture_output=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {"state": "unavailable"}
+    # Native NeedsLogin can be reported with a nonzero CLI exit code.
+    return project_status(result.stdout, include_login_url=include_login_url)
