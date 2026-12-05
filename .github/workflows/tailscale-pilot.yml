@@ -2,6 +2,7 @@ name: Tailscale pilot
 on:
   pull_request:
     paths:
+      - 'modules/tailscale/**'
       - 'tests/fixtures/tailscale/**'
       - 'tests/tailscale_native_smoke.py'
       - 'tests/test_tailscale_status.py'
@@ -11,6 +12,7 @@ on:
     branches:
       - feature/tailscale-native-pilot
     paths:
+      - 'modules/tailscale/**'
       - 'tests/fixtures/tailscale/**'
       - 'tests/tailscale_native_smoke.py'
       - 'tests/test_tailscale_status.py'
@@ -41,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CANDIDATE="$(docker compose -f tests/fixtures/tailscale/compose.yaml config --images)"
+          CANDIDATE="$(docker compose -f modules/tailscale/compose.yaml config --images)"
           [[ "$CANDIDATE" =~ ^ghcr\.io/tailscale/tailscale:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
           mkdir -p "$RUNNER_TEMP/tailscale-review"
           cd "$RUNNER_TEMP/tailscale-review"
