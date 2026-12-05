@@ -1,9 +1,9 @@
 {
   "format": 1,
   "release": {
-    "version": "1.1.0",
-    "commit": "ee88463b3178ca4e030618d3d729aaa1bb03aad9",
-    "archive_sha256": "937d419def67a7858f9fe0ed5c2f48067f50ee0f47f384f190bc8206a38295e7",
-    "source_sha256": "f0f9eaae43101db2923b389477784686e26c7f5b00fd0b3c1d87611e93d3cd22"
+    "version": "1.2.0",
+    "commit": "4d39ea02e139f96e33b2898433b75b21ca0b0f67",
+    "archive_sha256": "9452d6d50d9763c48f5f46d3767c5d021509941f4c043ed055da0a3f86d9e76c",
+    "source_sha256": "f694bc90578562d4e7c43fb9c505d15f5d92ff16d9d61e6b72bd19c22b0d942e"
   }
 }
