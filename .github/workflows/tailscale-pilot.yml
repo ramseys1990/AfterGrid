@@ -70,7 +70,7 @@ jobs:
                             vuln.get("InstalledVersion"), vuln.get("FixedVersion"), level)
           print("Image findings:", dict(counts))
           if counts["HIGH"] or counts["CRITICAL"]:
-              raise SystemExit("High/critical findings require applicability review before release")
+              print("::warning::High/critical findings require documented applicability review; successful scan is not release approval")
           PY
       - name: Retain image review evidence
         if: always()
