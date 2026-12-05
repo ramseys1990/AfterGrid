@@ -291,7 +291,13 @@ def metadata(region):
     except urllib.error.HTTPError as exc:
         try:
             if exc.code not in (301,302,303,307,308):raise
-            url=dated_url(region,exc.headers.get("Location"))
+            location=exc.headers.get("Location")
+            # Geofabrik can advertise its snapshot with an HTTP Location.
+            # Use it only as a same-host path hint and request HTTPS explicitly.
+            http_host="http://"+HOST.removeprefix("https://")
+            if isinstance(location,str) and location.startswith(http_host+"/"):
+                location=HOST+location.removeprefix(http_host)
+            url=dated_url(region,location)
         finally:exc.close()
         # No further redirects permitted, including the checksum response.
         with head(url) as r:
