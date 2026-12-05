@@ -30,8 +30,8 @@ except ImportError:
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
 COMMUNITY_REVIEWS = {}
-COMMUNITY_TAILSCALE_ACTIONS = {"enable-remote-access", "disable-remote-access"}
-ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
+COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
+TAILSCALE_ACTIONS = {"enable-remote-access", "disable-remote-access"}
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
 ROUTING_ACTIONS = {"prepare-graph", "activate-graph", "rollback-graph", "archive-original", "archive-replacement"}
