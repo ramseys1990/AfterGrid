@@ -178,8 +178,16 @@
   navigationRetry.addEventListener("click",scheduleNavigation);
   navigationConfirm.addEventListener("click",async()=>{
     if(navigationConfirm.disabled||!navToken)return;
-    const token=navToken;navBusy=true;renderNavigation();
-    try{await api(navJob.state==="pack-estimated"?"/api/admin/routing-data/pack-download":"/api/admin/routing-data/confirm",{token});await refreshRoutingData();}
+    const token=navToken,mapToken=guidedToken;navBusy=true;renderNavigation();
+    try{
+      // Refresh the actual remaining disk space after the maps transfer.
+      await refreshMaps();await refreshRoutingData();
+      const r=navJob,estimate=r?.pack_storage_estimate||r?.storage_estimate;
+      if(!navigationSelected()||navToken!==token||guidedToken!==mapToken||mapJob?.pack_token!==mapToken||mapJob?.state!=="pack-complete"||mapJob.restricted||r?.restricted||
+        (r?.estimate_token!==token&&r?.pack_token!==token)||!["estimated","pack-estimated"].includes(r?.state)||
+        !(r.state==="pack-estimated"?estimate?.pilot_fits:estimate?.fits)||!estimate?.graph_min_fits)throw Error("Storage or selection changed. Review navigation again.");
+      await api(r.state==="pack-estimated"?"/api/admin/routing-data/pack-download":"/api/admin/routing-data/confirm",{token});await refreshRoutingData();
+    }
     catch(e){navError=e.message;await refreshRoutingData().catch(()=>{});}
     finally{navBusy=false;renderNavigation();}
   });
