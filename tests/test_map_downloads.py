@@ -228,6 +228,31 @@ def test_confirmed_pack_download_retains_completed_regions_after_failure(tmp_pat
     assert len(manager.status()["archives"])==2
     assert all(x["coverage"]["state"]=="verified" for x in manager.status()["archives"])
 
+def test_protomaps_identifies_aftergrid_for_metadata_and_range_requests(monkeypatch):
+    calls=[]
+    class Response:
+        status=206
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def read(self,limit):
+            assert limit==128
+            header=bytearray(archive_header())
+            header[99]=1
+            return bytes(header)
+    class Opener:
+        def open(self,request,timeout):
+            assert timeout==4
+            calls.append(request)
+            return Response()
+    monkeypatch.setattr(m,"build_opener",lambda *handlers:Opener())
+    m.build_request(m.BUILD_INDEX,127)
+    assert m.available_build("20260101")
+    assert [request.full_url for request in calls]==[m.BUILD_INDEX,m.BUILD_HOST+"20260101.pmtiles"]
+    assert all(request.get_header("User-agent")==m.BUILD_USER_AGENT for request in calls)
+    assert calls[0].get_header("Range") is None
+    assert calls[1].get_header("Range")=="bytes=0-126"
+
+
 def test_automatic_build_selection_and_cached_fallback(tmp_path,monkeypatch):
     import json
     rows=[{"key":"20260103.pmtiles","version":"5.0.0"},

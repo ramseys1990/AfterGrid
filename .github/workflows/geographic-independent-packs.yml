@@ -54,8 +54,9 @@ jobs:
         if: matrix.kind != 'routing'
         run: |
           getent ahosts build-metadata.protomaps.dev build.protomaps.com || true
-          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -sS -o /dev/null -w 'Metadata HTTP %{http_code}\\n' https://build-metadata.protomaps.dev/builds.json || true
-          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 --max-filesize 127 -r 0-126 -sS -o /dev/null -w 'Retained build HTTP %{http_code}\\n' https://build.protomaps.com/20261116.pmtiles || true
+          user_agent='AfterGrid map acquisition (https://github.com/ramseys1990/AfterGrid)'
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 --user-agent "$user_agent" -sS -o /dev/null -w 'Metadata HTTP %{http_code}\\n' https://build-metadata.protomaps.dev/builds.json || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 --user-agent "$user_agent" --max-filesize 127 -r 0-126 -sS -o /dev/null -w 'Retained build HTTP %{http_code}\\n' https://build.protomaps.com/20260811.pmtiles || true
       - name: Acquire actual small independent provider regions
         env:
           KIND: ${{ matrix.kind }}

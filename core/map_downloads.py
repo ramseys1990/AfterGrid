@@ -41,9 +41,10 @@ def validate(build,bbox,zoom):
 BUILD_INDEX="https://build-metadata.protomaps.dev/builds.json"
 BUILD_HOST="https://build.protomaps.com/"
 BUILD_INDEX_LIMIT=1024**2
+BUILD_USER_AGENT="AfterGrid map acquisition (https://github.com/ramseys1990/AfterGrid)"
 # Reviewed patch-version builds listed by the official v4 builds page. Daily
 # snapshots may expire; every candidate, including these, needs a live probe.
-BUNDLED_BUILDS=("20261116","20260811")
+BUNDLED_BUILDS=("20260811",)
 
 
 class NoBuildRedirect(HTTPRedirectHandler):
@@ -54,7 +55,8 @@ class NoBuildRedirect(HTTPRedirectHandler):
 def build_request(url, limit, headers=None):
     # Fixed upstream origins only; refuse redirects and bound every read.
     opener=build_opener(ProxyHandler({}),NoBuildRedirect())
-    with opener.open(Request(url,headers=headers or {}),timeout=4) as response:
+    request=Request(url,headers={"User-Agent":BUILD_USER_AGENT,**(headers or {})})
+    with opener.open(request,timeout=4) as response:
         data=response.read(limit+1)
         if len(data)>limit:
             raise ValueError("Map provider response too large")
