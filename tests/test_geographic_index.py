@@ -255,3 +255,29 @@ def test_viewport_search_filters_before_pagination(tmp_path,monkeypatch):
         assert client.get(PATH,params={"viewport":"europe"}).json()["total"]==0
         assert client.get(PATH,params={"viewport":"bad"}).status_code==400
         assert client.get(PATH,params={"q":"Quebec"}).json()["total"]==1
+
+
+
+def test_map_pack_estimate_initializes_missing_boundaries(tmp_path,monkeypatch):
+    from core.map_downloads import MapDownloads
+    (tmp_path/"setup-token").write_text("token")
+    monkeypatch.setattr(g,"fetch",lambda *args:(g.normalize(fixture()),None,None))
+    calls=[]
+    def request(*args):
+        calls.append(args)
+        return geometry_fixture(),None,None
+    monkeypatch.setattr(g,"request_index",request)
+    estimates=[]
+    monkeypatch.setattr(MapDownloads,"estimate_pack",lambda self,build,zoom,regions:estimates.append((build,zoom,regions)) or "a"*32)
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        endpoint="/api/admin/maps/pack-estimate"
+        assert client.post(endpoint,json={"regions":["unknown"],"zoom":12},headers=ORIGIN).status_code==400
+        assert not calls
+        response=client.post(endpoint,json={"regions":["us/sc"],"zoom":12},headers=ORIGIN)
+        assert response.status_code==202,response.text
+        assert estimates==[(None,12,[{"id":"us/sc","name":"South Carolina","bbox":[-83,32,-79,35]}])]
+        assert len(calls)==1
+        assert client.post(endpoint,json={"regions":["us/sc"],"zoom":12},headers=ORIGIN).status_code==202
+        assert len(calls)==1
