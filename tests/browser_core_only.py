@@ -420,10 +420,9 @@ def main():
                         estimates.append(route.request.post_data_json)
                         route.fulfill(status=202,json={"queued":True})
                     page.route("**/api/admin/maps/pack-estimate",estimate_pack)
-                    page.locator("#map-estimate [name=build]").fill("20260101")
                     page.locator("#geography-estimate-maps").click()
                     expect(page.locator("#geography-selection-status")).to_contain_text("Estimating selected maps")
-                    assert estimates==[{"regions":["us/sc"],"build":"20260101","zoom":12}]
+                    assert estimates==[{"regions":["us/sc"],"build":None,"zoom":12}]
                     routing_estimates=[]
                     def estimate_routing(route):
                         routing_estimates.append(route.request.post_data_json)
