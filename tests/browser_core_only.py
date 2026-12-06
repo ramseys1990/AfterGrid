@@ -378,6 +378,8 @@ def main():
                     geographic={"id":"us/sc","name":"South Carolina","hierarchy":["North America","United States"],"path":"/north-america/us/south-carolina/south-carolina-latest.osm.pbf","pack_names":["Southeast"]}
                     group={"id":"southeast","name":"Southeast","members":[geographic],
                            "missing":["GA"],"ambiguous":[],"complete":False}
+                    empty_pack={"id":"pnw","name":"Pacific Northwest","members":[],
+                                "missing":["ID","OR","WA"],"ambiguous":[],"complete":False}
                     pack_calls=[]
                     def pack_lookup(route):
                         pack_calls.append(route.request.method)
@@ -386,8 +388,14 @@ def main():
                     calls=[]
                     def geographic_search(route):
                         calls.append(route.request.method)
-                        route.fulfill(json={"total":1,"offset":0,"regions":[geographic],"source":"cached","checked_at":"2026-11-29T00:00:00Z","refresh_allowed":True})
+                        is_empty_pack="q=PNW&" in route.request.url
+                        route.fulfill(json={"total":0 if is_empty_pack else 1,"offset":0,
+                            "regions":[] if is_empty_pack else [geographic],
+                            "matching_presets":[empty_pack] if is_empty_pack else [],
+                            "source":"cached","checked_at":"2026-11-29T00:00:00Z","refresh_allowed":True})
                     page.route("**/api/admin/geography?q=**",geographic_search)
+                    page.route("**/api/admin/geography/presets",
+                               lambda route:route.fulfill(json={"presets":[group,empty_pack]}))
                     page.route("**/api/admin/geography/boundary?id=**",lambda route:route.fulfill(json={
                         "bbox":[-83,32,-79,35],"polygons":[[[[-83,32],[-79,32],[-79,35],[-83,35],[-83,32]]]]}))
                     page.locator("#offline-map-advanced summary").click()
@@ -397,9 +405,20 @@ def main():
                     page.locator("#offline-find-maps").click()
                     expect(page.locator("#geography-search")).to_be_visible()
                     expect(page.locator("#offline-map-advanced")).not_to_have_attribute("open","")
-                    page.locator('#geography-search [name="q"]').fill("South Carolina")
-                    page.locator('#geography-search button[type=submit]').click()
-                    expect(page.locator("#geography-results")).to_contain_text("United States")
+                    query=page.locator('#geography-search [name="q"]')
+                    query.fill("PNW")
+                    query.press("Enter")
+                    results=page.locator("#geography-results")
+                    expect(results).to_contain_text("Pacific Northwest Pack")
+                    expect(results).to_contain_text("No areas available in the saved catalog")
+                    expect(results.get_by_role("button",name="Select Pacific Northwest Pack")).to_have_count(0)
+                    page.locator("#geography-browse-groups summary").click()
+                    expect(page.locator("#geography-group option[value=pnw]")).to_be_disabled()
+                    expect(page.locator("#geography-use-preset")).to_be_disabled()
+                    page.locator("#geography-browse-groups summary").click()
+                    query.fill("South Carolina")
+                    query.press("Enter")
+                    expect(results).to_contain_text("United States")
                     expect(page.locator("#geography-results")).to_contain_text("Included in: Southeast Pack")
                     geographic["local_map_state"]="verified"
                     page.locator('#geography-search button[type=submit]').click()
@@ -409,7 +428,6 @@ def main():
                     expect(page.locator("#geography-results")).not_to_contain_text("Map downloaded")
                     expect(page.locator("#geography-results").get_by_role("button",name="Add South Carolina to selection")).to_be_hidden()
                     shot("mobile-geographic-search")
-                    page.route("**/api/admin/geography/presets",lambda route:route.fulfill(json={"presets":[group]}))
                     estimates=[]
                     pack_token="a"*32
                     def estimate_pack(route):
@@ -450,7 +468,7 @@ def main():
                     expect(page.locator("#geography-packs")).to_be_hidden()
                     expect(page.locator("#geography-selected")).to_be_hidden()
                     expect(page.locator("#offline-map-confirm")).to_be_enabled()
-                    assert calls==["GET","GET","GET"] and pack_calls==["GET"]
+                    assert calls==["GET"]*4 and pack_calls==["GET"]
                     assert estimates==[{"regions":["us/sc"],"build":None,"zoom":12}]*2
                     assert page.locator("#map-pack-download").is_hidden()
                     nav_token="b"*32

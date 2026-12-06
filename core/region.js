@@ -152,7 +152,8 @@
   const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
   let q="",offset=0,generation=0,selectionGeneration=0,loading=false;
   function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
-  const group=document.getElementById("geography-group"),selectedRoot=document.getElementById("geography-selected"),selectionNote=document.getElementById("geography-selection-status");
+  const group=document.getElementById("geography-group"),selectPack=document.getElementById("geography-use-preset");
+  const selectedRoot=document.getElementById("geography-selected"),selectionNote=document.getElementById("geography-selection-status");
   const selected=new Map();
   let groupRows=[],reviewGeneration=0,presetGeneration=0,packGeneration=0,selectedPack="";
   const kind=document.getElementById("geography-download-type"),estimateButton=document.getElementById("geography-estimate-maps");
@@ -322,8 +323,14 @@
       groupRows=data.presets;
       const previous=group.value;
       group.replaceChildren(new Option("Choose a preset",""));
-      for(const item of groupRows)group.add(new Option(item.name,item.id));
-      group.value=previous;
+      for(const item of groupRows){
+        const available=item.members.length>0;
+        const option=new Option(item.name+(available?"":" (unavailable)"),item.id);
+        option.disabled=!available;
+        group.add(option);
+      }
+      group.value=groupRows.some(item=>item.id===previous&&item.members.length)?previous:"";
+      selectPack.disabled=!group.value;
     }catch(e){if(token===presetGeneration)note.textContent="Saved presets unavailable.";}
   }
   document.getElementById("geography-browse-groups").addEventListener("toggle",event=>{if(event.currentTarget.open)loadPresets();});
@@ -336,7 +343,8 @@
     setReview(true,true);
     renderSelected(missing.length?"Some regions unavailable: "+missing.join(", ")+".":undefined);
   }
-  document.getElementById("geography-use-preset").addEventListener("click",()=>applyPreset(groupRows.find(row=>row.id===group.value)));
+  group.addEventListener("change",()=>{selectPack.disabled=!group.value;});
+  selectPack.addEventListener("click",()=>applyPreset(groupRows.find(row=>row.id===group.value)));
   document.getElementById("geography-clear").addEventListener("click",()=>{
     selected.clear();selectedPack="";renderSelected();setReview(false,true);
   });
@@ -410,9 +418,13 @@
       refresh.disabled=!value.refresh_allowed;
       for(const group of value.matching_presets||[]){
         const line=document.createElement("div");line.className="ag-geography-result";
-        const button=node("button","Select "+group.name+" Pack");button.type="button";
-        button.addEventListener("click",()=>applyPreset(group));
-        line.append(button,node("small",group.members.length+" available regions"+(group.complete?"":" · Some members unavailable")));
+        if(group.members.length){
+          const button=node("button","Select "+group.name+" Pack");button.type="button";
+          button.addEventListener("click",()=>applyPreset(group));
+          line.append(button,node("small",group.members.length+" available regions"+(group.complete?"":" · Some members unavailable")));
+        }else{
+          line.append(node("strong",group.name+" Pack"),node("small","No areas available in the saved catalog"));
+        }
         result.append(line);
       }
       for(const row of value.regions){
