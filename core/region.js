@@ -110,6 +110,7 @@
       const label=matched?.name||(item.name==="region.pmtiles"?"Local map":item.name.replace(/^region-/,"").replace(/-[a-f0-9]{16}\.pmtiles$/,"").replace(/\.pmtiles$/,"").replace(/[-_]/g," "));
       card.append(node("strong",label),node("p",item.coverage?.state==="verified"?"Verified offline map":"Local map needs verification"));
       if(Number.isFinite(item.size_bytes))card.append(node("small",bytes(item.size_bytes)));
+      const link=node("a","Open map");link.href="/maps?archive="+encodeURIComponent(item.name);card.append(link);
       list.append(card);
     }
     const summary=document.getElementById("offline-map-summary");summary.replaceChildren();
@@ -140,6 +141,8 @@
   const activeStates=["estimating","downloading","verifying"],requestStages=["maps","routes","prepare","activate"];
   let mapJob=null,navJob=null,requestBusy=false,navBusy=false,pendingEstimate=false,navPending=false,estimateTimer=null,guidedToken=null,navToken=null,lastGuidedToken=null,estimateError="",navError="",confirming=false;
   function mapsSelected(){return selected.size>0&&kind.value!=="routes";}
+  function installedSelection(){return [...selected.values()].filter(row=>row.local_map_state&&row.local_map_state!=="missing");}
+  function mapStateLabel(row){return row.local_map_state==="verified"?"Map downloaded":row.local_map_state&&row.local_map_state!=="missing"?"Local map needs verification":"";}
   function navigationSelected(){return selected.size>0&&kind.value!=="maps";}
   function validScope(){return selected.size<=12&&(!navigationSelected()||selected.size<=4);}
   function activeRequest(){return requestStages.includes(mapJob?.offline_request?.stage);}
@@ -168,6 +171,7 @@
     if(!chosen)return;
     summary.replaceChildren();
     if(!validScope()){summary.append(node("p","Choose a smaller area or fewer regions."));return;}
+    if(mapsSelected()&&installedSelection().length){summary.append(node("p","Already on this server: "+installedSelection().map(row=>row.name).join(", ")+". Choose Routes for existing maps, or remove these areas to download only missing maps."));return;}
     const m=mapEstimate(),n=routeEstimate();
     const failure=estimateError||navError||(mapsSelected()&&mapCurrent()&&r.state==="failed"?r.detail:"")||(navigationSelected()&&routeCurrent()&&navJob.state==="failed"?navJob.detail:"");
     if(failure){summary.append(node("p",failure));estimateButton.hidden=false;estimateButton.disabled=requestBusy||navBusy||confirming;return;}
@@ -187,7 +191,7 @@
   function scheduleEstimate(){
     clearTimeout(estimateTimer);
     guidedToken=null;navToken=null;estimateError="";navError="";
-    pendingEstimate=mapsSelected()&&validScope();navPending=navigationSelected()&&validScope();
+    pendingEstimate=mapsSelected()&&validScope()&&!installedSelection().length;navPending=navigationSelected()&&validScope()&&(!mapsSelected()||!installedSelection().length);
     renderGuided();
     if(pendingEstimate||navPending)estimateTimer=setTimeout(()=>{runEstimate();runNavigationEstimate();},250);
   }
@@ -250,7 +254,7 @@
       const line=document.createElement("div");line.className="ag-geography-result";
       const button=node("button","Remove "+row.name);button.type="button";
       button.addEventListener("click",()=>{selected.delete(row.id);renderSelected();});
-      line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")),button);selectedRoot.append(line);
+      line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")+(mapStateLabel(row)?" · "+mapStateLabel(row):"")),button);selectedRoot.append(line);
     }
     selectionNote.textContent=message||selected.size+" areas selected.";
     scheduleEstimate();
@@ -302,7 +306,7 @@
     try{
       const options=await api("/api/admin/geography/packs?id="+encodeURIComponent(row.id));
       if(token!==packGeneration)return;
-      if(options.individual)packLine(row.name,"Download this area only.","Select "+row.name,()=>addRegion(options.individual));
+      if(options.individual)packLine(row.name,mapStateLabel(options.individual)||"Download this area only.","Select "+row.name,()=>addRegion(options.individual));
       for(const item of options.presets){
         const unavailable=item.missing.length+item.ambiguous.length;
         packLine(item.name+" Pack",item.members.length+" available regions"+(unavailable?" · "+unavailable+" unresolved":"")+" · Includes "+row.name+". "+item.members.map(m=>m.name).join(", "),"Select "+item.name+" Pack",()=>applyPreset(item));
@@ -350,6 +354,7 @@
         const line=document.createElement("div");line.className="ag-geography-result";
         const button=node("button",row.name);button.type="button";button.addEventListener("click",()=>choose(row));
         line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?"":" · Browse area")));if(row.path){const add=node("button","Add");add.type="button";add.setAttribute("aria-label","Add "+row.name+" to selection");add.addEventListener("click",()=>addRegion(row));line.append(add);}
+        if(mapStateLabel(row))line.append(node("small",mapStateLabel(row)));
         const names=row.pack_names||[];
         if(names.length)line.append(node("small","Included in: "+names.map(n=>n+" Pack").join(", ")));
         result.append(line);
