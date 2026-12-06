@@ -227,3 +227,38 @@ def test_confirmed_pack_download_retains_completed_regions_after_failure(tmp_pat
     assert manager.status()["state"]=="pack-complete"
     assert len(manager.status()["archives"])==2
     assert all(x["coverage"]["state"]=="verified" for x in manager.status()["archives"])
+
+def test_automatic_build_selection_and_cached_fallback(tmp_path,monkeypatch):
+    import json
+    rows=[{"key":"20260103.pmtiles","version":"5.0.0"},
+          {"key":"20260102.pmtiles","version":"4.3.0"},
+          {"key":"20260101.pmtiles","version":"4.2.0"},
+          {"key":"https://example.com/20260104.pmtiles","version":"4.3.0"}]
+    monkeypatch.setattr(m,"build_request",lambda *args:(200,json.dumps(rows).encode()))
+    seen=[]
+    def available(build):
+        seen.append(build)
+        return build=="20260101"
+    monkeypatch.setattr(m,"available_build",available)
+    assert m.latest_build(tmp_path)=="20260101"
+    assert seen==["20260102","20260101"]
+    def unavailable(*args):
+        raise OSError("offline")
+    monkeypatch.setattr(m,"build_request",unavailable)
+    assert m.latest_build(tmp_path)=="20260101"
+    monkeypatch.setattr(m,"available_build",lambda build:False)
+    with pytest.raises(ValueError,match="temporarily unavailable"):
+        m.latest_build(tmp_path)
+
+
+def test_automatic_estimate_pins_resolved_build(tmp_path,monkeypatch):
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    monkeypatch.setattr(m,"latest_build",lambda state:"20260101")
+    jobs=[]
+    monkeypatch.setattr(manager,"launch",lambda job,phase:jobs.append((job,phase)))
+    manager.estimate(None,[-81,34,-80,35],12)
+    assert jobs[0][0]["build"]=="20260101"
+    assert jobs[0][1]=="estimating"
+    manager.estimate_pack(None,12,[{"id":"test","name":"Test","bbox":[-81,34,-80,35]}])
+    assert jobs[1][0]["pack_items"][0]["build"]=="20260101"
