@@ -302,6 +302,7 @@
     reviewButton.textContent="Review selected "+countLabel;
     reviewButton.hidden=!count;
     discovery.toggleAttribute("data-has-selection",count>0);
+    if(!count&&!activeRequest())document.getElementById("offline-map-summary").replaceChildren();
     scheduleEstimate();
   }
   function addRegion(row, keepSelection=false){
