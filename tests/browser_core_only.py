@@ -444,7 +444,7 @@ def main():
                     page.unroute("**/api/admin/maps/pack-download")
                     page.get_by_role("button",name="Remove South Carolina",exact=True).click()
                     expect(page.locator("#offline-map-confirm")).to_be_hidden()
-                    page.locator("#geography-selection summary").click()
+                    page.locator("#geography-selection > summary").click()
                     page.unroute("**/api/admin/maps/pack-estimate")
                     map_state.pop("pack_token",None)
                     map_state.pop("pack_items",None)
