@@ -13,6 +13,7 @@ import struct
 import threading
 import time
 from pathlib import Path
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
 RESERVE=512*1024**2
 LIMIT=4*1024**3
@@ -36,6 +37,85 @@ def validate(build,bbox,zoom):
         raise ValueError("Select a smaller region (maximum 25 degrees per side and 200 square degrees)")
     if not 0<=zoom<=15:
         raise ValueError("Zoom must be 0–15")
+
+BUILD_INDEX="https://build-metadata.protomaps.dev/builds.json"
+BUILD_HOST="https://build.protomaps.com/"
+BUILD_INDEX_LIMIT=1024**2
+
+
+class NoBuildRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def build_request(url, limit, headers=None):
+    # Fixed upstream origins only; refuse redirects and bound every read.
+    opener=build_opener(ProxyHandler({}),NoBuildRedirect())
+    with opener.open(Request(url,headers=headers or {}),timeout=4) as response:
+        data=response.read(limit+1)
+        if len(data)>limit:
+            raise ValueError("Map provider response too large")
+        return response.status,data
+
+
+def compatible_builds(raw):
+    rows=json.loads(raw)
+    if not isinstance(rows,list):
+        raise ValueError("Invalid map build catalog")
+    result=set()
+    for row in rows:
+        if not isinstance(row,dict):
+            continue
+        key,version=row.get("key"),row.get("version")
+        # Upstream basemap tileset v4 supports the bundled v5 style.
+        if not isinstance(key,str) or not re.fullmatch(r"[0-9]{8}\.pmtiles",key):
+            continue
+        if not isinstance(version,str) or not re.fullmatch(r"4\.[0-9]+\.[0-9]+",version):
+            continue
+        try:
+            validate(key[:8],[0,0,1,1],12)
+        except ValueError:
+            continue
+        result.add(key[:8])
+    return sorted(result,reverse=True)
+
+
+def available_build(build):
+    try:
+        validate(build,[0,0,1,1],12)
+        status,header=build_request(BUILD_HOST+build+".pmtiles",127,{"Range":"bytes=0-126"})
+        return status==206 and len(header)==127 and header[:8]==b"PMTiles\x03" and header[99]==1
+    except (OSError,ValueError):
+        return False
+
+
+def latest_build(state):
+    """Select a published compatible date; recheck the cached fallback."""
+    cache=state/"map-build-cache.json"
+    candidates=[]
+    try:
+        _,raw=build_request(BUILD_INDEX,BUILD_INDEX_LIMIT)
+        candidates=compatible_builds(raw)[:3]
+    except (OSError,ValueError):
+        pass
+    try:
+        with cache.open("rb") as stream:
+            cached=json.loads(stream.read(256))
+        if isinstance(cached,str) and re.fullmatch(r"[0-9]{8}",cached) and cached not in candidates:
+            candidates.append(cached)
+    except (OSError,ValueError):
+        pass
+    for build in candidates:
+        if available_build(build):
+            try:
+                tmp=cache.with_suffix(".tmp")
+                tmp.write_text(json.dumps(build))
+                os.replace(tmp,cache)
+            except OSError:
+                pass
+            return build
+    raise ValueError("Map data is temporarily unavailable. Check your internet connection and try again.")
+
 
 ARCHIVE_NAME=re.compile(r"region(?:-[a-z0-9][a-z0-9_-]{0,63})?\.pmtiles")
 MAX_LISTED_ARCHIVES=64
@@ -278,11 +358,12 @@ class MapDownloads:
         self.thread.start()
 
     def estimate(self,build,bbox,zoom,archive="region.pmtiles"):
-        validate(build,bbox,zoom)
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("A map operation is running")
             self.storage(archive)
+            build=latest_build(self.state) if build is None else build
+            validate(build,bbox,zoom)
             self.launch({"build":build,"bbox":bbox,"zoom":zoom,"archive":archive},"estimating")
 
     def estimate_pack(self,build,zoom,regions):
@@ -291,6 +372,7 @@ class MapDownloads:
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("A map operation is running")
+            build=latest_build(self.state) if build is None else build
             items=[]
             names=set()
             for region in regions:
