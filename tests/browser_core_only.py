@@ -413,7 +413,7 @@ def main():
                     expect(results).to_contain_text("No areas available in the saved catalog")
                     expect(results.get_by_role("button",name="Select Pacific Northwest Pack")).to_have_count(0)
                     page.locator("#geography-browse-groups summary").click()
-                    expect(page.locator("#geography-group option[value=pnw]")).to_be_disabled()
+                    expect(page.locator("#geography-group option[value=pnw]")).to_have_attribute("disabled","")
                     expect(page.locator("#geography-use-preset")).to_be_disabled()
                     page.locator("#geography-browse-groups summary").click()
                     query.fill("South Carolina")
