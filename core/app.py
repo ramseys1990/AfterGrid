@@ -1664,8 +1664,18 @@ def create_app(data_dir=None):
             with db() as con:
                 catalog=geographic_index.cached(con)
                 saved=geographic_index.cached_boundaries(con)
-            if not catalog or not saved:
-                raise ValueError("Refresh the region catalog and boundaries first")
+            if not catalog:
+                raise ValueError("Region catalog unavailable. Search for the area again while online.")
+            # Validate the selected catalog IDs before accessing the provider.
+            region_presets.admit_pack(catalog["rows"],ids)
+            if not saved or any(ident not in saved["geometry"] for ident in ids):
+                try:geographic_index.refresh_boundaries(db)
+                except (ValueError,OSError,sqlite3.Error):
+                    raise ValueError("Map boundaries temporarily unavailable. Try again when online.") from None
+                with db() as con:
+                    catalog=geographic_index.cached(con)
+                    saved=geographic_index.cached_boundaries(con)
+            if not catalog or not saved:raise ValueError("Map boundaries unavailable. Try again when online.")
             chosen=region_presets.admit_pack(catalog["rows"],ids,saved["geometry"])
             regions=[{"id":row["id"],"name":row["name"],
                       "bbox":saved["geometry"][row["id"]]["bbox"]} for row in chosen]
