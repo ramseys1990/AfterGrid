@@ -427,13 +427,13 @@ class RoutingDownloads:
         self.thread=threading.Thread(target=self.execute,args=(job,phase),daemon=True)
         self.thread.start()
 
-    def estimate(self,region):
+    def estimate(self,region,catalog_id=None):
         url_for(region)
         with self.lock:
             if self.read()["state"] in ACTIVE:raise ValueError("Routing download already active")
             self.slot()
             token=secrets.token_hex(16)
-            self.launch({"region":region,"estimate_token":token},"estimating")
+            self.launch({"region":region,"estimate_token":token,**({"catalog_id":catalog_id} if catalog_id else {})},"estimating")
             return token
 
     def estimate_catalog(self,row):
@@ -442,7 +442,7 @@ class RoutingDownloads:
         # the same, regardless of catalog ID.
         legacy=next((ident for ident in REGIONS if url_for(ident)==url_for(spec)),None)
         if legacy is not None:
-            return self.estimate(legacy)
+            return self.estimate(legacy,spec.id)
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("Routing download already active")
