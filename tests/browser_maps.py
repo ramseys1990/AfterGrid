@@ -396,6 +396,7 @@ def browser_maps():
             query.fill("SC")
             query.press("Enter")
             expect(page.locator("#geography-results button",has_text="South Carolina")).to_be_visible()
+            page.locator("#geography-search details summary").click()
             page.locator("#geography-search [name=viewport]").check()
             expect(page.locator("#geography-status")).to_contain_text("regions lack saved boundaries")
             expect(page.locator("#geography-results")).to_contain_text("No matching regions")
