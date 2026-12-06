@@ -232,6 +232,10 @@ def test_catalog_routing_admission_keeps_existing_contract_and_checks(tmp_path,m
     assert manager.status()["verified_sources"][0]["name"]==row["name"]
     manager.estimate_catalog({"id":"us/sc","name":"South Carolina","path":m.url_for("sc").removeprefix(m.HOST)})
     assert manager.read()["region"]=="sc" and "catalog" not in manager.read()
+    token=manager.read()["estimate_token"]
+    assert len(token)==32
+    with pytest.raises(ValueError,match="estimate changed"):
+        manager.download("0"*32)
 
 
 def test_catalog_routing_api_resolves_only_saved_ids(tmp_path,monkeypatch):
