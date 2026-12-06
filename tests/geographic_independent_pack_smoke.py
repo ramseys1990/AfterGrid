@@ -241,6 +241,14 @@ def offline(root,kind):
                     expect(page.locator("body")).to_have_attribute("data-map-archive-count","2")
                     expect(page.locator("#map canvas")).to_be_visible()
                     page.screenshot(path=str(root/f"region-{index}.png"))
+                    page.goto(BASE+"/maps?archive="+archive["name"])
+                    expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+                    expect(page.locator("body")).to_have_attribute("data-map-archive-count","1")
+                    page.wait_for_function("""bounds => {
+                        const [zoom,lat,lon]=location.hash.slice(1).split("/").map(Number);
+                        const [w,s,e,n]=bounds;
+                        return zoom>=8 && s<=lat && lat<=n && w<=lon && lon<=e;
+                    }""",arg=[w,s,e,n])
                 assert {x["name"] for x in report["archives"]}<=requests
                 assert not external,external
                 assert not errors,errors
