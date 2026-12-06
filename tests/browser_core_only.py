@@ -411,7 +411,7 @@ def main():
                     expect(page.locator("#geography-status")).to_contain_text("Choose a download option")
                     assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
                     expect(page.locator("#region-coverage")).to_contain_text("9.450")
-                    assert calls==["GET"]
+                    assert calls==["GET","GET","GET"]
                     expect(page.locator("#geography-packs")).to_be_visible()
                     expect(page.locator("#geography-packs-list")).to_contain_text("Includes South Carolina")
                     expect(page.locator("#geography-packs-list")).to_contain_text("1 unresolved")
