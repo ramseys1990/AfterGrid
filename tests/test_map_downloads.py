@@ -263,3 +263,40 @@ def test_automatic_estimate_pins_resolved_build(tmp_path,monkeypatch):
     token=manager.estimate_pack(None,12,[{"id":"test","name":"Test","bbox":[-81,34,-80,35]}])
     assert jobs[1][0]["pack_items"][0]["build"]=="20260101"
     assert token==jobs[1][0]["pack_token"] and len(token)==32
+
+
+
+def test_offline_request_confirms_exact_estimate_and_blocks_competing_requests(tmp_path,monkeypatch):
+    import json
+    from core import routing_downloads as routing
+    (tmp_path/"setup-token").write_text("token")
+    maps_dir=tmp_path/"maps";maps_dir.mkdir()
+    routes_dir=tmp_path/"routing";routes_dir.mkdir()
+    monkeypatch.setenv("AFTERGRID_MAP_CONTENT",str(maps_dir))
+    monkeypatch.setenv("AFTERGRID_ROUTING_CONTENT",str(routes_dir))
+    mt="a"*32
+    rt="b"*32
+    map_status={"state":"pack-estimated","pack_token":mt,"pack_items":[{"id":"us/sc"}],
+                "free_bytes":10**9,"pack_storage_estimate":{"fits":True,"archive_bytes":10**6,"required_free_bytes":10**7}}
+    route_status={"state":"estimated","estimate_token":rt,"catalog_id":"us/ga",
+                  "free_bytes":10**9,"storage_estimate":{"fits":True,"graph_min_fits":True,"graph_min_free_now_bytes":10**7}}
+    monkeypatch.setattr(m.MapDownloads,"status",lambda self:map_status)
+    monkeypatch.setattr(routing.RoutingDownloads,"status",lambda self:route_status)
+    started=[]
+    monkeypatch.setattr(m.MapDownloads,"download_pack",lambda self,token:started.append(token))
+    # The first request must reject mismatched scope and stale tokens
+    # before any native work starts. Maps-only uses the existing job.
+    endpoint="/api/admin/maps/offline-download"
+    origin={"Origin":"http://testserver"}
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==401
+        assert client.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert client.post(endpoint,json={"map_token":mt}).status_code==403
+        assert client.post(endpoint,json={"map_token":"0"*32},headers=origin).status_code==409
+        assert client.post(endpoint,json={"map_token":mt,"route_token":rt},headers=origin).status_code==409
+        assert not started
+        assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==202
+        assert started==[mt]
+        assert client.get("/api/admin/maps").json()["offline_request"]["stage"]=="maps"
+        assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==409
+        assert json.loads((tmp_path/"offline-map-request.json").read_text())["map_token"]==mt
