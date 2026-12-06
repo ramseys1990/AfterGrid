@@ -356,6 +356,7 @@ function syncPortal(name){
       b.addEventListener("click",()=>selectPortalSection(id,true));nav.append(b);
     }
   }
+  if(!portalSelection&&status?.admin&&location.hash==="#map-manager")resourceSelection="maps";
   selectPortalSection(portalSelection||fragmentSection()||portalDefault(),false,true);
 }
 window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const section=fragmentSection();if(section){if(section==="apps"){clearCatalogFilters();const id=location.hash.slice(5);if($("app-"+id)){openApplication(id);return;}}selectPortalSection(section);const target=document.getElementById(location.hash.slice(1));revealResource(target);revealMaintenance(target);target?.scrollIntoView();}}});
