@@ -181,6 +181,7 @@
   async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
   async function refreshPlans(){
     const status=await planApi("/api/status");canEdit=!!status.admin;
+    document.getElementById("map-manage-downloads").hidden=!canEdit;
     document.getElementById("place-admin").hidden=!canEdit;
     if(canEdit)refreshPlaceIndex().catch(e=>{document.getElementById("place-index-status").textContent=e.message;});
     document.getElementById("plan-admin").hidden=!canEdit;
