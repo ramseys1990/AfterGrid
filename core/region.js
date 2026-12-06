@@ -83,9 +83,49 @@
     document.getElementById("region-routing").textContent=(source?"Selected graph built from verified source: "+source.name+". ":r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?source?"Graph prepared; route availability still requires a running service.":"Selected graph prepared; source match not established.":"Selected graph not prepared.");
   });
   const searchForm=document.getElementById("geography-search");
+  const downloadTab=document.getElementById("offline-download-tab"),libraryTab=document.getElementById("offline-library-tab");
+  const library=document.getElementById("offline-library"),downloadPanel=document.getElementById("offline-download-panel");
+  function mapTab(mode){
+    const downloading=mode==="download";
+    downloadTab.setAttribute("aria-pressed",String(downloading));
+    libraryTab.setAttribute("aria-pressed",String(!downloading));
+    downloadPanel.hidden=!downloading;library.hidden=downloading;
+  }
+  downloadTab.addEventListener("click",()=>mapTab("download"));
+  libraryTab.addEventListener("click",()=>mapTab("library"));
+  document.getElementById("offline-find-maps").addEventListener("click",()=>{mapTab("download");searchForm.elements.q.focus();});
   document.getElementById("marketplace-geography").addEventListener("click",()=>{
-    selectResource("maps");
+    selectResource("maps");mapTab("download");
     searchForm.elements.q.focus();
+  });
+  window.addEventListener("aftergrid-map-coverage",event=>{
+    const r=event.detail,list=document.getElementById("offline-library-list"),note=document.getElementById("offline-library-note");
+    const rows=Array.isArray(r.archives)?r.archives:[];
+    list.replaceChildren();
+    note.textContent=rows.length?rows.length+" local map"+(rows.length===1?"":"s"):"No downloaded maps yet.";
+    for(const item of rows){
+      const card=document.createElement("article");card.className="ag-offline-map-card";
+      const matched=r.pack_items?.find(row=>row.archive===item.name);
+      // The stable filename is a label for older archives, not proof of geographic coverage.
+      const label=matched?.name||(item.name==="region.pmtiles"?"Local map":item.name.replace(/^region-/,"").replace(/-[a-f0-9]{16}\.pmtiles$/,"").replace(/\.pmtiles$/,"").replace(/[-_]/g," "));
+      card.append(node("strong",label),node("p",item.coverage?.state==="verified"?"Verified offline map":"Local map needs verification"));
+      if(Number.isFinite(item.size_bytes))card.append(node("small",bytes(item.size_bytes)));
+      list.append(card);
+    }
+    const summary=document.getElementById("offline-map-summary");summary.replaceChildren();
+    const state=r.state,estimate=r.pack_storage_estimate||r.storage_estimate;
+    if(state==="idle")return;
+    const labels={estimating:"Checking download size…",estimated:"Ready to download", "pack-estimated":"Ready to download",downloading:"Downloading maps…",verifying:"Checking downloaded maps…",complete:"Map operation complete","pack-complete":"Maps downloaded and verified",failed:"Map operation failed"};
+    summary.append(node("strong",labels[state]||"Map operation"));
+    if(estimate){
+      if(r.pack_items?.length)summary.append(node("p",r.pack_items.map(row=>row.name).join(", ")));
+      summary.append(node("p","Estimated download: "+bytes(estimate.archive_bytes)),node("p","Required free space: "+bytes(estimate.required_free_bytes)+" · Available: "+bytes(estimate.free_bytes)));
+      if(!estimate.fits)summary.append(node("p",estimate.within_limit?"Free more storage or choose a smaller area.":"Choose a smaller area."));
+    }
+    if(Array.isArray(r.completed)&&Array.isArray(r.pack_items)&&["downloading","verifying","pack-complete","failed"].includes(state)){
+      summary.append(node("p",r.completed.length+" of "+r.pack_items.length+" areas verified"+(r.current_region?" · "+r.current_region:"")));
+    }
+    if(state==="failed")summary.append(node("p","Try estimating again. Previously downloaded maps are retained."));
   });
   const result=document.getElementById("geography-results"),note=document.getElementById("geography-status");
   const refresh=document.getElementById("geography-refresh"),prev=document.getElementById("geography-prev"),next=document.getElementById("geography-next");
@@ -197,15 +237,15 @@
     try{
       const options=await api("/api/admin/geography/packs?id="+encodeURIComponent(row.id));
       if(token!==packGeneration)return;
-      if(options.individual)packLine(row.name,"Individual provider region. Use the map selection above or the routing workflow when available.","Select region",()=>addRegion(options.individual));
+      if(options.individual)packLine(row.name,"Download this area only.","Select region",()=>addRegion(options.individual));
       for(const item of options.presets){
         const unavailable=item.missing.length+item.ambiguous.length;
         packLine(item.name+" Pack",item.members.length+" available regions"+(unavailable?" · "+unavailable+" unresolved":"")+" · Includes "+row.name+". "+item.members.map(m=>m.name).join(", "),"Select "+item.name+" Pack",()=>applyPreset(item));
       }
       for(const parent of options.broader_regions){
-        packLine(parent.name,"Broader provider region; actual coverage and size require review.","Explore "+parent.name,()=>choose(parent));
+        packLine(parent.name,"Larger area; review coverage before downloading.","Explore "+parent.name,()=>choose(parent));
       }
-      packStatus.textContent=packList.children.length?"Choose a scope to review. No download starts automatically.":"No matching downloadable region or preset in the saved catalog.";
+      packStatus.textContent=packList.children.length?"Choose the area or pack you want.":"No matching downloadable region or preset in the saved catalog.";
     }catch(e){if(token===packGeneration)packStatus.textContent="Pack lookup unavailable. Individual region selection remains available.";}
   }
   const routingEstimate=document.getElementById("geography-routing-estimate");
@@ -241,7 +281,7 @@
       requested=value;view.value="world";preset.value="";
       const [w,s,e,n]=value.bbox;
       const supported=w<e&&s<n&&s>=-85&&n<=85&&e-w<=25&&n-s<=25&&(e-w)*(n-s)<=200;
-      if(supported){setBox(value.bbox);note.textContent=row.name+" selected. Review approximate map bounds before estimating.";}
+      if(supported){setBox(value.bbox);note.textContent=row.name+" selected. Choose a download option below.";}
       else{box=null;fields.forEach(field=>form.elements[field].value="");draw();note.textContent=row.name+" is too large for one map extract. Select a smaller area or drag a custom box.";}
     }catch(e){if(token===selectionGeneration)note.textContent=row.name+": no saved boundary. Refresh regions while online or select a custom area.";}
   }
@@ -255,7 +295,7 @@
       const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20&viewport="+encodeURIComponent(viewport));
       if(token!==generation)return;
       result.replaceChildren();
-      note.textContent=(value.catalog_origin==="marketplace"?"Saved Marketplace regions":value.source==="cached"?"Saved regions":"Built-in regions")+" · "+value.total+" matches"+(value.checked_at?" · checked "+value.checked_at.slice(0,10):"");
+      note.textContent=value.total+" matching areas";
       if(viewport&&value.unknown_bounds)note.textContent+=" · "+value.unknown_bounds+" regions lack saved boundaries; turn off map-view filtering to find them.";
       refresh.disabled=!value.refresh_allowed;
       for(const group of value.matching_presets||[]){
@@ -268,7 +308,7 @@
       for(const row of value.regions){
         const line=document.createElement("div");line.className="ag-geography-result";
         const button=node("button",row.name);button.type="button";button.addEventListener("click",()=>choose(row));
-        line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?" · Provider extract listed":" · Browse area")));if(row.path){const add=node("button","Add");add.type="button";add.setAttribute("aria-label","Add "+row.name+" to selection");add.addEventListener("click",()=>addRegion(row));line.append(add);}
+        line.append(button,node("small",row.hierarchy.join(" / ")+(row.path?"":" · Browse area")));if(row.path){const add=node("button","Add");add.type="button";add.setAttribute("aria-label","Add "+row.name+" to selection");add.addEventListener("click",()=>addRegion(row));line.append(add);}
         const names=row.pack_names||[];
         if(names.length)line.append(node("small","Included in: "+names.map(n=>n+" Pack").join(", ")));
         result.append(line);
@@ -279,6 +319,7 @@
     finally{if(token===generation)loading=false;}
   }
   searchForm.addEventListener("submit",event=>{event.preventDefault();q=searchForm.elements.q.value;offset=0;load();});
+  document.getElementById("geography-browse").addEventListener("click",()=>{searchForm.elements.q.value="";q="";offset=0;load();});
   searchForm.elements.viewport.addEventListener("change",()=>{offset=0;load();});
   view.addEventListener("change",()=>{if(searchForm.elements.viewport.checked){offset=0;load();}});
   prev.addEventListener("click",()=>{if(!loading){offset=Math.max(0,offset-20);load();}});
