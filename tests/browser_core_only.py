@@ -398,7 +398,7 @@ def main():
                     expect(page.locator("#geography-search")).to_be_visible()
                     expect(page.locator("#offline-map-advanced")).not_to_have_attribute("open","")
                     page.locator('#geography-search [name="q"]').fill("South Carolina")
-                    page.locator('#geography-search button').click()
+                    page.locator('#geography-search button[type=submit]').click()
                     expect(page.locator("#geography-results")).to_contain_text("United States")
                     expect(page.locator("#geography-results")).to_contain_text("Included in: Southeast Pack")
                     page.locator("#geography-results").get_by_role("button",name="South Carolina",exact=True).click()
