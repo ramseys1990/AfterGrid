@@ -1556,10 +1556,10 @@ def create_app(data_dir=None):
             regions=[{"id":row["id"],"name":row["name"],
                       "bbox":saved["geometry"][row["id"]]["bbox"]} for row in chosen]
             with content_admission(data):
-                maps.estimate_pack(payload.build,payload.zoom,regions)
+                token=maps.estimate_pack(payload.build,payload.zoom,regions)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
-        return {"queued":True}
+        return {"queued":True,"pack_token":token}
 
     class MapPackConfirmation(BaseModel):
         token: str = Field(min_length=32,max_length=32)
