@@ -359,8 +359,8 @@ def create_app(data_dir=None):
                 controls={"/api/admin/recovery-maintenance/begin","/api/admin/recovery-maintenance/seal","/api/admin/recovery-maintenance/release","/api/admin/core-update/claim","/api/admin/core-update/apply"}
                 auth=path in {"/api/login","/api/logout"}
                 permitted=not active or auth or path in controls
-                if permitted and offline_active() and (path.startswith("/api/admin/maps/") or path.startswith("/api/admin/routing-data/") or path in {"/api/admin/geography/routing-estimate","/api/admin/geography/routing-pack-estimate"} or path.startswith("/api/admin/modules/routing/")):
-                    permitted=False
+                offline_conflict=permitted and offline_active() and (path.startswith("/api/admin/maps/") or path.startswith("/api/admin/routing-data/") or path in {"/api/admin/geography/routing-estimate","/api/admin/geography/routing-pack-estimate"} or path.startswith("/api/admin/modules/routing/"))
+                if offline_conflict:permitted=False
                 if active and active.get("phase")=="capturing" and (backup_post or (path=="/api/admin/backups/protected-snapshot" and not restricted)):
                     permitted=maintenance_owner(request,active)
                 if active and active.get("phase") in {"updating","invalid"}:
@@ -368,7 +368,7 @@ def create_app(data_dir=None):
                     # Only the host updater may reconcile the persistent marker.
                     permitted=False
                 if not permitted:
-                    response=JSONResponse({"detail":"Recovery maintenance active; operation disabled"},status_code=409)
+                    response=JSONResponse({"detail":"Offline download active; operation disabled" if offline_conflict else "Recovery maintenance active; operation disabled"},status_code=409)
                 else:
                     response=await call_next(request)
         else:
