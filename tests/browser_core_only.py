@@ -430,6 +430,19 @@ def main():
                     expect(page.locator("#offline-map-summary")).to_contain_text("Estimated download")
                     assert estimates==[{"regions":["us/sc"],"build":None,"zoom":12}]
                     assert page.locator("#map-pack-download").is_hidden()
+                    nav_token="b"*32
+                    nav_estimates=[]
+                    def estimate_navigation(route):
+                        nav_estimates.append(route.request.post_data_json)
+                        routing_state.update({"state":"estimated","estimate_token":nav_token,"size_bytes":1000000,
+                            "storage_estimate":{"archive_bytes":1000000,"required_free_bytes":2000000,
+                                "within_limit":True,"fits":True,"graph_min_free_now_bytes":4000000,"graph_min_fits":True}})
+                        route.fulfill(status=202,json={"queued":True,"estimate_token":nav_token})
+                    page.route("**/api/admin/geography/routing-estimate",estimate_navigation)
+                    page.locator("#geography-navigation").check()
+                    expect(page.locator("#offline-navigation-status")).to_contain_text("Navigation download")
+                    expect(page.locator("#offline-navigation-confirm")).to_be_disabled()
+                    assert nav_estimates==[{"id":"us/sc"}]
                     shot("mobile-geographic-presets")
                     downloads=[]
                     def download_pack(route):
@@ -441,6 +454,24 @@ def main():
                     page.locator("#offline-map-confirm").click()
                     expect(page.locator("#offline-map-summary")).to_contain_text("Downloading maps")
                     assert downloads==[{"token":pack_token}]
+                    map_state.update({"state":"pack-complete","completed":["us/sc"]})
+                    page.evaluate("async()=>{await refreshMaps();await refreshRoutingData();}")
+                    expect(page.locator("#offline-navigation-confirm")).to_be_enabled()
+                    nav_downloads=[]
+                    def download_navigation(route):
+                        nav_downloads.append(route.request.post_data_json)
+                        routing_state.update({"state":"complete"})
+                        routing_state.pop("storage_estimate",None)
+                        route.fulfill(status=202,json={"queued":True})
+                    page.route("**/api/admin/routing-data/confirm",download_navigation)
+                    page.locator("#offline-navigation-confirm").click()
+                    expect(page.locator("#offline-navigation-status")).to_contain_text("Prepare navigation")
+                    assert nav_downloads==[{"token":nav_token}]
+                    page.locator("#geography-navigation").uncheck()
+                    page.unroute("**/api/admin/routing-data/confirm")
+                    page.unroute("**/api/admin/geography/routing-estimate")
+                    routing_state.pop("estimate_token",None)
+                    routing_state.pop("size_bytes",None)
                     page.unroute("**/api/admin/maps/pack-download")
                     page.get_by_role("button",name="Remove South Carolina",exact=True).click()
                     expect(page.locator("#offline-map-confirm")).to_be_hidden()
