@@ -287,6 +287,8 @@ def browser_maps():
             page.locator('[data-ag-resource-tab="maps"]').click()
             expect(page.locator("#map-manager")).to_be_visible()
             expect(page.locator("#content-manager")).to_be_hidden()
+            if not page.locator("#offline-map-advanced").get_attribute("open") == "":
+                page.locator("#offline-map-advanced summary").click()
             page.locator("#region-preset").select_option("sc")
             page.locator('[data-ag-resource-tab="routing"]').click()
             expect(page.locator("#routing-manager")).to_be_visible()
@@ -404,6 +406,8 @@ def browser_maps():
             page.locator('[data-ag-section="all"]').click()
             page.locator("#content-pack").select_option("water")
             expect(page.locator("#content-search [name=q]")).to_have_value("water")
+            if not page.locator("#offline-map-advanced").get_attribute("open") == "":
+                page.locator("#offline-map-advanced summary").click()
             page.locator("#region-preset").select_option("sc")
             expect(page.locator("#map-estimate [name=west]")).to_have_value("-83.4000")
             expect(page.locator("#map-estimate [name=east]")).to_have_value("-78.4000")
