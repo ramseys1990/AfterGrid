@@ -41,6 +41,9 @@ def validate(build,bbox,zoom):
 BUILD_INDEX="https://build-metadata.protomaps.dev/builds.json"
 BUILD_HOST="https://build.protomaps.com/"
 BUILD_INDEX_LIMIT=1024**2
+# Reviewed patch-version builds listed by the official v4 builds page. Daily
+# snapshots may expire; every candidate, including these, needs a live probe.
+BUNDLED_BUILDS=("20261116","20260811")
 
 
 class NoBuildRedirect(HTTPRedirectHandler):
@@ -105,6 +108,7 @@ def latest_build(state):
             candidates.append(cached)
     except (OSError,ValueError):
         pass
+    candidates.extend(build for build in BUNDLED_BUILDS if build not in candidates)
     for build in candidates:
         if available_build(build):
             try:
