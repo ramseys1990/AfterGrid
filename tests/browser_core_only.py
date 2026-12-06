@@ -401,6 +401,12 @@ def main():
                     page.locator('#geography-search button[type=submit]').click()
                     expect(page.locator("#geography-results")).to_contain_text("United States")
                     expect(page.locator("#geography-results")).to_contain_text("Included in: Southeast Pack")
+                    geographic["local_map_state"]="verified"
+                    page.locator('#geography-search button[type=submit]').click()
+                    expect(page.locator("#geography-results")).to_contain_text("Map downloaded")
+                    geographic["local_map_state"]="missing"
+                    page.locator('#geography-search button[type=submit]').click()
+                    expect(page.locator("#geography-results")).not_to_contain_text("Map downloaded")
                     page.locator("#geography-results").get_by_role("button",name="South Carolina",exact=True).click()
                     expect(page.locator("#geography-status")).to_contain_text("Choose a download option")
                     assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
