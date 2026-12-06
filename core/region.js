@@ -161,7 +161,7 @@
     try{
       if(maps){
         try{
-          await api("/api/admin/maps/pack-estimate",{regions:ids,build:build.value,zoom:Number(zoom.value)});
+          await api("/api/admin/maps/pack-estimate",{regions:ids,build:build.value||null,zoom:Number(zoom.value)});
           outcomes.push("Estimating selected maps");
           await refreshMaps();
         }catch(e){outcomes.push("Map estimate: "+e.message);}
