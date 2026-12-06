@@ -406,3 +406,20 @@ def test_interrupted_offline_request_is_not_relaunched_on_start(tmp_path):
         r=json.loads(record.read_text())
         assert r["stage"]=="failed" and "restart" in r["detail"]
         assert r["worker_id"]==7
+
+
+def test_fresh_install_uses_reviewed_build_when_index_unavailable(tmp_path,monkeypatch):
+    def unavailable(*args):
+        raise OSError("Metadata unavailable")
+    monkeypatch.setattr(m,"build_request",unavailable)
+    seen=[]
+    def probe(build):
+        seen.append(build)
+        return build==m.BUNDLED_BUILDS[-1]
+    monkeypatch.setattr(m,"available_build",probe)
+    assert m.latest_build(tmp_path)==m.BUNDLED_BUILDS[-1]
+    assert seen==list(m.BUNDLED_BUILDS)
+    assert (tmp_path/"map-build-cache.json").is_file()
+    monkeypatch.setattr(m,"available_build",lambda build:False)
+    with pytest.raises(ValueError,match="temporarily unavailable"):
+        m.latest_build(tmp_path)
