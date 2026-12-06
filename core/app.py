@@ -68,6 +68,7 @@ if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0
     raise RuntimeError("Invalid AfterGrid source version")
 COOKIE = "aftergrid_session"
 TTL = 12 * 60 * 60
+SCHEDULE_INTERVAL = 30
 CATALOG = [
     ("kiwix", "Kiwix", "Offline knowledge", "Knowledge"),
     ("homebox", "Homebox", "Equipment, storage and QR labels", "Inventory"),
@@ -246,6 +247,9 @@ def create_app(data_dir=None):
                 if not worker:raise ValueError("Navigation preparation status unavailable")
                 if worker["state"] in {"queued","running"}:return
                 if worker["state"]!="succeeded":raise ValueError("Navigation preparation did not finish; existing data retained")
+                # Read graph proof after the worker reports success, not before.
+                r=routing_data.status()
+                if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")
                 proof=next((p for p in r.get("verified_graph_sources",[]) if p.get("slot")==job["target"] and p.get("source_slot")==r.get("slot")),None)
                 if not proof:raise ValueError("Prepared navigation could not be verified")
                 if stage=="prepare" and r["selected_slot"]!=job["target"]:
@@ -260,7 +264,7 @@ def create_app(data_dir=None):
         # Only the existing single-process portal admits managed work.
         while not stop.is_set():
             try:
-                await asyncio.wait_for(stop.wait(),timeout=30)
+                await asyncio.wait_for(stop.wait(),timeout=SCHEDULE_INTERVAL)
                 break
             except asyncio.TimeoutError:
                 pass
