@@ -134,14 +134,84 @@
   const group=document.getElementById("geography-group"),selectedRoot=document.getElementById("geography-selected"),selectionNote=document.getElementById("geography-selection-status");
   const selected=new Map();
   let groupRows=[],reviewGeneration=0,presetGeneration=0,packGeneration=0;
-  const review=document.getElementById("geography-review"),kind=document.getElementById("geography-download-type"),estimateButton=document.getElementById("geography-estimate-maps"),openRouting=document.getElementById("geography-open-routing");
-  let estimatingSelection=false;
-  function estimateControls(){
-    const routing=kind.value!=="maps",maps=kind.value!=="routing";
-    estimateButton.disabled=estimatingSelection||!selected.size||(maps&&selected.size>12)||(routing&&selected.size>4);
-    estimateButton.textContent=kind.value==="both"?"Estimate maps and routing":routing?"Estimate selected routing":"Estimate selected maps";
+  const kind=document.getElementById("geography-download-type"),estimateButton=document.getElementById("geography-estimate-maps"),openRouting=document.getElementById("geography-open-routing");
+  const confirmButton=document.getElementById("offline-map-confirm"),legacyPack=document.getElementById("map-pack-download"),legacySingle=document.getElementById("map-download");
+  const activeStates=["estimating","downloading","verifying"];
+  let mapJob=null,requestBusy=false,pendingEstimate=false,estimateTimer=null,guidedToken=null,lastGuidedToken=null,estimateError="",selectionMessage="",confirming=false;
+  function mapsSelected(){return selected.size>0&&kind.value!=="routing";}
+  function validScope(){return selected.size<=12&&(kind.value==="maps"||selected.size<=4);}
+  function renderGuided(){
+    const guided=mapsSelected(),r=mapJob;
+    if(guided||lastGuidedToken&&r?.pack_token===lastGuidedToken)legacyPack.hidden=true;
+    if(guided)legacySingle.hidden=true;
+    const current=guided&&guidedToken&&r?.pack_token===guidedToken;
+    confirmButton.hidden=!(current&&r.state==="pack-estimated");
+    confirmButton.disabled=!current||r.state!=="pack-estimated"||!r.pack_storage_estimate?.fits||!!r.restricted||confirming;
+    confirmButton.textContent="Download "+(selected.size===1?[...selected.values()][0].name+" maps":"selected maps");
+    estimateButton.hidden=!selected.size||(!estimateError&&kind.value!=="routing"&&kind.value!=="both");
+    estimateButton.disabled=requestBusy||!validScope()||!!r?.restricted;
+    estimateButton.textContent=kind.value==="routing"||kind.value==="both"?"Check navigation size":"Try again";
+    if(guided&&!current){
+      const summary=document.getElementById("offline-map-summary");
+      summary.replaceChildren();
+      if(estimateError)summary.append(node("p",estimateError));
+      else if(!validScope())summary.append(node("p","Choose fewer areas for this download."));
+      else if(r?.restricted)summary.append(node("p","Downloads are unavailable in the current maintenance mode."));
+      else if(activeStates.includes(r?.state)&&!requestBusy)summary.append(node("p","Another map operation is running. Your selection will be checked when it finishes."));
+      else if(pendingEstimate||requestBusy)summary.append(node("p","Checking download size…"));
+      else summary.append(node("p","Check the current selection again before downloading."));
+    }
+    if(guided&&current&&r.state==="failed"&&!requestBusy){
+      estimateButton.hidden=false;estimateButton.textContent="Try again";
+    }
   }
-  kind.addEventListener("change",()=>{reviewGeneration++;openRouting.hidden=true;estimateControls();});
+  function scheduleEstimate(){
+    clearTimeout(estimateTimer);
+    guidedToken=null;estimateError="";
+    pendingEstimate=mapsSelected()&&validScope();
+    renderGuided();
+    if(pendingEstimate)estimateTimer=setTimeout(runEstimate,250);
+  }
+  async function runEstimate(){
+    if(!pendingEstimate||requestBusy||confirming||activeStates.includes(mapJob?.state)||mapJob?.restricted)return;
+    pendingEstimate=false;
+    const ids=[...selected.keys()],revision=reviewGeneration;
+    const build=form.elements.build,zoom=form.elements.zoom;
+    if(!build.reportValidity()||!zoom.reportValidity()){estimateError="Review your advanced map options.";renderGuided();return;}
+    requestBusy=true;renderGuided();
+    try{
+      const response=await api("/api/admin/maps/pack-estimate",{regions:ids,build:build.value||null,zoom:Number(zoom.value)});
+      if(typeof response.pack_token!=="string"||! /^[a-f0-9]{32}$/.test(response.pack_token))throw Error("Could not identify the new estimate.");
+      lastGuidedToken=response.pack_token;
+      if(revision===reviewGeneration)guidedToken=response.pack_token;
+      await refreshMaps();
+    }catch(e){if(revision===reviewGeneration)estimateError=e.message||"Could not check download size. Try again.";}
+    finally{
+      requestBusy=false;renderGuided();
+      if(pendingEstimate)runEstimate();
+    }
+  }
+  window.addEventListener("aftergrid-map-coverage",event=>{
+    const previous=mapJob;
+    mapJob=event.detail;
+    // Never confirm a replaced estimate, even when another browser selected the same region.
+    if(guidedToken&&!requestBusy&&mapJob.pack_token!==guidedToken&&!activeStates.includes(mapJob.state)){
+      guidedToken=null;estimateError="The estimate changed. Check this selection again.";
+    }
+    renderGuided();
+    if(pendingEstimate&&!requestBusy&&!activeStates.includes(mapJob.state)&&(previous?.state!==mapJob.state||!previous))runEstimate();
+  });
+  confirmButton.addEventListener("click",async()=>{
+    const token=guidedToken;
+    if(confirmButton.disabled||!token||mapJob?.pack_token!==token)return;
+    confirming=true;renderGuided();
+    try{await api("/api/admin/maps/pack-download",{token});await refreshMaps();}
+    catch(e){estimateError=e.message;await refreshMaps().catch(()=>{});error(e.message);}
+    finally{confirming=false;renderGuided();if(pendingEstimate)runEstimate();}
+  });
+  kind.addEventListener("change",()=>{reviewGeneration++;openRouting.hidden=true;scheduleEstimate();});
+  for(const field of [form.elements.build,form.elements.zoom])field.addEventListener("change",()=>{if(mapsSelected()){reviewGeneration++;scheduleEstimate();}});
+  form.addEventListener("submit",()=>{if(selected.size){selected.clear();renderSelected();}});
   openRouting.addEventListener("click",()=>{selectResource("routing");refreshRoutingData().catch(e=>error(e.message));});
   function renderSelected(message){
     reviewGeneration++;
@@ -152,12 +222,13 @@
       button.addEventListener("click",()=>{selected.delete(row.id);renderSelected();});
       line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")),button);selectedRoot.append(line);
     }
-    review.disabled=!selected.size;
-    openRouting.hidden=true;estimateControls();
-    selectionNote.textContent=message||selected.size+" regions selected.";
+    openRouting.hidden=true;
+    selectionMessage=message||selected.size+" areas selected.";
+    selectionNote.textContent=selectionMessage;
+    scheduleEstimate();
   }
   function addRegion(row){
-    if(!selected.has(row.id)&&selected.size>=32){selectionNote.textContent="Select up to 32 regions.";return;}
+    if(!selected.has(row.id)&&selected.size>=12){selectionNote.textContent="Choose up to 12 map areas per download.";return;}
     selected.set(row.id,row);document.getElementById("geography-selection").open=true;renderSelected();
   }
   async function loadPresets(){
@@ -172,51 +243,27 @@
       group.value=previous;
     }catch(e){if(token===presetGeneration)selectionNote.textContent="Saved presets unavailable.";}
   }
-  document.getElementById("geography-selection").addEventListener("toggle",event=>{if(event.currentTarget.open)loadPresets();});
+  document.getElementById("geography-browse-groups").addEventListener("toggle",event=>{if(event.currentTarget.open)loadPresets();});
   function applyPreset(item){
     if(!item)return;
     document.getElementById("geography-selection").open=true;
     selected.clear();for(const row of item.members)selected.set(row.id,row);
     const missing=[...item.missing,...item.ambiguous];
-    renderSelected(missing.length?"Some regions unavailable: "+missing.join(", ")+". Refresh regions or edit selection.":item.name+" loaded. Review or edit included regions.");
+    renderSelected(missing.length?"Some regions unavailable: "+missing.join(", ")+". Only the listed areas will be included.":item.name+" selected.");
   }
   document.getElementById("geography-use-preset").addEventListener("click",()=>applyPreset(groupRows.find(row=>row.id===group.value)));
   document.getElementById("geography-clear").addEventListener("click",()=>{selected.clear();renderSelected();});
-  review.addEventListener("click",async()=>{
-    const token=++reviewGeneration;
-    try{
-      const data=await api("/api/admin/geography/selection",{regions:[...selected.keys()]});
-      if(token!==reviewGeneration)return;
-      selectionNote.textContent=data.overlap_unverified?"Review "+data.regions.length+" regions. Coverage may overlap"+(data.nested.length?" (including parent/child regions)":"")+". Review estimates before confirming.":"One region selected. Use its individual map or routing workflow.";
-    }catch(e){if(token===reviewGeneration)selectionNote.textContent="Selection no longer available; refresh regions and review again.";}
-  });
   estimateButton.addEventListener("click",async()=>{
     if(estimateButton.disabled)return;
-    const maps=kind.value!=="routing",routing=kind.value!=="maps";
-    const build=form.elements.build,zoom=form.elements.zoom;
-    if(maps&&(!build.reportValidity()||!zoom.reportValidity()))return;
-    const ids=[...selected.keys()],token=++reviewGeneration;
-    estimatingSelection=true;estimateControls();openRouting.hidden=true;
-    const outcomes=[];
+    if(kind.value==="maps"){scheduleEstimate();return;}
+    const ids=[...selected.keys()],revision=reviewGeneration;
+    estimateButton.disabled=true;
     try{
-      if(maps){
-        try{
-          await api("/api/admin/maps/pack-estimate",{regions:ids,build:build.value||null,zoom:Number(zoom.value)});
-          outcomes.push("Estimating selected maps");
-          await refreshMaps();
-        }catch(e){outcomes.push("Map estimate: "+e.message);}
-      }
-      if(routing&&token===reviewGeneration){
-        try{
-          await api(ids.length===1?"/api/admin/geography/routing-estimate":"/api/admin/geography/routing-pack-estimate",ids.length===1?{id:ids[0]}:{regions:ids});
-          outcomes.push("Estimating selected routing");
-          if(token===reviewGeneration)openRouting.hidden=false;
-          await refreshRoutingData();
-          if(!maps&&token===reviewGeneration)selectResource("routing");
-        }catch(e){outcomes.push("Routing estimate: "+e.message);}
-      }
-      if(token===reviewGeneration)selectionNote.textContent=outcomes.join(" · ")+". Review each estimate before confirming. Download one type at a time.";
-    }finally{estimatingSelection=false;estimateControls();}
+      await api(ids.length===1?"/api/admin/geography/routing-estimate":"/api/admin/geography/routing-pack-estimate",ids.length===1?{id:ids[0]}:{regions:ids});
+      if(revision===reviewGeneration){selectionNote.textContent=selectionMessage+" Checking navigation size.";openRouting.hidden=false;}
+      await refreshRoutingData();
+    }catch(e){if(revision===reviewGeneration)selectionNote.textContent=e.message;}
+    finally{renderGuided();}
   });
   renderSelected();
   const packPanel=document.getElementById("geography-packs"),packList=document.getElementById("geography-packs-list"),packStatus=document.getElementById("geography-packs-status");
@@ -237,7 +284,7 @@
     try{
       const options=await api("/api/admin/geography/packs?id="+encodeURIComponent(row.id));
       if(token!==packGeneration)return;
-      if(options.individual)packLine(row.name,"Download this area only.","Select region",()=>addRegion(options.individual));
+      if(options.individual)packLine(row.name,"Download this area only.","Select "+row.name,()=>addRegion(options.individual));
       for(const item of options.presets){
         const unavailable=item.missing.length+item.ambiguous.length;
         packLine(item.name+" Pack",item.members.length+" available regions"+(unavailable?" · "+unavailable+" unresolved":"")+" · Includes "+row.name+". "+item.members.map(m=>m.name).join(", "),"Select "+item.name+" Pack",()=>applyPreset(item));
