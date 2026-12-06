@@ -1460,10 +1460,10 @@ def create_app(data_dir=None):
             if row is None:
                 raise ValueError("Choose an available catalog region")
             with content_admission(data):
-                routing_data.estimate_catalog(row)
+                token=routing_data.estimate_catalog(row)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
-        return {"queued":True}
+        return {"queued":True,"estimate_token":token}
 
     class CatalogRoutingPackEstimate(BaseModel):
         regions: list[str] = Field(min_length=2,max_length=4)
@@ -1481,10 +1481,10 @@ def create_app(data_dir=None):
             if len(regions)!=len(ids):
                 raise ValueError("Remove duplicate routing regions")
             with content_admission(data):
-                routing_data.estimate_pack(regions)
+                token=routing_data.estimate_pack(regions)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
-        return {"queued":True}
+        return {"queued":True,"estimate_token":token}
 
     class RoutingPackConfirmation(BaseModel):
         token: str = Field(min_length=32,max_length=32)
@@ -1496,6 +1496,17 @@ def create_app(data_dir=None):
         try:
             with content_admission(data):
                 routing_data.download_pack(payload.token)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from None
+        return {"queued":True}
+
+    @api.post("/api/admin/routing-data/confirm",status_code=202)
+    def routing_confirm(payload: RoutingPackConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                routing_data.download(payload.token)
         except (ValueError,OSError) as exc:
             raise HTTPException(409,str(exc)) from None
         return {"queued":True}
