@@ -16,7 +16,7 @@ const portalSections=[
   ["all","All","All accessible sections"]
 ];
 let portalSelection=null,portalRole=null,portalModules=[],resourceSelection=null;
-const resourceSections=[["library","Library",true],["maps","Map downloads",true],["routing","Routing",true],["downloads","Downloads",true],["directory","Households",false],["inventory","Live inventory",true],["connections","Connections",true],["all","All",false]];
+const resourceSections=[["library","Library",true],["maps","Offline Maps",true],["routing","Routing",true],["downloads","Downloads",true],["directory","Households",false],["inventory","Live inventory",true],["connections","Connections",true],["all","All",false]];
 function resourceTarget(target){
   if(!target)return null;
   return target.closest("[data-ag-household]")?.dataset.agHousehold|| (target.closest("[data-ag-resource]")?.dataset.agResource==="household"?"directory":target.closest("[data-ag-resource]")?.dataset.agResource)||null;
@@ -277,7 +277,7 @@ let searchReturn=null;
 function portalSearchEntries(){
   const entries=portalAvailable(!!status?.admin,!!status?.selection_pending).map(([id,label,description])=>({label:label+" · "+description,group:id}));
   entries.push({label:"Offline help · setup, apps, content, maps, networking, updates, backups and recovery",path:"/help"},{label:"Offline maps and route planner",path:"/maps"},{label:"Communications and PACE plans",path:"/communications"},{label:"Households and resource directory",group:"resources",target:"households"});
-  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Regional map downloads","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application updates","system","module-update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
+  if(status?.admin)entries.push(...[["Offline knowledge content","resources","content-manager"],["Download offline maps","resources","map-manager"],["Routing datasets","resources","routing-manager"],["Core updates","system","core-update-manager"],["Application updates","system","module-update-manager"],["Backup and recovery","system","backup-manager"],["Repository and backup coverage","system","kopia-status-check"],["Backup retention policies","system","backup-policy-sources"],["Managed snapshot schedules","system","backup-schedule-load"],["Recovery inventory","system","backup-manifest-generate"],["Installation summary","activity","installation-summary"],["Recent jobs","activity","jobs"]].map(([label,group,target])=>({label,group,target})));
   entries.push(...portalModules.filter(m=>status?.admin||m.accessible).map(m=>({label:m.name+" · "+m.status,group:"apps",target:"app-"+m.id})));
   return entries;
 }
