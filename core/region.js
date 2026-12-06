@@ -141,7 +141,6 @@
   const activeStates=["estimating","downloading","verifying"],requestStages=["maps","routes","prepare","activate"];
   let mapJob=null,navJob=null,requestBusy=false,navBusy=false,pendingEstimate=false,navPending=false,estimateTimer=null,guidedToken=null,navToken=null,lastGuidedToken=null,estimateError="",navError="",confirming=false;
   function mapsSelected(){return selected.size>0&&kind.value!=="routes";}
-  function installedSelection(){return [...selected.values()].filter(row=>row.local_map_state&&row.local_map_state!=="missing");}
   function mapStateLabel(row){return row.local_map_state==="verified"?"Map downloaded":row.local_map_state&&row.local_map_state!=="missing"?"Local map needs verification":"";}
   function navigationSelected(){return selected.size>0&&kind.value!=="maps";}
   function validScope(){return selected.size<=12&&(!navigationSelected()||selected.size<=4);}
@@ -171,7 +170,6 @@
     if(!chosen)return;
     summary.replaceChildren();
     if(!validScope()){summary.append(node("p","Choose a smaller area or fewer regions."));return;}
-    if(mapsSelected()&&installedSelection().length){summary.append(node("p","Already on this server: "+installedSelection().map(row=>row.name).join(", ")+". Choose Routes for existing maps, or remove these areas to download only missing maps."));return;}
     const m=mapEstimate(),n=routeEstimate();
     const failure=estimateError||navError||(mapsSelected()&&mapCurrent()&&r.state==="failed"?r.detail:"")||(navigationSelected()&&routeCurrent()&&navJob.state==="failed"?navJob.detail:"");
     if(failure){summary.append(node("p",failure));estimateButton.hidden=false;estimateButton.disabled=requestBusy||navBusy||confirming;return;}
@@ -182,6 +180,9 @@
     const free=Math.min(m?r.free_bytes:Infinity,n?navJob.free_bytes:Infinity);
     const fits=(!m||m.fits)&&(!n||(navJob.state==="pack-estimated"?n.pilot_fits:n.fits)&&n.graph_min_fits)&&Number.isFinite(free)&&free>=required;
     summary.append(node("strong","Estimated storage"),node("p","Download size: "+bytes(transfer)),node("p","Minimum free space: "+bytes(required)+" · Available: "+bytes(free)));
+    const retained=m?r.pack_items?.filter(item=>item.already_present)||[]:[];
+    if(retained.length)summary.append(node("p","Already downloaded; will be reused: "+retained.map(item=>item.name).join(", ")));
+    if(m&&!n&&retained.length===r.pack_items?.length){summary.append(node("p","Your selected maps are already available."));return;}
     if(n)navigationStatus.append(node("p","Routes will be prepared automatically. Existing navigation may briefly restart; retained maps and the previous graph are not deleted."));
     if(m?.overlapping_bounds?.length)summary.append(node("p","Some map areas overlap; the estimate includes all selected downloads."));
     if(!fits)summary.append(node("p","Choose a smaller area or free more storage. Route preparation may need additional space."));
@@ -191,7 +192,7 @@
   function scheduleEstimate(){
     clearTimeout(estimateTimer);
     guidedToken=null;navToken=null;estimateError="";navError="";
-    pendingEstimate=mapsSelected()&&validScope()&&!installedSelection().length;navPending=navigationSelected()&&validScope()&&(!mapsSelected()||!installedSelection().length);
+    pendingEstimate=mapsSelected()&&validScope();navPending=navigationSelected()&&validScope();
     renderGuided();
     if(pendingEstimate||navPending)estimateTimer=setTimeout(()=>{runEstimate();runNavigationEstimate();},250);
   }
