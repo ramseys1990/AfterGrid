@@ -2005,7 +2005,7 @@ async function refreshMaps(){
 $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
-  try{await api("/api/admin/maps/estimate",{build:v.build,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom),...(v.archive_slug?{archive:"region-"+v.archive_slug+".pmtiles"}:{})});await refreshMaps();}
+  try{await api("/api/admin/maps/estimate",{build:v.build||null,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom),...(v.archive_slug?{archive:"region-"+v.archive_slug+".pmtiles"}:{})});await refreshMaps();}
   catch(e){error(e.message);}
 });
 $("region-verify").addEventListener("click",async()=>{
