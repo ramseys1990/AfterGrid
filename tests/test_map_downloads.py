@@ -322,3 +322,87 @@ def test_verified_region_reused_without_provider_contact(tmp_path,monkeypatch):
     path.write_bytes(archive_header(region["bbox"])+b"changed")
     with pytest.raises(ValueError,match="retained map changed"):
         manager.download_pack(token)
+
+
+@pytest.mark.parametrize("scenario",["first-graph","replacement","map-failure","build-failure"])
+def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario):
+    import json
+    import time
+    from core import app as portal
+    from core import routing_downloads as routing
+    (tmp_path/"setup-token").write_text("token")
+    maps_dir=tmp_path/"maps";maps_dir.mkdir()
+    routes_dir=tmp_path/"routing";routes_dir.mkdir()
+    monkeypatch.setenv("AFTERGRID_MAP_CONTENT",str(maps_dir))
+    monkeypatch.setenv("AFTERGRID_ROUTING_CONTENT",str(routes_dir))
+    monkeypatch.setattr(portal,"SCHEDULE_INTERVAL",0.02)
+    monkeypatch.setattr(portal.BackupSchedules,"tick",lambda *a:None)
+    monkeypatch.setattr(portal.auto_updates,"tick",lambda *a:None)
+    monkeypatch.setattr(portal.marketplace,"scheduled_refresh",lambda *a,**k:None)
+    mt,rt="a"*32,"b"*32
+    replacement=scenario in ("replacement","build-failure")
+    slot="incoming.osm.pbf" if replacement else "region.osm.pbf"
+    target="tiles-next" if replacement else "tiles"
+    maps={"state":"pack-estimated","pack_token":mt,"pack_items":[{"id":"us/sc"}],"free_bytes":10**9,
+          "pack_storage_estimate":{"fits":True,"archive_bytes":10**6,"required_free_bytes":10**7}}
+    routes={"state":"estimated","estimate_token":rt,"catalog_id":"us/sc","slot":slot,
+            "selected_slot":"tiles","graph_ready":replacement,"free_bytes":10**9,
+            "storage_estimate":{"fits":True,"graph_min_fits":True,"graph_min_free_now_bytes":10**7}}
+    monkeypatch.setattr(m.MapDownloads,"status",lambda self:dict(maps))
+    monkeypatch.setattr(routing.RoutingDownloads,"status",lambda self:dict(routes))
+    operations=[]
+    jobs=[]
+    def map_download(self,token):
+        assert token==mt
+        operations.append("maps")
+        maps["state"]="failed" if scenario=="map-failure" else "pack-complete"
+    def route_download(self,token):
+        assert token==rt and maps["state"]=="pack-complete"
+        operations.append("routes")
+        routes.update(state="complete",verified_dataset={"slot":slot,"region":"sc"})
+    def call(path,payload=None,**kwargs):
+        if path!="/jobs":return 200,[]
+        if payload is None:return 200,list(jobs)
+        assert payload["module"]=="routing"
+        action=payload["action"];operations.append(action)
+        ident=len(jobs)+1
+        success=scenario!="build-failure"
+        if success:
+            if action in ("install","prepare-graph"):
+                routes["verified_graph_sources"]=[{"slot":target,"source_slot":slot,"region":"sc"}]
+            if action in ("install","activate-graph"):
+                routes.update(selected_slot=target,graph_ready=True)
+        jobs.insert(0,{"id":ident,"module":"routing","state":"succeeded" if success else "failed"})
+        return 202,{"id":ident}
+    monkeypatch.setattr(m.MapDownloads,"download_pack",map_download)
+    monkeypatch.setattr(routing.RoutingDownloads,"download",route_download)
+    monkeypatch.setattr(portal,"call",call)
+    origin={"Origin":"http://testserver"}
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert client.post("/api/admin/maps/offline-download",json={"map_token":mt,"route_token":rt},headers=origin).status_code==202
+        # Deliberately do not poll the API or issue more browser requests.
+        path=tmp_path/"offline-map-request.json"
+        deadline=time.monotonic()+5
+        result={}
+        while time.monotonic()<deadline:
+            result=json.loads(path.read_text())
+            if result["stage"] in ("complete","failed"):break
+            time.sleep(.02)
+        expected={"first-graph":["maps","routes","install"],
+                  "replacement":["maps","routes","prepare-graph","activate-graph"],
+                  "map-failure":["maps"],"build-failure":["maps","routes","prepare-graph"]}[scenario]
+        assert operations==expected
+        assert result["stage"]==("failed" if scenario.endswith("failure") else "complete")
+        if scenario=="build-failure":
+            assert routes["selected_slot"]=="tiles" and routes["graph_ready"]
+
+
+def test_interrupted_offline_request_is_not_relaunched_on_start(tmp_path):
+    import json
+    record=tmp_path/"offline-map-request.json"
+    record.write_text(json.dumps({"stage":"prepare","map_token":"a"*32,"route_token":"b"*32,"worker_id":7}))
+    with TestClient(create_app(tmp_path)):
+        r=json.loads(record.read_text())
+        assert r["stage"]=="failed" and "restart" in r["detail"]
+        assert r["worker_id"]==7
