@@ -38,7 +38,7 @@ try:
     from .households import Households
     from .inventory import Inventory, InventoryError
     from .native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
-    from .map_downloads import MapDownloads, local_archives, map_archive_path
+    from .map_downloads import MapDownloads, local_archives, map_archive_path, pack_archive_name
     from .routing import route, RouteError
     from .waypoints import MapPlans
     from .routing_downloads import RoutingDownloads
@@ -54,7 +54,7 @@ except ImportError:
     from households import Households
     from inventory import Inventory, InventoryError
     from native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
-    from map_downloads import MapDownloads, local_archives, map_archive_path
+    from map_downloads import MapDownloads, local_archives, map_archive_path, pack_archive_name
     from routing import route, RouteError
     from waypoints import MapPlans
     from routing_downloads import RoutingDownloads
@@ -1453,7 +1453,11 @@ def create_app(data_dir=None):
             filtered,unknown=geographic_index.viewport_rows(rows,bounds["geometry"] if bounds else {},viewport)
         found=geographic_index.search(filtered,q,offset,limit)
         presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
+        installed_maps={item["name"]:item["coverage"]["state"] for item in local_archives(maps.content,maps.read())}
+        for preset in presets:
+            for row in preset["members"]:row["local_map_state"]=installed_maps.get(pack_archive_name(row["id"]),"missing")
         for row in found["regions"]:
+            row["local_map_state"]=installed_maps.get(pack_archive_name(row["id"]),"missing")
             options=region_presets.pack_options(rows,row["id"],presets)
             row["pack_names"]=[p["name"] for p in options["presets"]]
             row["broader_region_names"]=[p["name"] for p in options["broader_regions"]]
@@ -1475,7 +1479,12 @@ def create_app(data_dir=None):
         require_admin(request)
         try:
             geographic_index.identifier(id)
-            return region_presets.pack_options(geography_rows(),id)
+            options=region_presets.pack_options(geography_rows(),id)
+            installed={item["name"]:item["coverage"]["state"] for item in local_archives(maps.content,maps.read())}
+            candidates=[options["region"],*options["broader_regions"],*(m for p in options["presets"] for m in p["members"])]
+            if options["individual"]:candidates.append(options["individual"])
+            for row in candidates:row["local_map_state"]=installed.get(pack_archive_name(row["id"]),"missing")
+            return options
         except ValueError as exc:
             raise HTTPException(400,str(exc)) from None
 
@@ -1483,7 +1492,11 @@ def create_app(data_dir=None):
     def geography_presets(request: Request):
         require_admin(request)
         rows=geography_rows()
-        return {"presets":[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]}
+        presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
+        installed={item["name"]:item["coverage"]["state"] for item in local_archives(maps.content,maps.read())}
+        for preset in presets:
+            for row in preset["members"]:row["local_map_state"]=installed.get(pack_archive_name(row["id"]),"missing")
+        return {"presets":presets}
 
     class GeographicSelection(BaseModel):
         regions: list[str] = Field(min_length=1,max_length=32)
