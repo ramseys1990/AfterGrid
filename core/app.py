@@ -203,6 +203,11 @@ def create_app(data_dir=None):
                         await asyncio.to_thread(marketplace.scheduled_refresh,db,also_refresh=marketplace_content.refresh)
                 except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     pass
+                try:
+                    if maintenance() is None:
+                        await asyncio.to_thread(geographic_index.scheduled_refresh,db)
+                except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+                    pass
 
     @asynccontextmanager
     async def lifespan(_):
@@ -222,6 +227,7 @@ def create_app(data_dir=None):
                 CREATE TABLE IF NOT EXISTS marketplace_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS geographic_boundaries (id INTEGER PRIMARY KEY CHECK(id=1), geometry_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS geographic_index (id INTEGER PRIMARY KEY CHECK(id=1), rows_json TEXT NOT NULL, etag TEXT, modified TEXT, checked_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS geographic_refresh (id INTEGER PRIMARY KEY CHECK(id=1), next_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_content_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_collection_cache (id INTEGER PRIMARY KEY CHECK(id=1), commit_sha TEXT NOT NULL, refreshed_at TEXT NOT NULL, index_json TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS marketplace_refresh_policy (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), next_at TEXT);
@@ -229,6 +235,9 @@ def create_app(data_dir=None):
             """)
             auto_updates.init(con)
             con.execute("INSERT OR IGNORE INTO first_run(id,token) VALUES (1,?)", (secrets.token_hex(24),))
+        if not (recovery_core_only or recovery_offline):
+            # Local release seed only; no provider request in startup.
+            geographic_index.seed_bundled(db)
         households.init()
         inventory.init()
         downloads.start()

@@ -1,0 +1,50 @@
+name: Commit captured geographic release seed
+on:
+  push:
+    branches: [feature/bundled-geographic-index]
+    paths:
+      - '.github/workflows/capture-geographic-seed.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  commit:
+    if: github.repository == 'ramseys1990/AfterGrid' && github.ref == 'refs/heads/feature/bundled-geographic-index'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-geographic-release-seed
+          run-id: '47560084895'
+          github-token: ${{ github.token }}
+          path: core/geography
+      - name: Revalidate captured provider artifact and commit only the two seed files
+        run: |
+          python3 - <<'PY'
+          import json
+          from datetime import datetime,timezone
+          from pathlib import Path
+          from core.geographic_index import validate_snapshot
+          root=Path("core/geography")
+          meta=json.loads((root/"snapshot.json").read_text())
+          # Canonicalize the previous capture's UTC offset spelling only.
+          # Do not change the retrieval instant or the original index bytes.
+          stamp=datetime.fromisoformat(meta["retrieved_at"])
+          assert stamp.utcoffset().total_seconds()==0
+          meta["retrieved_at"]=stamp.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          date,rows,bounds=validate_snapshot(meta,(root/"index.json").read_bytes())
+          print("Validated",len(rows),"regions",len(bounds),"boundaries",date.isoformat(),meta["sha256"])
+          (root/"snapshot.json").write_text(json.dumps(meta,indent=2)+"\n")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- core/geography/index.json core/geography/snapshot.json
+          git commit -m "Bundle validated Geofabrik index captured in run 47560084895"
+          git push origin HEAD:refs/heads/feature/bundled-geographic-index
