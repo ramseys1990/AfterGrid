@@ -399,3 +399,15 @@ button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-
 #offline-map-summary p{margin:.35rem 0;overflow-wrap:anywhere}
 #geography-results .ag-geography-result,#geography-packs-list .ag-geography-result{padding:.6rem;border-bottom:1px solid var(--ag-border)}
 #geography-search .controls{flex-wrap:wrap}
+#geography-review-panel .ag-section-heading{align-items:center;gap:.5rem}
+#geography-review-title,#geography-packs-heading{scroll-margin-block-start:5rem}
+#geography-area-name{font-weight:600;margin:.5rem 0}
+#geography-selection-status:empty,#offline-navigation-status:empty{margin:0}
+#geography-area-details,#geography-browse-groups{margin:.75rem 0}
+#geography-selection select{max-width:22rem}
+#geography-discovery:not([data-has-selection]) .ag-geography-add{display:none}
+#offline-map-confirm{min-height:44px}
+@media(max-width:600px){
+  #offline-map-confirm{width:100%}
+  #offline-map-summary:not(:empty){margin:.75rem 0}
+}

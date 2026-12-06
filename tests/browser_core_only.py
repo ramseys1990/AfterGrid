@@ -407,15 +407,7 @@ def main():
                     geographic["local_map_state"]="missing"
                     page.locator('#geography-search button[type=submit]').click()
                     expect(page.locator("#geography-results")).not_to_contain_text("Map downloaded")
-                    page.locator("#geography-results").get_by_role("button",name="South Carolina",exact=True).click()
-                    expect(page.locator("#geography-status")).to_contain_text("Choose a download option")
-                    assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
-                    expect(page.locator("#region-coverage")).to_contain_text("9.450")
-                    assert calls==["GET","GET","GET"]
-                    expect(page.locator("#geography-packs")).to_be_visible()
-                    expect(page.locator("#geography-packs-list")).to_contain_text("Includes South Carolina")
-                    expect(page.locator("#geography-packs-list")).to_contain_text("1 unresolved")
-                    assert pack_calls==["GET"]
+                    expect(page.locator("#geography-results").get_by_role("button",name="Add South Carolina to selection")).to_be_hidden()
                     shot("mobile-geographic-search")
                     page.route("**/api/admin/geography/presets",lambda route:route.fulfill(json={"presets":[group]}))
                     estimates=[]
@@ -428,13 +420,32 @@ def main():
                                 "required_free_bytes":3000000,"free_bytes":1024**3,"within_limit":True,"fits":True,"overlapping_bounds":[]}})
                         route.fulfill(status=202,json={"queued":True,"pack_token":pack_token})
                     page.route("**/api/admin/maps/pack-estimate",estimate_pack)
-                    page.get_by_role("button",name="Select Southeast Pack",exact=True).click()
-                    expect(page.locator("#geography-selected")).to_contain_text("South Carolina")
-                    expect(page.locator("#geography-selection-status")).to_contain_text("GA")
+                    page.locator("#geography-results").get_by_role("button",name="South Carolina",exact=True).click()
+                    expect(page.locator("#geography-review-title")).to_be_focused()
+                    expect(page.locator("#geography-area-name")).to_have_text("South Carolina")
+                    expect(page.locator("#geography-search")).to_be_hidden()
+                    expect(page.locator("#geography-selected")).to_be_hidden()
                     expect(page.locator("#offline-map-confirm")).to_be_enabled()
                     expect(page.locator("#offline-map-confirm")).to_have_text("Download maps")
                     expect(page.locator("#offline-map-summary")).to_contain_text("Estimated storage")
                     assert estimates==[{"regions":["us/sc"],"build":None,"zoom":12}]
+                    assert pack_calls==[]
+                    page.locator("#geography-change").click()
+                    expect(page.locator('#geography-search [name="q"]')).to_be_focused()
+                    expect(page.locator("#offline-map-confirm")).to_be_hidden()
+                    expect(page.locator("#geography-results").get_by_role("button",name="Add South Carolina to selection")).to_be_visible()
+                    page.get_by_role("button",name="View packs for South Carolina").click()
+                    expect(page.locator("#geography-packs-heading")).to_be_focused()
+                    expect(page.locator("#geography-packs-list")).to_contain_text("Includes South Carolina")
+                    expect(page.locator("#geography-packs-list")).to_contain_text("1 unresolved")
+                    page.get_by_role("button",name="Select Southeast Pack",exact=True).click()
+                    expect(page.locator("#geography-area-name")).to_have_text("Southeast Pack · 1 area")
+                    expect(page.locator("#geography-selection-status")).to_contain_text("GA")
+                    expect(page.locator("#geography-packs")).to_be_hidden()
+                    expect(page.locator("#geography-selected")).to_be_hidden()
+                    expect(page.locator("#offline-map-confirm")).to_be_enabled()
+                    assert calls==["GET","GET","GET"] and pack_calls==["GET"]
+                    assert estimates==[{"regions":["us/sc"],"build":None,"zoom":12}]*2
                     assert page.locator("#map-pack-download").is_hidden()
                     nav_token="b"*32
                     nav_estimates=[]
@@ -448,12 +459,23 @@ def main():
                     page.locator("#geography-download-type").select_option("routes")
                     expect(page.locator("#offline-map-confirm")).to_have_text("Download routes")
                     expect(page.locator("#offline-map-confirm")).to_be_enabled()
-                    assert len(estimates)==1
+                    assert len(estimates)==2
                     page.locator("#geography-download-type").select_option("both")
                     expect(page.locator("#offline-map-confirm")).to_have_text("Download maps and routes")
                     expect(page.locator("#offline-map-confirm")).to_be_enabled()
-                    assert len(estimates)==2 and nav_estimates==[{"id":"us/sc"},{"id":"us/sc"}]
+                    assert len(estimates)==3 and nav_estimates==[{"id":"us/sc"},{"id":"us/sc"}]
+                    page.locator("#geography-change").click()
+                    expect(page.locator("#offline-map-confirm")).to_be_hidden()
+                    page.locator("#geography-review").click()
+                    expect(page.locator("#offline-map-confirm")).to_be_enabled()
+                    assert len(estimates)==3 and len(nav_estimates)==2
+                    review_distance=page.locator("#offline-map-confirm").evaluate(
+                        "button => button.getBoundingClientRect().bottom - document.querySelector('#geography-review-title').getBoundingClientRect().top")
+                    assert 0 < review_distance < 420
                     shot("mobile-geographic-presets")
+                    page.set_viewport_size({"width":1440,"height":900})
+                    shot("desktop-geographic-review")
+                    page.set_viewport_size({"width":390,"height":844})
                     downloads=[]
                     def download_pack(route):
                         downloads.append(route.request.post_data_json)
@@ -478,7 +500,6 @@ def main():
                     routing_state.pop("storage_estimate",None)
                     routing_state["state"]="complete"
                     map_state.pop("offline_request",None)
-                    page.locator("#geography-selection > summary").click()
                     page.unroute("**/api/admin/maps/pack-estimate")
                     map_state.pop("pack_token",None)
                     map_state.pop("pack_items",None)
