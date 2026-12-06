@@ -300,3 +300,25 @@ def test_offline_request_confirms_exact_estimate_and_blocks_competing_requests(t
         assert client.get("/api/admin/maps").json()["offline_request"]["stage"]=="maps"
         assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==409
         assert json.loads((tmp_path/"offline-map-request.json").read_text())["map_token"]==mt
+
+
+def test_verified_region_reused_without_provider_contact(tmp_path,monkeypatch):
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    region={"id":"us/sc","name":"South Carolina","bbox":[-81,34,-80,35]}
+    path=content/m.pack_archive_name(region["id"])
+    path.write_bytes(archive_header(region["bbox"]))
+    manager.write({"operation":"estimate-pack","state":"complete","published_receipts":{path.name:m.archive_identity(path)}})
+    monkeypatch.setattr(m,"latest_build",lambda state:pytest.fail("Retained map must not contact provider"))
+    monkeypatch.setattr(manager,"launch",lambda *args:pytest.fail("No transfer is needed"))
+    token=manager.estimate_pack(None,12,[region])
+    r=manager.status()
+    assert r["pack_storage_estimate"]["archive_bytes"]==0
+    assert r["pack_storage_estimate"]["fits"]
+    assert r["pack_items"][0]["already_present"]
+    manager.download_pack(token)
+    assert manager.status()["state"]=="pack-complete"
+    token=manager.estimate_pack(None,12,[region])
+    path.write_bytes(archive_header(region["bbox"])+b"changed")
+    with pytest.raises(ValueError,match="retained map changed"):
+        manager.download_pack(token)
