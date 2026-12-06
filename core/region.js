@@ -338,10 +338,19 @@
     loading=true;prev.disabled=true;next.disabled=true;
     try{
       const viewport=searchForm.elements.viewport.checked?view.value:"";
-      const value=await api("/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20&viewport="+encodeURIComponent(viewport));
+      const url="/api/admin/geography?q="+encodeURIComponent(q)+"&offset="+offset+"&limit=20&viewport="+encodeURIComponent(viewport);
+      let value=await api(url);
       if(token!==generation)return;
+      // Opening the page stays offline; an explicit search can initialize an empty catalog.
+      let limited=false;
+      if(value.source==="built-in"&&value.refresh_allowed&&offset===0){
+        note.textContent="Looking up available regions…";
+        try{await api("/api/admin/geography/refresh",{});if(token!==generation)return;value=await api(url);}
+        catch{limited=true;}
+        if(token!==generation)return;
+      }
       result.replaceChildren();
-      note.textContent=value.total+" matching areas";
+      note.textContent=value.total+" matching areas"+(limited?" · Using limited saved regions; try again when online.":"");
       if(viewport&&value.unknown_bounds)note.textContent+=" · "+value.unknown_bounds+" regions lack saved boundaries; turn off map-view filtering to find them.";
       refresh.disabled=!value.refresh_allowed;
       for(const group of value.matching_presets||[]){
