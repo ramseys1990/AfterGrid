@@ -135,9 +135,10 @@
   const selected=new Map();
   let groupRows=[],reviewGeneration=0,presetGeneration=0,packGeneration=0;
   const kind=document.getElementById("geography-download-type"),estimateButton=document.getElementById("geography-estimate-maps"),openRouting=document.getElementById("geography-open-routing");
+  const navigationButton=document.getElementById("geography-check-navigation");
   const confirmButton=document.getElementById("offline-map-confirm"),legacyPack=document.getElementById("map-pack-download"),legacySingle=document.getElementById("map-download");
   const activeStates=["estimating","downloading","verifying"];
-  let mapJob=null,requestBusy=false,pendingEstimate=false,estimateTimer=null,guidedToken=null,lastGuidedToken=null,estimateError="",selectionMessage="",confirming=false;
+  let mapJob=null,requestBusy=false,pendingEstimate=false,estimateTimer=null,guidedToken=null,lastGuidedToken=null,estimateError="",selectionMessage="",confirming=false,navigationRequestBusy=false;
   function mapsSelected(){return selected.size>0&&kind.value!=="routing";}
   function validScope(){return selected.size<=12&&(kind.value==="maps"||selected.size<=4);}
   function renderGuided(){
@@ -148,9 +149,10 @@
     confirmButton.hidden=!(current&&r.state==="pack-estimated");
     confirmButton.disabled=!current||r.state!=="pack-estimated"||!r.pack_storage_estimate?.fits||!!r.restricted||confirming;
     confirmButton.textContent="Download "+(selected.size===1?[...selected.values()][0].name+" maps":"selected maps");
-    estimateButton.hidden=!selected.size||(!estimateError&&kind.value!=="routing"&&kind.value!=="both");
+    estimateButton.hidden=!guided||!estimateError;
     estimateButton.disabled=requestBusy||!validScope()||!!r?.restricted;
-    estimateButton.textContent=kind.value==="routing"||kind.value==="both"?"Check navigation size":"Try again";
+    navigationButton.hidden=!selected.size||kind.value==="maps";
+    navigationButton.disabled=navigationRequestBusy||!validScope()||!!r?.restricted;
     if(guided&&!current){
       const summary=document.getElementById("offline-map-summary");
       summary.replaceChildren();
@@ -161,9 +163,8 @@
       else if(pendingEstimate||requestBusy)summary.append(node("p","Checking download size…"));
       else summary.append(node("p","Check the current selection again before downloading."));
     }
-    if(guided&&current&&r.state==="failed"&&!requestBusy){
-      estimateButton.hidden=false;estimateButton.textContent="Try again";
-    }
+    if(guided&&current&&r.state==="failed"&&!requestBusy)estimateButton.hidden=false;
+    if(!guided&&lastGuidedToken&&r?.pack_token===lastGuidedToken&&r.state==="pack-estimated")document.getElementById("offline-map-summary").replaceChildren();
   }
   function scheduleEstimate(){
     clearTimeout(estimateTimer);
@@ -253,17 +254,17 @@
   }
   document.getElementById("geography-use-preset").addEventListener("click",()=>applyPreset(groupRows.find(row=>row.id===group.value)));
   document.getElementById("geography-clear").addEventListener("click",()=>{selected.clear();renderSelected();});
-  estimateButton.addEventListener("click",async()=>{
-    if(estimateButton.disabled)return;
-    if(kind.value==="maps"){scheduleEstimate();return;}
+  estimateButton.addEventListener("click",()=>{if(!estimateButton.disabled)scheduleEstimate();});
+  navigationButton.addEventListener("click",async()=>{
+    if(navigationButton.disabled)return;
     const ids=[...selected.keys()],revision=reviewGeneration;
-    estimateButton.disabled=true;
+    navigationRequestBusy=true;renderGuided();
     try{
       await api(ids.length===1?"/api/admin/geography/routing-estimate":"/api/admin/geography/routing-pack-estimate",ids.length===1?{id:ids[0]}:{regions:ids});
       if(revision===reviewGeneration){selectionNote.textContent=selectionMessage+" Checking navigation size.";openRouting.hidden=false;}
       await refreshRoutingData();
     }catch(e){if(revision===reviewGeneration)selectionNote.textContent=e.message;}
-    finally{renderGuided();}
+    finally{navigationRequestBusy=false;renderGuided();}
   });
   renderSelected();
   const packPanel=document.getElementById("geography-packs"),packList=document.getElementById("geography-packs-list"),packStatus=document.getElementById("geography-packs-status");
