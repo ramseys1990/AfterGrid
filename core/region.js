@@ -252,8 +252,7 @@
       button.addEventListener("click",()=>{selected.delete(row.id);renderSelected();});
       line.append(node("span",row.name+" — "+row.hierarchy.join(" / ")),button);selectedRoot.append(line);
     }
-    selectionMessage=message||selected.size+" areas selected.";
-    selectionNote.textContent=selectionMessage;
+    selectionNote.textContent=message||selected.size+" areas selected.";
     scheduleEstimate();
   }
   function addRegion(row){
