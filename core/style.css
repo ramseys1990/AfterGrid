@@ -401,8 +401,13 @@ button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-
 #geography-search .controls{flex-wrap:wrap}
 #geography-review-panel .ag-section-heading{align-items:center;gap:.5rem}
 #geography-review-title,#geography-packs-heading{scroll-margin-block-start:5rem}
+#geography-review-title{margin:0}
 #geography-area-name{font-weight:600;margin:.5rem 0}
-#geography-selection-status:empty,#offline-navigation-status:empty{margin:0}
+#geography-selection-status{margin:.25rem 0 .5rem}
+#geography-selection-status:empty{margin:0}
+#offline-navigation-review{margin:0 0 .75rem}
+#offline-navigation-status p{font-size:.9rem;margin:.25rem 0}
+#offline-map-job{margin-bottom:0}
 #geography-area-details,#geography-browse-groups{margin:.75rem 0}
 #geography-selection select{max-width:22rem}
 #geography-discovery:not([data-has-selection]) .ag-geography-add{display:none}

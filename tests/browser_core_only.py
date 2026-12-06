@@ -477,7 +477,8 @@ def main():
                     assert len(estimates)==3 and len(nav_estimates)==2
                     review_distance=page.locator("#offline-map-confirm").evaluate(
                         "button => button.getBoundingClientRect().bottom - document.querySelector('#geography-review-title').getBoundingClientRect().top")
-                    assert 0 < review_distance < 420
+                    assert 0 < review_distance < 450, review_distance
+                    expect(page.locator("#offline-map-confirm")).to_be_in_viewport(ratio=1)
                     shot("mobile-geographic-presets")
                     page.set_viewport_size({"width":1440,"height":900})
                     shot("desktop-geographic-review")
