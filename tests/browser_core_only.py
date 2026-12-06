@@ -412,44 +412,46 @@ def main():
                     assert pack_calls==["GET"]
                     shot("mobile-geographic-search")
                     page.route("**/api/admin/geography/presets",lambda route:route.fulfill(json={"presets":[group]}))
-                    page.route("**/api/admin/geography/selection",lambda route:route.fulfill(json={
-                        "regions":[geographic],"duplicates_removed":0,"nested":[],
-                        "overlap_unverified":False,"requires_review":False}))
-                    page.get_by_role("button",name="Select Southeast Pack",exact=True).click()
-                    expect(page.locator("#geography-selected")).to_contain_text("South Carolina")
-                    page.locator("#geography-group").select_option("southeast")
-                    page.locator("#geography-use-preset").click()
-                    expect(page.locator("#geography-selection-status")).to_contain_text("GA")
-                    page.locator("#geography-review").click()
-                    expect(page.locator("#geography-selection-status")).to_contain_text("One region selected")
                     estimates=[]
+                    pack_token="a"*32
                     def estimate_pack(route):
                         estimates.append(route.request.post_data_json)
-                        route.fulfill(status=202,json={"queued":True})
+                        map_state.update({"state":"pack-estimated","pack_token":pack_token,
+                            "pack_items":[{"id":"us/sc","name":"South Carolina","archive":"region-sc.pmtiles","estimate_bytes":1000000}],
+                            "pack_storage_estimate":{"archive_bytes":1000000,"peak_additional_bytes":2000000,
+                                "required_free_bytes":3000000,"free_bytes":1024**3,"within_limit":True,"fits":True,"overlapping_bounds":[]}})
+                        route.fulfill(status=202,json={"queued":True,"pack_token":pack_token})
                     page.route("**/api/admin/maps/pack-estimate",estimate_pack)
-                    page.locator("#geography-estimate-maps").click()
-                    expect(page.locator("#geography-selection-status")).to_contain_text("Estimating selected maps")
+                    page.get_by_role("button",name="Select Southeast Pack",exact=True).click()
+                    expect(page.locator("#geography-selected")).to_contain_text("South Carolina")
+                    expect(page.locator("#geography-selection-status")).to_contain_text("GA")
+                    expect(page.locator("#offline-map-confirm")).to_be_enabled()
+                    expect(page.locator("#offline-map-confirm")).to_have_text("Download South Carolina maps")
+                    expect(page.locator("#offline-map-summary")).to_contain_text("Estimated download")
                     assert estimates==[{"regions":["us/sc"],"build":None,"zoom":12}]
-                    routing_estimates=[]
-                    def estimate_routing(route):
-                        routing_estimates.append(route.request.post_data_json)
-                        route.fulfill(status=202,json={"queued":True})
-                    page.route("**/api/admin/geography/routing-estimate",estimate_routing)
-                    page.locator("#geography-download-type").select_option("both")
-                    page.locator("#geography-estimate-maps").click()
-                    expect(page.locator("#geography-selection-status")).to_contain_text("Estimating selected routing")
-                    expect(page.locator("#geography-open-routing")).to_be_visible()
-                    assert routing_estimates==[{"id":"us/sc"}]
-                    assert len(estimates)==2
-                    page.unroute("**/api/admin/geography/routing-estimate")
-                    page.unroute("**/api/admin/maps/pack-estimate")
+                    assert page.locator("#map-pack-download").is_hidden()
                     shot("mobile-geographic-presets")
+                    downloads=[]
+                    def download_pack(route):
+                        downloads.append(route.request.post_data_json)
+                        map_state.update({"state":"downloading","completed":[]})
+                        map_state.pop("pack_storage_estimate",None)
+                        route.fulfill(status=202,json={"queued":True})
+                    page.route("**/api/admin/maps/pack-download",download_pack)
+                    page.locator("#offline-map-confirm").click()
+                    expect(page.locator("#offline-map-summary")).to_contain_text("Downloading maps")
+                    assert downloads==[{"token":pack_token}]
+                    page.unroute("**/api/admin/maps/pack-download")
                     page.get_by_role("button",name="Remove South Carolina",exact=True).click()
-                    expect(page.locator("#geography-review")).to_be_disabled()
+                    expect(page.locator("#offline-map-confirm")).to_be_hidden()
                     page.locator("#geography-selection summary").click()
+                    page.unroute("**/api/admin/maps/pack-estimate")
+                    map_state.pop("pack_token",None)
+                    map_state.pop("pack_items",None)
+                    map_state.pop("completed",None)
+                    map_state["state"]="idle"
                     page.unroute("**/api/admin/geography/packs?id=**")
                     page.unroute("**/api/admin/geography/presets")
-                    page.unroute("**/api/admin/geography/selection")
                     page.unroute("**/api/admin/geography?q=**")
                     page.unroute("**/api/admin/geography/boundary?id=**")
                     page.locator("#offline-map-advanced summary").click()
