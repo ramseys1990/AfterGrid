@@ -222,18 +222,23 @@ def pack_storage_estimate(items,free):
     previous archives remain on disk while each next extract is produced.
     No assertion of exact transfer size, geographic union or backup size.
     """
+    pending=[item for item in items if not item.get("already_present")]
+    if items and not pending:
+        return {"archive_bytes":0,"peak_additional_bytes":0,"required_free_bytes":0,"reserve_bytes":0,
+                "free_bytes":free,"within_limit":True,"fits":free is not None,"approximate":True,
+                "overlapping_bounds":[],"backup_additional_bytes":None}
     retained=peak=0
     within=True
-    for item in items:
+    for item in pending:
         size=item["estimate_bytes"]
         estimate=storage_estimate(size,free)
         peak=max(peak,retained+estimate["peak_additional_bytes"])
         retained+=size
         within=within and estimate["within_limit"]
     overlap=[]
-    for i,item in enumerate(items):
+    for i,item in enumerate(pending):
         a=item["bbox"]
-        for other in items[i+1:]:
+        for other in pending[i+1:]:
             b=other["bbox"]
             if max(a[0],b[0])<min(a[2],b[2]) and max(a[1],b[1])<min(a[3],b[3]):
                 overlap.append([item["id"],other["id"]])
@@ -366,29 +371,48 @@ class MapDownloads:
             validate(build,bbox,zoom)
             self.launch({"build":build,"bbox":bbox,"zoom":zoom,"archive":archive},"estimating")
 
+    def retained_map_matches(self,item,job):
+        path=self.content/archive_target(item["archive"])
+        coverage=local_coverage(path,job)
+        if coverage["state"]!="verified":return False
+        # A known archive identity and matching declared extent/zoom are
+        # required; a filename or bounding rectangle alone is not enough.
+        a,b=coverage["bbox"],item["bbox"]
+        return coverage["min_zoom"]==0 and coverage["max_zoom"]>=item["zoom"] and a[0]<=b[0]+1e-6 and a[1]<=b[1]+1e-6 and a[2]>=b[2]-1e-6 and a[3]>=b[3]-1e-6
+
     def estimate_pack(self,build,zoom,regions):
         if not 1<=len(regions)<=MAX_PACK_REGIONS:
             raise ValueError("Select 1–12 map regions per estimate")
         with self.lock:
-            if self.read()["state"] in ACTIVE:
+            old=self.read()
+            if old["state"] in ACTIVE:
                 raise ValueError("A map operation is running")
-            build=latest_build(self.state) if build is None else build
             items=[]
             names=set()
             for region in regions:
                 bbox=region["bbox"]
-                validate(build,bbox,zoom)
+                # Validate the extent and zoom even when no upstream data is needed.
+                validate(build or "20240101",bbox,zoom)
                 name=pack_archive_name(region["id"])
                 if name in names:
                     raise ValueError("Duplicate map region")
                 names.add(name)
-                self.storage(name)
-                items.append({"id":region["id"],"name":region["name"],"bbox":bbox,
-                              "archive":name,"build":build,"zoom":zoom})
-            if len(local_archives(self.content,self.read()))+len(items)>MAX_LISTED_ARCHIVES:
+                item={"id":region["id"],"name":region["name"],"bbox":bbox,"archive":name,"build":build,"zoom":zoom}
+                if self.retained_map_matches(item,old):
+                    item.update(already_present=True,estimate_bytes=0)
+                else:
+                    self.storage(name)
+                items.append(item)
+            pending=[item for item in items if not item.get("already_present")]
+            if len(local_archives(self.content,old))+len(pending)>MAX_LISTED_ARCHIVES:
                 raise ValueError("Local map archive limit reached")
+            if pending:
+                build=latest_build(self.state) if build is None else build
+                for item in pending:item["build"]=build
             token=secrets.token_hex(16)
-            self.launch({"operation":"estimate-pack","pack_items":items,"pack_token":token},"estimating")
+            job={"operation":"estimate-pack","pack_items":items,"pack_token":token}
+            if pending:self.launch(job,"estimating")
+            else:self.write({**job,"state":"pack-estimated","detail":"Selected maps already verified and retained"})
             return token
 
     def verify_local(self,archive="region.pmtiles"):
@@ -417,13 +441,18 @@ class MapDownloads:
             if not 1<=len(items)<=MAX_PACK_REGIONS:
                 raise ValueError("Invalid pack estimate")
             for item in items:
-                self.storage(item["archive"])
-                validate(item["build"],item["bbox"],item["zoom"])
-            if len(local_archives(self.content,job))+len(items)>MAX_LISTED_ARCHIVES:
+                if item.get("already_present"):
+                    if not self.retained_map_matches(item,job):raise ValueError("A retained map changed; review the area again")
+                else:
+                    self.storage(item["archive"])
+                    validate(item["build"],item["bbox"],item["zoom"])
+            if len(local_archives(self.content,job))+sum(not item.get("already_present") for item in items)>MAX_LISTED_ARCHIVES:
                 raise ValueError("Local map archive limit reached")
             if not pack_storage_estimate(items,shutil.disk_usage(self.content).free)["fits"]:
                 raise ValueError("Pack exceeds available storage or native archive limit")
-            self.launch({**job,"operation":"download-pack","completed":[],"published_receipts":{}},"downloading")
+            if all(item.get("already_present") for item in items):
+                self.write({**job,"state":"pack-complete","completed":[item["id"] for item in items],"detail":"Selected maps already verified and retained"})
+            else:self.launch({**job,"operation":"download-pack","completed":[],"published_receipts":{}},"downloading")
 
     def acquire_pack(self,job):
         import tempfile
@@ -433,6 +462,10 @@ class MapDownloads:
         for index,item in enumerate(items):
             if self.stop.is_set():
                 raise ValueError("Map pack interrupted; review remaining regions")
+            if item.get("already_present"):
+                if not self.retained_map_matches(item,self.read()):raise ValueError("A retained map changed; review the area again")
+                completed.append(item["id"])
+                continue
             self.storage(item["archive"])
             # Recheck all remaining estimates against actual current free space.
             if not pack_storage_estimate(items[index:],shutil.disk_usage(self.content).free)["fits"]:
@@ -515,6 +548,9 @@ class MapDownloads:
                     for item in job["pack_items"]:
                         if self.stop.is_set():
                             raise ValueError("Map pack estimate interrupted")
+                        if item.get("already_present"):
+                            estimates.append(item)
+                            continue
                         self.log.write_text("")
                         self.run(command(item,Path(tmp)/"estimate.pmtiles",True),60)
                         size=estimate_bytes(self.log.read_text(errors="replace"))
