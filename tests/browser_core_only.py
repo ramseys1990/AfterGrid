@@ -347,6 +347,8 @@ def main():
                     page.route("**/api/admin/maps",lambda route:route.fulfill(json=map_state))
                     page.route("**/api/admin/routing-data",lambda route:route.fulfill(json=routing_state))
                     page.evaluate("async()=>{await refreshMaps();await refreshRoutingData();}")
+                    expect(page.locator("#offline-map-advanced")).not_to_have_attribute("open","")
+                    page.locator("#offline-map-advanced summary").click()
                     expect(page.locator("#region-coverage")).to_contain_text("verify before marking coverage")
                     expect(page.locator("#region-verify")).to_be_visible()
                     expect(page.locator("#region-routing")).to_contain_text("Selected graph not prepared")
@@ -388,14 +390,19 @@ def main():
                     page.route("**/api/admin/geography?q=**",geographic_search)
                     page.route("**/api/admin/geography/boundary?id=**",lambda route:route.fulfill(json={
                         "bbox":[-83,32,-79,35],"polygons":[[[[-83,32],[-79,32],[-79,35],[-83,35],[-83,32]]]]}))
-                    assert page.locator("#map-manager p a").first.evaluate("e => getComputedStyle(e).display") == "inline"
-                    assert page.locator('#geography-search [name="viewport"]').evaluate("e => e.getBoundingClientRect().width") == 20
+                    page.locator("#offline-map-advanced summary").click()
+                    page.locator("#offline-library-tab").click()
+                    expect(page.locator("#offline-library-note")).to_contain_text("No downloaded maps")
+                    expect(page.locator("#offline-download-panel")).to_be_hidden()
+                    page.locator("#offline-find-maps").click()
+                    expect(page.locator("#geography-search")).to_be_visible()
+                    expect(page.locator("#offline-map-advanced")).not_to_have_attribute("open","")
                     page.locator('#geography-search [name="q"]').fill("South Carolina")
                     page.locator('#geography-search button').click()
                     expect(page.locator("#geography-results")).to_contain_text("United States")
                     expect(page.locator("#geography-results")).to_contain_text("Included in: Southeast Pack")
                     page.locator("#geography-results").get_by_role("button",name="South Carolina",exact=True).click()
-                    expect(page.locator("#geography-status")).to_contain_text("Review approximate map bounds")
+                    expect(page.locator("#geography-status")).to_contain_text("Choose a download option")
                     assert float(page.locator('#map-estimate [name="west"]').input_value())==-83
                     expect(page.locator("#region-coverage")).to_contain_text("9.450")
                     assert calls==["GET"]
@@ -445,6 +452,7 @@ def main():
                     page.unroute("**/api/admin/geography/selection")
                     page.unroute("**/api/admin/geography?q=**")
                     page.unroute("**/api/admin/geography/boundary?id=**")
+                    page.locator("#offline-map-advanced summary").click()
                     shot("mobile-world-coverage")
                     page.set_viewport_size({"width":1440,"height":900})
                     expect(page.locator("#region-view")).to_have_value("world")
