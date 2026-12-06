@@ -111,7 +111,14 @@
       // Keep map zoom independent of each source. MapLibre overzooms
       // individual sources at their own native maximum zoom.
     }
+    const coverage=params.has("archive")&&!location.hash
+      ? verified.find(item=>item.name===selected)?.coverage
+      : null;
     map=new maplibregl.Map({container:"map",style,center,zoom,maxZoom,hash:true});
+    if(coverage){
+      const [west,south,east,north]=coverage.bbox;
+      map.fitBounds([[west,south],[east,north]],{padding:32,maxZoom:coverage.max_zoom,duration:0});
+    }
     map.addControl(new maplibregl.NavigationControl(),"top-right");
     map.addControl(new maplibregl.ScaleControl());
     map.on("load",()=>{
@@ -181,6 +188,7 @@
   async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
   async function refreshPlans(){
     const status=await planApi("/api/status");canEdit=!!status.admin;
+    document.getElementById("map-manage-downloads").hidden=!canEdit;
     document.getElementById("place-admin").hidden=!canEdit;
     if(canEdit)refreshPlaceIndex().catch(e=>{document.getElementById("place-index-status").textContent=e.message;});
     document.getElementById("plan-admin").hidden=!canEdit;
