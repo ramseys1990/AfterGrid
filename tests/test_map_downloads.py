@@ -260,5 +260,6 @@ def test_automatic_estimate_pins_resolved_build(tmp_path,monkeypatch):
     manager.estimate(None,[-81,34,-80,35],12)
     assert jobs[0][0]["build"]=="20260101"
     assert jobs[0][1]=="estimating"
-    manager.estimate_pack(None,12,[{"id":"test","name":"Test","bbox":[-81,34,-80,35]}])
+    token=manager.estimate_pack(None,12,[{"id":"test","name":"Test","bbox":[-81,34,-80,35]}])
     assert jobs[1][0]["pack_items"][0]["build"]=="20260101"
+    assert token==jobs[1][0]["pack_token"] and len(token)==32
