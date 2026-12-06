@@ -387,7 +387,9 @@ class MapDownloads:
                               "archive":name,"build":build,"zoom":zoom})
             if len(local_archives(self.content,self.read()))+len(items)>MAX_LISTED_ARCHIVES:
                 raise ValueError("Local map archive limit reached")
-            self.launch({"operation":"estimate-pack","pack_items":items,"pack_token":secrets.token_hex(16)},"estimating")
+            token=secrets.token_hex(16)
+            self.launch({"operation":"estimate-pack","pack_items":items,"pack_token":token},"estimating")
+            return token
 
     def verify_local(self,archive="region.pmtiles"):
         with self.lock:
