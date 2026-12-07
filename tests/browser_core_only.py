@@ -378,6 +378,9 @@ def main():
                         connection["route"]="advertised" if action=="enable" else "disabled"
                         route.fulfill(status=202,json={"id":42})
                     page.route("**/api/admin/tailscale/route/*",tailscale_route)
+                    # A queued route change must remain checkable even if activity fails.
+                    page.route("**/api/admin/jobs",lambda route:route.fulfill(
+                        status=503,json={"detail":"Test activity feed unavailable"}))
                     page.locator("#ag-app-back").click()
                     card.get_by_role("button",name="View details for Tailscale",exact=True).click()
                     connection.clear()
@@ -398,6 +401,7 @@ def main():
                     dialog.get_by_role("button",name="Continue").click()
                     expect(card.get_by_role("button",name="Connect / check status")).to_be_visible()
                     assert route_calls==[("enable",{"confirmed":True})]
+                    expect(page.locator("#error")).to_contain_text("Test activity feed unavailable")
                     card.get_by_role("button",name="Connect / check status").click()
                     expect(card).to_contain_text("connectivity is not verified")
                     disable=card.get_by_role("button",name="Disable remote access")
@@ -412,6 +416,7 @@ def main():
                     card.get_by_role("button",name="Connect / check status").click()
                     expect(card).to_contain_text("Remote access is disabled.")
                     card.get_by_role("button",name="Hide connection details").click()
+                    page.unroute("**/api/admin/jobs")
                     page.unroute("**/api/admin/tailscale/route/*")
                     page.unroute("**/api/admin/tailscale/status")
                     page.unroute("**/api/modules")
