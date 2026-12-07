@@ -32,6 +32,17 @@ The target operator is a household member with no Docker, Linux, networking or i
 ## Workflow
 Build vertical slices, use small focused changes and practical tests. A module is complete only when install, real readiness, start/stop, configuration where needed, data preservation, offline behavior where applicable, backup/restore and uninstall have been exercised. Record untested behavior honestly. CI supports development, not a substitute for runtime validation. Never make unrelated changes, publish personal data or secrets, or claim unrun tests passed.
 
+## Writing on GitHub
+
+Write like a project maintainer talking to other people. This applies to issues, pull requests, comments, commit messages, release notes, README files and documentation.
+
+- Use plain language, short paragraphs and ordinary punctuation. Say what changed, why it matters and what still needs testing.
+- Keep commit subjects short and specific. Use familiar terms instead of internal milestone jargon or inflated phrases.
+- Avoid repetitive summaries, unnecessary headings, canned introductions, decorative emoji and boilerplate status reports.
+- Keep detailed test evidence where it belongs. Link to a run or a technical note rather than repeating every job ID in a public update.
+- Be honest about what was tested, what is planned and what is not ready. Never invent personal experience, test results or authorship.
+- Edit existing public text when it needs attention; do not rewrite history or flood issues with minor wording updates.
+
 ## Third-party module security review
 
 Use maintained official upstream images and retain exact-image scan evidence for new module admission. A scanner finding or severity count is a triage signal, not an automatic release veto or proof of exploitability. Review the affected feature, actual configuration and reachability, privileges, impact and available upstream fix. Block material exploitable risks without adequate mitigation, unresolved material exposure, and missing or invalid review evidence; document the rationale and residual risk for other findings. Prefer patched official stable releases when available. Do not suppress findings, rebuild upstream images merely to clear a scanner, or introduce bespoke per-release module update gates. Revisit material findings on upstream changes or relevant advisories. The existing core/Marketplace admission, authorization, isolation and runtime acceptance requirements remain unchanged. Review applies equally to first-party and community module candidates; a completed scan is not release approval.
