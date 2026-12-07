@@ -19,6 +19,36 @@ Official references:
 - https://tailscale.com/docs/features/access-control/grants/grants-explained
 - https://tailscale.com/docs/reference/syntax/policy-file
 
+## Candidate security review — 2026-12-07
+
+The upstream [container registry](https://github.com/tailscale/tailscale/pkgs/container/tailscale)
+still identifies v1.106.4 as the latest stable image. Retain the official
+multi-architecture digest in Compose; do not rebuild or silently substitute
+the image to reduce scanner counts.
+
+Evidence from source head `4dbe66c4789bfb392b4ed400849ba4cc16f82639`:
+[image scan](https://github.com/ramseys1990/AfterGrid/actions/runs/47524264433/job/145687121196)
+reported 7 HIGH package occurrences (3 unique CVEs), 11 MEDIUM, 10 LOW
+and no CRITICAL; [native smoke](https://github.com/ramseys1990/AfterGrid/actions/runs/47524264433/job/145687120831)
+passed disconnected startup and pending browser login. Both runtime probes
+reported the OpenRC HTTP service package absent, zero httpd/OpenRC processes,
+two native processes, and zero native processes mapping OpenSSL libraries.
+
+| Finding | Installed / scanner fix | Preliminary applicability |
+| --- | --- | --- |
+| [CVE-2026-140044](https://bugzilla.redhat.com/show_bug.cgi?id=2588106) | BusyBox, busybox-binsh, ssl_client 1.37.0-r20 / 1.37.0-r21 | The reported OpenRC HTTP service configuration is absent in both smoke probes. The candidate uses containerboot, with no published ports. The observed vulnerable service path is not active. |
+| [CVE-2026-107494](https://access.redhat.com/security/cve/cve-2026-107494) | libcrypto3, libssl3 3.5.9-r0 / 3.5.10-r0 | OpenSSL QUIC resource-exhaustion issue. Neither native process mapped the libraries in either pre-enrollment probe. No affected OpenSSL QUIC endpoint was demonstrated; enrolled operation remains unverified. |
+| [CVE-2026-124709](https://openssl-library.org/news/secadv/20261117.txt) | libcrypto3, libssl3 3.5.9-r0 / 3.5.9-r2 | OpenSSL QUIC server memory-retention issue; upstream rates it Low, scanner HIGH. Same runtime observations and limitations as above. |
+
+These observations reduce concern for the tested configuration but are not
+a blanket vulnerability waiver. The probes do not establish static linkage,
+later library loading, behavior after enrollment, or other architectures.
+Repeat the existing applicability probe during connected routing and review
+the exact release image/scan (including other findings) before publication.
+Prefer an official patched image when available. Do not equate zero findings
+with safety or a successful scan with release approval. No new runtime
+service, scanner suppression, or production exposure is needed for this review.
+
 ## Required controlled acceptance before publication
 
 Use a dedicated test appliance and isolated test tailnet, with no personal
