@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Fix Geofabrik routing extract downloads when the provider advertises a dated snapshot in an HTTP redirect. The downloader requests the validated snapshot over HTTPS and verifies its checksum before staging it.
+
 ## 1.2.0
 
 - Resolve the public Marketplace main branch through Git's read-only HTTPS reference advertisement, preserving commit-pinned catalog validation.

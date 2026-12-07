@@ -133,7 +133,8 @@ def test_reject_unsafe_dated_redirect(location):
     with pytest.raises(ValueError,match="Unexpected upstream redirect"):
         m.dated_url("liechtenstein",location)
 
-def test_official_dated_snapshot_metadata(monkeypatch):
+@pytest.mark.parametrize("location_scheme",["https","http"])
+def test_official_dated_snapshot_metadata(monkeypatch,location_scheme):
     import io
     import urllib.error
     from email.message import Message
@@ -154,7 +155,7 @@ def test_official_dated_snapshot_metadata(monkeypatch):
             method="GET" if isinstance(request,str) else request.get_method()
             calls.append((method,url))
             if url==latest:
-                headers=Message();headers["Location"]=dated
+                headers=Message();headers["Location"]=location_scheme+"://"+dated.removeprefix("https://")
                 raise urllib.error.HTTPError(url,302,"Found",headers,io.BytesIO())
             if url==dated:return Response()
             if url==dated+".md5":return Response((digest+"  "+filename+"\n").encode())
@@ -231,6 +232,10 @@ def test_catalog_routing_admission_keeps_existing_contract_and_checks(tmp_path,m
     assert manager.status()["verified_sources"][0]["name"]==row["name"]
     manager.estimate_catalog({"id":"us/sc","name":"South Carolina","path":m.url_for("sc").removeprefix(m.HOST)})
     assert manager.read()["region"]=="sc" and "catalog" not in manager.read()
+    token=manager.read()["estimate_token"]
+    assert len(token)==32
+    with pytest.raises(ValueError,match="estimate changed"):
+        manager.download("0"*32)
 
 
 def test_catalog_routing_api_resolves_only_saved_ids(tmp_path,monkeypatch):

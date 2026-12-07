@@ -34,6 +34,9 @@ def guard(data,action,job):
             with sqlite3.connect((data/"downloads.sqlite3").absolute().as_uri()+"?mode=ro",uri=True,timeout=3) as con:
                 if con.execute("SELECT 1 FROM downloads WHERE state IN ('queued','downloading','verifying','indexing') LIMIT 1").fetchone():
                     raise ValueError("Knowledge download active")
+            offline=data/"offline-map-request.json"
+            if offline.exists() and json.loads(offline.read_text()).get("stage") in {"maps","routes","prepare","activate"}:
+                raise ValueError("Offline map download active")
             for name in ("map-job.json","routing-download.json"):
                 record=data/name
                 if record.exists() and json.loads(record.read_text())["state"] in {"estimating","downloading","verifying"}:

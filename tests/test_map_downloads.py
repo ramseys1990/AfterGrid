@@ -227,3 +227,224 @@ def test_confirmed_pack_download_retains_completed_regions_after_failure(tmp_pat
     assert manager.status()["state"]=="pack-complete"
     assert len(manager.status()["archives"])==2
     assert all(x["coverage"]["state"]=="verified" for x in manager.status()["archives"])
+
+def test_protomaps_identifies_aftergrid_for_metadata_and_range_requests(monkeypatch):
+    calls=[]
+    class Response:
+        status=206
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def read(self,limit):
+            assert limit==128
+            header=bytearray(archive_header())
+            header[99]=1
+            return bytes(header)
+    class Opener:
+        def open(self,request,timeout):
+            assert timeout==4
+            calls.append(request)
+            return Response()
+    monkeypatch.setattr(m,"build_opener",lambda *handlers:Opener())
+    m.build_request(m.BUILD_INDEX,127)
+    assert m.available_build("20260101")
+    assert [request.full_url for request in calls]==[m.BUILD_INDEX,m.BUILD_HOST+"20260101.pmtiles"]
+    assert all(request.get_header("User-agent")==m.BUILD_USER_AGENT for request in calls)
+    assert calls[0].get_header("Range") is None
+    assert calls[1].get_header("Range")=="bytes=0-126"
+
+
+def test_automatic_build_selection_and_cached_fallback(tmp_path,monkeypatch):
+    import json
+    rows=[{"key":"20260103.pmtiles","version":"5.0.0"},
+          {"key":"20260102.pmtiles","version":"4.3.0"},
+          {"key":"20260101.pmtiles","version":"4.2.0"},
+          {"key":"https://example.com/20260104.pmtiles","version":"4.3.0"}]
+    monkeypatch.setattr(m,"build_request",lambda *args:(200,json.dumps(rows).encode()))
+    seen=[]
+    def available(build):
+        seen.append(build)
+        return build=="20260101"
+    monkeypatch.setattr(m,"available_build",available)
+    assert m.latest_build(tmp_path)=="20260101"
+    assert seen==["20260102","20260101"]
+    def unavailable(*args):
+        raise OSError("offline")
+    monkeypatch.setattr(m,"build_request",unavailable)
+    assert m.latest_build(tmp_path)=="20260101"
+    monkeypatch.setattr(m,"available_build",lambda build:False)
+    with pytest.raises(ValueError,match="temporarily unavailable"):
+        m.latest_build(tmp_path)
+
+
+def test_automatic_estimate_pins_resolved_build(tmp_path,monkeypatch):
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    monkeypatch.setattr(m,"latest_build",lambda state:"20260101")
+    jobs=[]
+    monkeypatch.setattr(manager,"launch",lambda job,phase:jobs.append((job,phase)))
+    manager.estimate(None,[-81,34,-80,35],12)
+    assert jobs[0][0]["build"]=="20260101"
+    assert jobs[0][1]=="estimating"
+    token=manager.estimate_pack(None,12,[{"id":"test","name":"Test","bbox":[-81,34,-80,35]}])
+    assert jobs[1][0]["pack_items"][0]["build"]=="20260101"
+    assert token==jobs[1][0]["pack_token"] and len(token)==32
+
+
+
+def test_offline_request_confirms_exact_estimate_and_blocks_competing_requests(tmp_path,monkeypatch):
+    import json
+    from core import routing_downloads as routing
+    (tmp_path/"setup-token").write_text("token")
+    maps_dir=tmp_path/"maps";maps_dir.mkdir()
+    routes_dir=tmp_path/"routing";routes_dir.mkdir()
+    monkeypatch.setenv("AFTERGRID_MAP_CONTENT",str(maps_dir))
+    monkeypatch.setenv("AFTERGRID_ROUTING_CONTENT",str(routes_dir))
+    mt="a"*32
+    rt="b"*32
+    map_status={"state":"pack-estimated","pack_token":mt,"pack_items":[{"id":"us/sc"}],
+                "free_bytes":10**9,"pack_storage_estimate":{"fits":True,"archive_bytes":10**6,"required_free_bytes":10**7}}
+    route_status={"state":"estimated","estimate_token":rt,"catalog_id":"us/ga",
+                  "free_bytes":10**9,"storage_estimate":{"fits":True,"graph_min_fits":True,"graph_min_free_now_bytes":10**7}}
+    monkeypatch.setattr(m.MapDownloads,"status",lambda self:map_status)
+    monkeypatch.setattr(routing.RoutingDownloads,"status",lambda self:route_status)
+    started=[]
+    monkeypatch.setattr(m.MapDownloads,"download_pack",lambda self,token:started.append(token))
+    # The first request must reject mismatched scope and stale tokens
+    # before any native work starts. Maps-only uses the existing job.
+    endpoint="/api/admin/maps/offline-download"
+    origin={"Origin":"http://testserver"}
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==401
+        assert client.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert client.post(endpoint,json={"map_token":mt}).status_code==403
+        assert client.post(endpoint,json={"map_token":"0"*32},headers=origin).status_code==409
+        assert client.post(endpoint,json={"map_token":mt,"route_token":rt},headers=origin).status_code==409
+        assert not started
+        assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==202
+        assert started==[mt]
+        assert client.get("/api/admin/maps").json()["offline_request"]["stage"]=="maps"
+        assert client.post(endpoint,json={"map_token":mt},headers=origin).status_code==409
+        assert json.loads((tmp_path/"offline-map-request.json").read_text())["map_token"]==mt
+
+
+def test_verified_region_reused_without_provider_contact(tmp_path,monkeypatch):
+    content=tmp_path/"maps";content.mkdir()
+    manager=m.MapDownloads(tmp_path,content)
+    region={"id":"us/sc","name":"South Carolina","bbox":[-81,34,-80,35]}
+    path=content/m.pack_archive_name(region["id"])
+    path.write_bytes(archive_header(region["bbox"]))
+    manager.write({"operation":"estimate-pack","state":"complete","published_receipts":{path.name:m.archive_identity(path)}})
+    monkeypatch.setattr(m,"latest_build",lambda state:pytest.fail("Retained map must not contact provider"))
+    monkeypatch.setattr(manager,"launch",lambda *args:pytest.fail("No transfer is needed"))
+    token=manager.estimate_pack(None,12,[region])
+    r=manager.status()
+    assert r["pack_storage_estimate"]["archive_bytes"]==0
+    assert r["pack_storage_estimate"]["fits"]
+    assert r["pack_items"][0]["already_present"]
+    manager.download_pack(token)
+    assert manager.status()["state"]=="pack-complete"
+    token=manager.estimate_pack(None,12,[region])
+    path.write_bytes(archive_header(region["bbox"])+b"changed")
+    with pytest.raises(ValueError,match="retained map changed"):
+        manager.download_pack(token)
+
+
+@pytest.mark.parametrize("scenario",["first-graph","replacement","map-failure","build-failure"])
+def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario):
+    import json
+    import time
+    from core import app as portal
+    from core import routing_downloads as routing
+    (tmp_path/"setup-token").write_text("token")
+    maps_dir=tmp_path/"maps";maps_dir.mkdir()
+    routes_dir=tmp_path/"routing";routes_dir.mkdir()
+    monkeypatch.setenv("AFTERGRID_MAP_CONTENT",str(maps_dir))
+    monkeypatch.setenv("AFTERGRID_ROUTING_CONTENT",str(routes_dir))
+    monkeypatch.setattr(portal,"SCHEDULE_INTERVAL",0.02)
+    monkeypatch.setattr(portal.BackupSchedules,"tick",lambda *a:None)
+    monkeypatch.setattr(portal.auto_updates,"tick",lambda *a:None)
+    monkeypatch.setattr(portal.marketplace,"scheduled_refresh",lambda *a,**k:None)
+    mt,rt="a"*32,"b"*32
+    replacement=scenario in ("replacement","build-failure")
+    slot="incoming.osm.pbf" if replacement else "region.osm.pbf"
+    target="tiles-next" if replacement else "tiles"
+    maps={"state":"pack-estimated","pack_token":mt,"pack_items":[{"id":"us/sc"}],"free_bytes":10**9,
+          "pack_storage_estimate":{"fits":True,"archive_bytes":10**6,"required_free_bytes":10**7}}
+    routes={"state":"estimated","estimate_token":rt,"catalog_id":"us/sc","slot":slot,
+            "selected_slot":"tiles","graph_ready":replacement,"free_bytes":10**9,
+            "storage_estimate":{"fits":True,"graph_min_fits":True,"graph_min_free_now_bytes":10**7}}
+    monkeypatch.setattr(m.MapDownloads,"status",lambda self:dict(maps))
+    monkeypatch.setattr(routing.RoutingDownloads,"status",lambda self:dict(routes))
+    operations=[]
+    jobs=[]
+    def map_download(self,token):
+        assert token==mt
+        operations.append("maps")
+        maps["state"]="failed" if scenario=="map-failure" else "pack-complete"
+    def route_download(self,token):
+        assert token==rt and maps["state"]=="pack-complete"
+        operations.append("routes")
+        routes.update(state="complete",verified_dataset={"slot":slot,"region":"sc"})
+    def call(path,payload=None,**kwargs):
+        if path!="/jobs":return 200,[]
+        if payload is None:return 200,list(jobs)
+        assert payload["module"]=="routing"
+        action=payload["action"];operations.append(action)
+        ident=len(jobs)+1
+        success=scenario!="build-failure"
+        if success:
+            if action in ("install","prepare-graph"):
+                routes["verified_graph_sources"]=[{"slot":target,"source_slot":slot,"region":"sc"}]
+            if action in ("install","activate-graph"):
+                routes.update(selected_slot=target,graph_ready=True)
+        jobs.insert(0,{"id":ident,"module":"routing","state":"succeeded" if success else "failed"})
+        return 202,{"id":ident}
+    monkeypatch.setattr(m.MapDownloads,"download_pack",map_download)
+    monkeypatch.setattr(routing.RoutingDownloads,"download",route_download)
+    monkeypatch.setattr(portal,"call",call)
+    origin={"Origin":"http://testserver"}
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert client.post("/api/admin/maps/offline-download",json={"map_token":mt,"route_token":rt},headers=origin).status_code==202
+        # Deliberately do not poll the API or issue more browser requests.
+        path=tmp_path/"offline-map-request.json"
+        deadline=time.monotonic()+5
+        result={}
+        while time.monotonic()<deadline:
+            result=json.loads(path.read_text())
+            if result["stage"] in ("complete","failed"):break
+            time.sleep(.02)
+        expected={"first-graph":["maps","routes","install"],
+                  "replacement":["maps","routes","prepare-graph","activate-graph"],
+                  "map-failure":["maps"],"build-failure":["maps","routes","prepare-graph"]}[scenario]
+        assert operations==expected
+        assert result["stage"]==("failed" if scenario.endswith("failure") else "complete")
+        if scenario=="build-failure":
+            assert routes["selected_slot"]=="tiles" and routes["graph_ready"]
+
+
+def test_interrupted_offline_request_is_not_relaunched_on_start(tmp_path):
+    import json
+    record=tmp_path/"offline-map-request.json"
+    record.write_text(json.dumps({"stage":"prepare","map_token":"a"*32,"route_token":"b"*32,"worker_id":7}))
+    with TestClient(create_app(tmp_path)):
+        r=json.loads(record.read_text())
+        assert r["stage"]=="failed" and "restart" in r["detail"]
+        assert r["worker_id"]==7
+
+
+def test_fresh_install_uses_reviewed_build_when_index_unavailable(tmp_path,monkeypatch):
+    def unavailable(*args):
+        raise OSError("Metadata unavailable")
+    monkeypatch.setattr(m,"build_request",unavailable)
+    seen=[]
+    def probe(build):
+        seen.append(build)
+        return build==m.BUNDLED_BUILDS[-1]
+    monkeypatch.setattr(m,"available_build",probe)
+    assert m.latest_build(tmp_path)==m.BUNDLED_BUILDS[-1]
+    assert seen==list(m.BUNDLED_BUILDS)
+    assert (tmp_path/"map-build-cache.json").is_file()
+    monkeypatch.setattr(m,"available_build",lambda build:False)
+    with pytest.raises(ValueError,match="temporarily unavailable"):
+        m.latest_build(tmp_path)

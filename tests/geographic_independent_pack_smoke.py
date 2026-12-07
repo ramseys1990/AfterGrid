@@ -69,20 +69,30 @@ def prepare(root,kind):
         ids=setup(root,client)
         if kind=="maps":
             refresh_catalog(client,"/api/admin/geography/boundaries/refresh")
-            client.request(MAP+"/pack-estimate",{"regions":ids,"build":BUILD,"zoom":12},202)
+            accepted=client.request(MAP+"/pack-estimate",{"regions":ids,"zoom":12},202)
+            assert len(accepted["pack_token"])==32
             estimate=wait(client,MAP,"pack-estimated")
             assert estimate["pack_storage_estimate"]["fits"]
             assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
             assert not list((root/"maps").glob("*.pmtiles"))
-            client.request(MAP+"/pack-download",{"token":estimate["pack_token"]},202)
+            assert accepted["pack_token"]==estimate["pack_token"]
+            builds={item["build"] for item in estimate["pack_items"]}
+            assert len(builds)==1 and all(len(b)==8 and b.isdigit() for b in builds)
+            client.request(MAP+"/offline-download",{"map_token":estimate["pack_token"]},202)
             result=wait(client,MAP,"pack-complete")
+            deadline=time.monotonic()+90
+            while time.monotonic()<deadline:
+                result=client.request(MAP)
+                if result["offline_request"]["stage"] in ("complete","failed"):break
+                time.sleep(1)
+            assert result["offline_request"]["stage"]=="complete",result["offline_request"]
             assert set(result["completed"])==set(ids)
             archives=result["archives"]
             assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
             assert sum(a["size_bytes"] for a in archives)<=CAP
             a,b=[x["coverage"]["bbox"] for x in archives]
             assert a[2]<b[0] or b[2]<a[0] or a[3]<b[1] or b[3]<a[1],(a,b)
-            report={"kind":kind,"regions":ids,"archives":archives}
+            report={"kind":kind,"regions":ids,"archives":archives,"automatic_build":next(iter(builds)),"offline_request":result["offline_request"]["stage"]}
         else:
             for attempt in range(3):
                 client.request("/api/admin/geography/routing-pack-estimate",{"regions":ids},202)
@@ -133,8 +143,11 @@ def prepare_known_scope(root):
         raise RuntimeError("Native map pack timed out")
     manager.start()
     try:
-        manager.estimate_pack(BUILD,12,regions)
+        manager.estimate_pack(None,12,regions)
         estimate=native_wait("pack-estimated")
+        builds={item["build"] for item in estimate["pack_items"]}
+        assert len(builds)==1 and all(len(b)==8 and b.isdigit() for b in builds)
+        resolved_build=next(iter(builds))
         assert estimate["pack_storage_estimate"]["fits"]
         assert 0<estimate["pack_storage_estimate"]["archive_bytes"]<=CAP
         assert not list((root/"maps").glob("*.pmtiles"))
@@ -164,7 +177,7 @@ def prepare_known_scope(root):
         manager=MapDownloads(root/"state",root/"maps")
         manager.start()
         assert manager.status()["archives"]==[first]
-        manager.estimate_pack(BUILD,12,regions[1:])
+        manager.estimate_pack(resolved_build,12,regions[1:])
         retry=native_wait("pack-estimated")
         assert retry["pack_token"]!=estimate["pack_token"]
         assert len(retry["pack_items"])==1 and retry["pack_items"][0]["id"]==regions[1]["id"]
@@ -177,6 +190,7 @@ def prepare_known_scope(root):
         assert len(archives)==2 and all(a["coverage"]["state"]=="verified" for a in archives)
         assert sum(a["size_bytes"] for a in archives)<=CAP
         report={"kind":"maps","regions":[r["id"] for r in regions],"archives":archives,
+                "automatic_build":resolved_build,
                 "scope_source":"Recorded real provider bounds, live run 46331492933; not fresh index acceptance"}
         (root/"report.json").write_text(json.dumps(report,indent=2))
         print(json.dumps(report),flush=True)
@@ -227,6 +241,14 @@ def offline(root,kind):
                     expect(page.locator("body")).to_have_attribute("data-map-archive-count","2")
                     expect(page.locator("#map canvas")).to_be_visible()
                     page.screenshot(path=str(root/f"region-{index}.png"))
+                    page.goto(BASE+"/maps?archive="+archive["name"])
+                    expect(page.locator("body")).to_have_attribute("data-map-ready","true",timeout=60000)
+                    expect(page.locator("body")).to_have_attribute("data-map-archive-count","1")
+                    page.wait_for_function("""bounds => {
+                        const [zoom,lat,lon]=location.hash.slice(1).split("/").map(Number);
+                        const [w,s,e,n]=bounds;
+                        return zoom>=8 && s<=lat && lat<=n && w<=lon && lon<=e;
+                    }""",arg=[w,s,e,n])
                 assert {x["name"] for x in report["archives"]}<=requests
                 assert not external,external
                 assert not errors,errors

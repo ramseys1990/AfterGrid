@@ -291,7 +291,13 @@ def metadata(region):
     except urllib.error.HTTPError as exc:
         try:
             if exc.code not in (301,302,303,307,308):raise
-            url=dated_url(region,exc.headers.get("Location"))
+            location=exc.headers.get("Location")
+            # Geofabrik can advertise its snapshot with an HTTP Location.
+            # Use it only as a same-host path hint and request HTTPS explicitly.
+            http_host="http://"+HOST.removeprefix("https://")
+            if isinstance(location,str) and location.startswith(http_host+"/"):
+                location=HOST+location.removeprefix(http_host)
+            url=dated_url(region,location)
         finally:exc.close()
         # No further redirects permitted, including the checksum response.
         with head(url) as r:
@@ -421,12 +427,14 @@ class RoutingDownloads:
         self.thread=threading.Thread(target=self.execute,args=(job,phase),daemon=True)
         self.thread.start()
 
-    def estimate(self,region):
+    def estimate(self,region,catalog_id=None):
         url_for(region)
         with self.lock:
             if self.read()["state"] in ACTIVE:raise ValueError("Routing download already active")
             self.slot()
-            self.launch({"region":region},"estimating")
+            token=secrets.token_hex(16)
+            self.launch({"region":region,"estimate_token":token,**({"catalog_id":catalog_id} if catalog_id else {})},"estimating")
+            return token
 
     def estimate_catalog(self,row):
         spec=catalog_region(row)
@@ -434,12 +442,14 @@ class RoutingDownloads:
         # the same, regardless of catalog ID.
         legacy=next((ident for ident in REGIONS if url_for(ident)==url_for(spec)),None)
         if legacy is not None:
-            return self.estimate(legacy)
+            return self.estimate(legacy,spec.id)
         with self.lock:
             if self.read()["state"] in ACTIVE:
                 raise ValueError("Routing download already active")
             self.slot()
-            self.launch({"region":spec.id,"catalog":{"id":spec.id,"name":spec.name,"path":spec.path}},"estimating")
+            token=secrets.token_hex(16)
+            self.launch({"region":spec.id,"catalog":{"id":spec.id,"name":spec.name,"path":spec.path},"estimate_token":token},"estimating")
+            return token
 
     def estimate_pack(self,rows):
         if not 2<=len(rows)<=MAX_ROUTING_PACK_REGIONS:
@@ -449,7 +459,9 @@ class RoutingDownloads:
             raise ValueError("Duplicate routing source")
         with self.lock:
             if self.read()["state"] in ACTIVE:raise ValueError("Routing download already active")
-            self.launch({"operation":"estimate-pack","pack_token":secrets.token_hex(16),"slot":self.slot(),"pack_items":[{"id":s.id,"name":s.name,"path":s.path} for s in specs]},"estimating")
+            token=secrets.token_hex(16)
+            self.launch({"operation":"estimate-pack","pack_token":token,"slot":self.slot(),"pack_items":[{"id":s.id,"name":s.name,"path":s.path} for s in specs]},"estimating")
+            return token
 
     def download_pack(self,token):
         with self.lock:
@@ -540,10 +552,12 @@ class RoutingDownloads:
             with self.lock:self.write({**receipt,"state":"complete","verified_source":source_identity(self.content/job["slot"]),
                 "detail":"Merged routing source verified and staged; prepare graph separately"})
 
-    def download(self):
+    def download(self,token=None):
         with self.lock:
             job=self.read()
             if job["state"]!="estimated":raise ValueError("Estimate the selected dataset first")
+            if token is not None and token!=job.get("estimate_token"):
+                raise ValueError("Navigation estimate changed; check the selected area again")
             if self.slot()!=job["slot"]:raise ValueError("Storage changed; estimate again")
             if not job.get("source_url"):raise ValueError("Estimate the selected dataset again")
             self.check_space(job["size_bytes"])
