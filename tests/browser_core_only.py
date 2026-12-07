@@ -367,6 +367,52 @@ def main():
                     page.locator('[data-ag-app-tab="maintenance"]').click()
                     expect(login).to_have_count(0)
                     assert len(connection_calls)==4
+
+                    # Exercise both route controls without contacting a tailnet.
+                    route_calls=[]
+                    def tailscale_route(route):
+                        action=route.request.url.rsplit("/",1)[-1]
+                        assert route.request.method=="POST"
+                        assert action in {"enable","disable"}
+                        route_calls.append((action,route.request.post_data_json))
+                        connection["route"]="advertised" if action=="enable" else "disabled"
+                        route.fulfill(status=202,json={"id":42})
+                    page.route("**/api/admin/tailscale/route/*",tailscale_route)
+                    page.locator("#ag-app-back").click()
+                    card.get_by_role("button",name="View details for Tailscale",exact=True).click()
+                    connection.clear()
+                    connection.update(state="connected",route="disabled")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("Remote access is disabled.")
+                    expect(card.get_by_role("button",name="Enable remote access")).to_have_count(0)
+                    card.get_by_role("button",name="Hide connection details").click()
+                    connection["appliance_route"]="192.168.25.7/32"
+                    card.get_by_role("button",name="Connect / check status").click()
+                    enable=card.get_by_role("button",name="Enable remote access")
+                    enable.click()
+                    dialog=page.get_by_role("dialog",name="Confirm action")
+                    expect(dialog).to_contain_text("Approve it separately in Tailscale")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert not route_calls
+                    enable.click()
+                    dialog.get_by_role("button",name="Continue").click()
+                    expect(card.get_by_role("button",name="Connect / check status")).to_be_visible()
+                    assert route_calls==[("enable",{"confirmed":True})]
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("connectivity is not verified")
+                    disable=card.get_by_role("button",name="Disable remote access")
+                    disable.click()
+                    expect(dialog).to_contain_text("disconnect your current remote session")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert len(route_calls)==1
+                    disable.click()
+                    dialog.get_by_role("button",name="Continue").click()
+                    expect(card.get_by_role("button",name="Connect / check status")).to_be_visible()
+                    assert route_calls==[("enable",{"confirmed":True}),("disable",{"confirmed":True})]
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("Remote access is disabled.")
+                    card.get_by_role("button",name="Hide connection details").click()
+                    page.unroute("**/api/admin/tailscale/route/*")
                     page.unroute("**/api/admin/tailscale/status")
                     page.unroute("**/api/modules")
                     page.locator('[data-ag-section="marketplace"]').click()
