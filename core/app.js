@@ -478,7 +478,7 @@ async function renderModules(){
                     const warning=enabling?"Confirm in Tailscale that only your intended users can reach the appliance's explicitly selected ports, no broad grant permits other services, and automatic route approval is disabled. AfterGrid will request the appliance route only. Approve it separately in Tailscale. Continue?":"Withdraw the appliance route? This may disconnect your current remote session.";
                     if(!await confirmPortalAction(warning)||generation!==credentialGeneration||!card.isConnected||!status?.admin)return;
                     routeButton.disabled=true;
-                    try{await api("/api/admin/tailscale/route/"+(enabling?"enable":"disable"),{confirmed:true});details.replaceChildren();details.hidden=true;await renderJobs();await renderModules();}
+                    try{await api("/api/admin/tailscale/route/"+(enabling?"enable":"disable"),{confirmed:true});details.replaceChildren();details.hidden=true;reveal.textContent=reveal.dataset.agReveal;await renderJobs();await renderModules();}
                     catch(e){if(card.isConnected&&status?.admin)error(e.message);routeButton.disabled=false;}
                   });
                   details.append(routeButton);
