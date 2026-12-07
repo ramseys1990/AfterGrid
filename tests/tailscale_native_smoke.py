@@ -38,6 +38,32 @@ def main(*, online_login=False):
             assert cid, "Missing running candidate container"
             return json.loads(run(["docker", "inspect", cid]).stdout)[0]
 
+        def check_container(container):
+            config = container["HostConfig"]
+            assert not config["Privileged"]
+            assert config["NetworkMode"] == (f"{PROJECT}_default" if online_login else "none")
+            assert config.get("PidMode") != "host"
+            assert not config.get("CapAdd")
+            assert "ALL" in config["CapDrop"]
+            assert set(config.get("SecurityOpt") or []) & {
+                "no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"
+            }
+            assert not config.get("Devices")
+            assert not config.get("PortBindings")
+            assert config["LogConfig"]["Type"] == "none"
+            mounts = container["Mounts"]
+            assert len(mounts) == 1
+            assert mounts[0]["Type"] == "volume"
+            assert mounts[0]["Destination"] == "/var/lib/tailscale"
+            env = dict(item.split("=", 1) for item in container["Config"]["Env"])
+            assert env.get("TS_USERSPACE") == "true"
+            assert env.get("TS_ACCEPT_DNS") == "false"
+            assert env.get("TS_ROUTES") == ""
+            assert not env.get("TS_AUTHKEY")
+            assert not env.get("TS_SERVE_CONFIG")
+            assert env.get("TS_LOCAL_ADDR_PORT") == "127.0.0.1:9002"
+            return mounts[0]["Name"]
+
         def check_status():
             deadline = time.monotonic() + (120 if online_login else 60)
             while time.monotonic() < deadline:
@@ -118,17 +144,7 @@ echo native_processes_mapping_openssl=$openssl
             dc("pull", timeout=180)
             dc("up", "-d", timeout=90)
             first = inspect()
-            config = first["HostConfig"]
-            assert not config["Privileged"]
-            assert config["NetworkMode"] == (f"{PROJECT}_default" if online_login else "none")
-            assert not config.get("CapAdd")
-            assert "ALL" in config["CapDrop"]
-            assert not config.get("Devices")
-            assert not config.get("PortBindings")
-            assert config["LogConfig"]["Type"] == "none"
-            assert all(m["Type"] == "volume" for m in first["Mounts"])
-            state = [m for m in first["Mounts"] if m["Destination"] == "/var/lib/tailscale"]
-            assert len(state) == 1
+            state_name = check_container(first)
             check_status()
             check_applicability()
             if online_login:
@@ -149,10 +165,11 @@ echo native_processes_mapping_openssl=$openssl
             dc("up", "-d", "--force-recreate", timeout=90)
             second = inspect()
             assert second["Id"] != first["Id"]
-            assert any(m["Name"] == state[0]["Name"] for m in second["Mounts"]
-                       if m["Destination"] == "/var/lib/tailscale")
+            assert check_container(second) == state_name
             dc("exec", "-T", "tailscale", "test", "-f", "/var/lib/tailscale/.smoke-marker")
             check_status()
+            prefs = dc("exec", "-T", "tailscale", "tailscale", "debug", "prefs")
+            assert project_route_preferences(prefs.stdout, address, address) == "disabled"
             print("PASS: disconnected startup, no enrollment, restricted container, stop/recreate and volume reuse")
         finally:
             dc("down", "--volumes", "--timeout", "10", timeout=60)
