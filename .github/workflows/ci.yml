@@ -75,6 +75,35 @@ jobs:
       - run: node --test tests/appearance.test.js
       - run: docker compose config -q
       - run: docker compose build core worker
+      - name: Offline startup with the bundled geographic index
+        timeout-minutes: 2
+        run: |
+          docker run --rm -i --pull never --network none --read-only --tmpfs /tmp:rw,size=128m --cap-drop ALL --security-opt no-new-privileges \
+            --env AFTERGRID_DATA=/tmp/core --env AFTERGRID_KIWIX_CONTENT=/tmp/kiwix \
+            --env AFTERGRID_MAP_CONTENT=/tmp/maps --env AFTERGRID_ROUTING_CONTENT=/tmp/routing \
+            --entrypoint python aftergrid-core-core - <<'PY'
+          import asyncio
+          import sqlite3
+          from pathlib import Path
+          from app import app
+          import geographic_index as geo
+
+          async def main():
+              for name in ("kiwix", "maps", "routing"):
+                  Path("/tmp", name).mkdir()
+              async with app.router.lifespan_context(app):
+                  with sqlite3.connect("/tmp/core/core.sqlite3") as db:
+                      catalog = geo.cached(db)
+                      boundaries = geo.cached_boundaries(db)
+                      assert geo.cache_origin(catalog) == "bundled"
+                      assert catalog["etag"] == boundaries["etag"]
+                      assert len(catalog["rows"]) > 100
+                      result = geo.search(catalog["rows"], "South Carolina")
+                      region = next(row for row in result["regions"] if row["name"] == "South Carolina")
+                      assert region["path"] and region["id"] in boundaries["geometry"]
+                      print("Packaged offline startup passed:", len(catalog["rows"]), "regions and", len(boundaries["geometry"]), "boundaries")
+          asyncio.run(main())
+          PY
       - name: Bundled core update tool entry points
         run: |
           docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python3 aftergrid-core-worker /app/core_update_tools.py --help
