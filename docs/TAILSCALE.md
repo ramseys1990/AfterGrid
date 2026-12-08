@@ -100,10 +100,18 @@ after the route was revoked and withdrawn. The regular LAN portal stayed
 healthy. The test services were stopped and the prior tailnet policy was
 restored.
 
-The live test used synthetic HTTP listeners and a temporary access policy
-on an existing tailnet. Remote portal login, an unauthorized client test,
-and the remaining isolated release acceptance checks are still open.
-The test used candidate `05a81e5`.
+In a follow-up on the same candidate, the off-LAN laptop loaded the staged
+portal and signed in with a disposable administrator account. A temporary
+policy limited tailnet access to that laptop and the staged portal's TCP
+port. After route approval was revoked and the advertisement withdrawn, the
+laptop's portal health request timed out. The prior policy was restored,
+the Tailscale container was stopped, and the staged portal returned to
+loopback. Proxmox and the regular LAN portal remained reachable throughout
+their respective checks.
+
+Both runs used an existing tailnet and candidate `05a81e5`. A live
+unauthorized-client test, explicit CSRF checks, and the remaining isolated
+release acceptance checks are still open.
 
 ## Identity and recovery
 
