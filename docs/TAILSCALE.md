@@ -86,6 +86,25 @@ Keep the PR draft until these checks and release-specific vulnerability
 review are recorded. A native status of connected or advertised is not a
 successful remote connectivity test.
 
+## Live smoke test — 2026-12-08
+
+On an unprivileged Proxmox guest, AfterGrid installed and restarted the
+module, showed the official sign-in link, and connected after enrollment.
+AfterGrid advertised only the appliance's IPv4 host route. Tailscale required
+a separate approval before the route became usable.
+
+A Windows laptop away from the LAN loaded the allowed test listener.
+A second listener on the same host remained reachable from the LAN and
+timed out from the laptop. The previously allowed listener also timed out
+after the route was revoked and withdrawn. The regular LAN portal stayed
+healthy. The test services were stopped and the prior tailnet policy was
+restored.
+
+The live test used synthetic HTTP listeners and a temporary access policy
+on an existing tailnet. Remote portal login, an unauthorized client test,
+and the remaining isolated release acceptance checks are still open.
+The test used candidate `05a81e5`.
+
 ## Identity and recovery
 
 The module's private named volume is retained by normal Compose stop,
