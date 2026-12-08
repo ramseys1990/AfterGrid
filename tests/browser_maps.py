@@ -287,6 +287,8 @@ def browser_maps():
             page.locator('[data-ag-resource-tab="maps"]').click()
             expect(page.locator("#map-manager")).to_be_visible()
             expect(page.locator("#content-manager")).to_be_hidden()
+            if not page.locator("#offline-map-advanced").get_attribute("open") == "":
+                page.locator("#offline-map-advanced summary").click()
             page.locator("#region-preset").select_option("sc")
             page.locator('[data-ag-resource-tab="routing"]').click()
             expect(page.locator("#routing-manager")).to_be_visible()
@@ -374,7 +376,7 @@ def browser_maps():
             page.locator('[data-ag-section="all"]').click()
             # Geographic discovery must be reachable through the existing
             # marketplace and remain usable with no provider contact.
-            # The disposable appliance has the small built-in catalog.
+            # Search uses whichever saved catalog is available on the disposable appliance.
             page.locator('[data-ag-section="marketplace"]').click()
             page.locator("#marketplace-geography").click()
             query=page.locator("#geography-search [name=q]")
@@ -385,18 +387,40 @@ def browser_maps():
             expect(page.locator("#geography-results button",has_text="South Carolina")).to_be_visible()
             query.fill("PNW")
             query.press("Enter")
-            pack=page.locator("#geography-results").get_by_role("button",name="Select Pacific Northwest Pack")
-            expect(pack).to_be_visible()
-            pack.click()
-            expect(page.locator("#geography-selection-status")).to_contain_text("Some regions unavailable")
+            results=page.locator("#geography-results")
+            pack_row=results.locator(".ag-geography-result").filter(has_text="Pacific Northwest Pack")
+            expect(pack_row).to_be_visible(timeout=20000)
+            pack=pack_row.get_by_role("button",name="Select Pacific Northwest Pack")
             page.set_viewport_size({"width":390,"height":844})
-            expect(query).to_be_visible()
+            if pack.count():
+                incomplete="Some members unavailable" in pack_row.inner_text()
+                expect(pack).to_be_visible()
+                pack.click()
+                expect(page.locator("#geography-area-name")).to_contain_text("Pacific Northwest Pack")
+                expect(page.locator("#geography-search")).to_be_hidden()
+                if incomplete:
+                    expect(page.locator("#geography-selection-status")).to_contain_text("Some regions unavailable")
+                page.locator("#geography-change").click()
+                expect(query).to_be_focused()
+            else:
+                expect(results).to_contain_text("Pacific Northwest Pack")
+                expect(results).to_contain_text("No areas available in the saved catalog")
+                expect(pack).to_have_count(0)
+                expect(query).to_be_visible()
             query.fill("SC")
             query.press("Enter")
             expect(page.locator("#geography-results button",has_text="South Carolina")).to_be_visible()
-            page.locator("#geography-search [name=viewport]").check()
-            expect(page.locator("#geography-status")).to_contain_text("regions lack saved boundaries")
-            expect(page.locator("#geography-results")).to_contain_text("No matching regions")
+            page.locator("#geography-search details summary").click()
+            with page.expect_response(lambda response:"/api/admin/geography?q=SC&" in response.url and
+                                      not response.url.endswith("viewport=")) as lookup:
+                page.locator("#geography-search [name=viewport]").check()
+            filtered=lookup.value.json()
+            if filtered.get("unknown_bounds"):
+                expect(page.locator("#geography-status")).to_contain_text("regions lack saved boundaries")
+            if not filtered["total"]:
+                expect(page.locator("#geography-results")).to_contain_text("No matching regions")
+            else:
+                expect(page.locator("#geography-results button",has_text="South Carolina")).to_be_visible()
             capture(page,"native-mobile-geography-viewport")
             page.locator("#geography-search [name=viewport]").uncheck()
             expect(page.locator("#geography-results button",has_text="South Carolina")).to_be_visible()
@@ -404,6 +428,8 @@ def browser_maps():
             page.locator('[data-ag-section="all"]').click()
             page.locator("#content-pack").select_option("water")
             expect(page.locator("#content-search [name=q]")).to_have_value("water")
+            if not page.locator("#offline-map-advanced").get_attribute("open") == "":
+                page.locator("#offline-map-advanced summary").click()
             page.locator("#region-preset").select_option("sc")
             expect(page.locator("#map-estimate [name=west]")).to_have_value("-83.4000")
             expect(page.locator("#map-estimate [name=east]")).to_have_value("-78.4000")

@@ -38,7 +38,7 @@ try:
     from .households import Households
     from .inventory import Inventory, InventoryError
     from .native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
-    from .map_downloads import MapDownloads, local_archives, map_archive_path
+    from .map_downloads import MapDownloads, local_archives, map_archive_path, pack_archive_name
     from .routing import route, RouteError
     from .waypoints import MapPlans
     from .routing_downloads import RoutingDownloads
@@ -54,7 +54,7 @@ except ImportError:
     from households import Households
     from inventory import Inventory, InventoryError
     from native_setup import prepare as prepare_native, validate as validate_native, SetupError as NativeSetupError
-    from map_downloads import MapDownloads, local_archives, map_archive_path
+    from map_downloads import MapDownloads, local_archives, map_archive_path, pack_archive_name
     from routing import route, RouteError
     from waypoints import MapPlans
     from routing_downloads import RoutingDownloads
@@ -68,6 +68,7 @@ if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0
     raise RuntimeError("Invalid AfterGrid source version")
 COOKIE = "aftergrid_session"
 TTL = 12 * 60 * 60
+SCHEDULE_INTERVAL = 30
 CATALOG = [
     ("kiwix", "Kiwix", "Offline knowledge", "Knowledge"),
     ("homebox", "Homebox", "Equipment, storage and QR labels", "Inventory"),
@@ -139,6 +140,7 @@ def create_app(data_dir=None):
     mutation_lock = asyncio.Lock()
     maintenance_path = data / "recovery-maintenance.json"
     schedules = BackupSchedules(data)
+    offline_request_path=data/"offline-map-request.json"
 
     def maintenance():
         try:
@@ -178,23 +180,107 @@ def create_app(data_dir=None):
         finally:
             con.close()
 
+    def offline_request():
+        if not offline_request_path.exists():return {"stage":"idle"}
+        return json.loads(offline_request_path.read_text())
+
+    def save_offline_request(value):
+        tmp=offline_request_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(value))
+        os.replace(tmp,offline_request_path)
+
+    def offline_active():
+        return offline_request().get("stage") in {"maps","routes","prepare","activate"}
+
+    def route_estimate_ready(r,token):
+        e=r.get("pack_storage_estimate") or r.get("storage_estimate") or {}
+        return (r.get("pack_token")==token or r.get("estimate_token")==token) and r["state"] in {"estimated","pack-estimated"} and e.get("graph_min_fits") and (e.get("pilot_fits") if r["state"]=="pack-estimated" else e.get("fits"))
+
+    def launch_offline_routes(token):
+        r=routing_data.status()
+        if not route_estimate_ready(r,token):raise ValueError("Navigation estimate or available storage changed")
+        if r["state"]=="pack-estimated":routing_data.download_pack(token)
+        else:routing_data.download(token)
+
+    def offline_worker(action):
+        code,jobs=call("/jobs")
+        if code!=200 or not isinstance(jobs,list) or any(j.get("module")=="routing" and j.get("state") in {"queued","running"} for j in jobs):
+            raise ValueError("Navigation application has an active operation")
+        code,result=call("/jobs",{"module":"routing","action":action})
+        if code!=202 or type(result.get("id")) is not int:raise ValueError("Could not start navigation preparation")
+        return result["id"]
+
+    def advance_offline_request():
+        job=offline_request()
+        stage=job.get("stage")
+        if stage not in {"maps","routes","prepare","activate"}:return
+        try:
+            if maintenance() is not None:raise ValueError("Maintenance started; review the remaining download again")
+            with content_admission(data):
+                if stage=="maps":
+                    r=maps.status()
+                    if r.get("pack_token")!=job["map_token"]:raise ValueError("Map operation changed")
+                    if r["state"] in {"estimating","downloading","verifying"}:return
+                    if r["state"]!="pack-complete":raise ValueError("Maps did not finish; retained maps are safe")
+                    if not job.get("route_token"):
+                        save_offline_request({**job,"stage":"complete","detail":"Maps downloaded and verified"});return
+                    launch_offline_routes(job["route_token"])
+                    save_offline_request({**job,"stage":"routes","detail":"Downloading navigation data"});return
+                r=routing_data.status()
+                if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")
+                if stage=="routes":
+                    if r["state"] in {"estimating","downloading","verifying"}:return
+                    if r["state"]!="complete" or not r.get("verified_dataset"):raise ValueError("Navigation download did not finish")
+                    target={"region.osm.pbf":"tiles","incoming.osm.pbf":"tiles-next"}.get(r.get("slot"))
+                    if target is None:raise ValueError("Navigation source unavailable")
+                    if r.get("graph_ready"):
+                        action="prepare-graph"
+                        if target==r["selected_slot"]:raise ValueError("Navigation selection changed")
+                    else:
+                        if target!="tiles" or r["selected_slot"]!="tiles":raise ValueError("Existing navigation needs attention before preparation")
+                        action="install"
+                    worker_id=offline_worker(action)
+                    save_offline_request({**job,"stage":"prepare","worker_id":worker_id,"target":target,"detail":"Preparing offline directions"});return
+                code,jobs=call("/jobs")
+                if code!=200 or not isinstance(jobs,list):raise ValueError("Navigation preparation status unavailable")
+                worker=next((j for j in jobs if j.get("id")==job["worker_id"] and j.get("module")=="routing"),None)
+                if not worker:raise ValueError("Navigation preparation status unavailable")
+                if worker["state"] in {"queued","running"}:return
+                if worker["state"]!="succeeded":raise ValueError("Navigation preparation did not finish; existing data retained")
+                # Read graph proof after the worker reports success, not before.
+                r=routing_data.status()
+                if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")
+                proof=next((p for p in r.get("verified_graph_sources",[]) if p.get("slot")==job["target"] and p.get("source_slot")==r.get("slot")),None)
+                if not proof:raise ValueError("Prepared navigation could not be verified")
+                if stage=="prepare" and r["selected_slot"]!=job["target"]:
+                    worker_id=offline_worker("activate-graph" if job["target"]=="tiles-next" else "rollback-graph")
+                    save_offline_request({**job,"stage":"activate","worker_id":worker_id,"detail":"Starting offline directions"});return
+                if r["selected_slot"]!=job["target"] or not r.get("graph_ready"):raise ValueError("Navigation activation could not be verified")
+                save_offline_request({**job,"stage":"complete","detail":"Offline navigation prepared and started"})
+        except (OSError,ValueError,KeyError,TypeError,WorkerUnavailable) as exc:
+            save_offline_request({**job,"stage":"failed","detail":str(exc)[:240]})
+
     async def schedule_loop(stop):
         # Only the existing single-process portal admits managed work.
         while not stop.is_set():
             try:
-                await asyncio.wait_for(stop.wait(),timeout=30)
+                await asyncio.wait_for(stop.wait(),timeout=SCHEDULE_INTERVAL)
                 break
             except asyncio.TimeoutError:
                 pass
             async with mutation_lock:
                 try:
-                    if maintenance() is None:
+                    await asyncio.to_thread(advance_offline_request)
+                except (OSError,ValueError,TypeError,KeyError):
+                    pass
+                try:
+                    if maintenance() is None and not offline_active():
                         await asyncio.to_thread(schedules.tick,call,maintenance_idle)
                 except (HTTPException,WorkerUnavailable,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     # Fail closed; never schedule on a corrupt file or busy host.
                     pass
                 try:
-                    if maintenance() is None:
+                    if maintenance() is None and not offline_active():
                         await asyncio.to_thread(auto_updates.tick,db,call,maintenance_idle)
                 except (HTTPException,WorkerUnavailable,OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                     pass
@@ -236,6 +322,8 @@ def create_app(data_dir=None):
         comms.init()
         maps.start()
         routing_data.start()
+        if offline_active():
+            save_offline_request({**offline_request(),"stage":"failed","detail":"Interrupted by restart; completed content is retained"})
         stop_schedules=asyncio.Event()
         scheduler=None if recovery_core_only or recovery_offline else asyncio.create_task(schedule_loop(stop_schedules))
         try:
@@ -275,6 +363,8 @@ def create_app(data_dir=None):
                 controls={"/api/admin/recovery-maintenance/begin","/api/admin/recovery-maintenance/seal","/api/admin/recovery-maintenance/release","/api/admin/core-update/claim","/api/admin/core-update/apply"}
                 auth=path in {"/api/login","/api/logout"}
                 permitted=not active or auth or path in controls
+                offline_conflict=permitted and offline_active() and (path.startswith("/api/admin/maps/") or path.startswith("/api/admin/routing-data/") or path in {"/api/admin/geography/routing-estimate","/api/admin/geography/routing-pack-estimate"} or path.startswith("/api/admin/modules/routing/"))
+                if offline_conflict:permitted=False
                 if active and active.get("phase")=="capturing" and (backup_post or (path=="/api/admin/backups/protected-snapshot" and not restricted)):
                     permitted=maintenance_owner(request,active)
                 if active and active.get("phase") in {"updating","invalid"}:
@@ -282,7 +372,7 @@ def create_app(data_dir=None):
                     # Only the host updater may reconcile the persistent marker.
                     permitted=False
                 if not permitted:
-                    response=JSONResponse({"detail":"Recovery maintenance active; operation disabled"},status_code=409)
+                    response=JSONResponse({"detail":"Offline download active; operation disabled" if offline_conflict else "Recovery maintenance active; operation disabled"},status_code=409)
                 else:
                     response=await call_next(request)
         else:
@@ -1367,7 +1457,11 @@ def create_app(data_dir=None):
             filtered,unknown=geographic_index.viewport_rows(rows,bounds["geometry"] if bounds else {},viewport)
         found=geographic_index.search(filtered,q,offset,limit)
         presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
+        installed_maps={item["name"]:item["coverage"]["state"] for item in local_archives(maps.content,maps.read())}
+        for preset in presets:
+            for row in preset["members"]:row["local_map_state"]=installed_maps.get(pack_archive_name(row["id"]),"missing")
         for row in found["regions"]:
+            row["local_map_state"]=installed_maps.get(pack_archive_name(row["id"]),"missing")
             options=region_presets.pack_options(rows,row["id"],presets)
             row["pack_names"]=[p["name"] for p in options["presets"]]
             row["broader_region_names"]=[p["name"] for p in options["broader_regions"]]
@@ -1389,7 +1483,12 @@ def create_app(data_dir=None):
         require_admin(request)
         try:
             geographic_index.identifier(id)
-            return region_presets.pack_options(geography_rows(),id)
+            options=region_presets.pack_options(geography_rows(),id)
+            installed={item["name"]:item["coverage"]["state"] for item in local_archives(maps.content,maps.read())}
+            candidates=[options["region"],*options["broader_regions"],*(m for p in options["presets"] for m in p["members"])]
+            if options["individual"]:candidates.append(options["individual"])
+            for row in candidates:row["local_map_state"]=installed.get(pack_archive_name(row["id"]),"missing")
+            return options
         except ValueError as exc:
             raise HTTPException(400,str(exc)) from None
 
@@ -1397,7 +1496,11 @@ def create_app(data_dir=None):
     def geography_presets(request: Request):
         require_admin(request)
         rows=geography_rows()
-        return {"presets":[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]}
+        presets=[region_presets.resolve_preset(rows,key) for key in region_presets.PRESETS]
+        installed={item["name"]:item["coverage"]["state"] for item in local_archives(maps.content,maps.read())}
+        for preset in presets:
+            for row in preset["members"]:row["local_map_state"]=installed.get(pack_archive_name(row["id"]),"missing")
+        return {"presets":presets}
 
     class GeographicSelection(BaseModel):
         regions: list[str] = Field(min_length=1,max_length=32)
@@ -1460,10 +1563,10 @@ def create_app(data_dir=None):
             if row is None:
                 raise ValueError("Choose an available catalog region")
             with content_admission(data):
-                routing_data.estimate_catalog(row)
+                token=routing_data.estimate_catalog(row)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
-        return {"queued":True}
+        return {"queued":True,"estimate_token":token}
 
     class CatalogRoutingPackEstimate(BaseModel):
         regions: list[str] = Field(min_length=2,max_length=4)
@@ -1481,10 +1584,10 @@ def create_app(data_dir=None):
             if len(regions)!=len(ids):
                 raise ValueError("Remove duplicate routing regions")
             with content_admission(data):
-                routing_data.estimate_pack(regions)
+                token=routing_data.estimate_pack(regions)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
-        return {"queued":True}
+        return {"queued":True,"estimate_token":token}
 
     class RoutingPackConfirmation(BaseModel):
         token: str = Field(min_length=32,max_length=32)
@@ -1496,6 +1599,17 @@ def create_app(data_dir=None):
         try:
             with content_admission(data):
                 routing_data.download_pack(payload.token)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from None
+        return {"queued":True}
+
+    @api.post("/api/admin/routing-data/confirm",status_code=202)
+    def routing_confirm(payload: RoutingPackConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                routing_data.download(payload.token)
         except (ValueError,OSError) as exc:
             raise HTTPException(409,str(exc)) from None
         return {"queued":True}
@@ -1531,13 +1645,13 @@ def create_app(data_dir=None):
         return {"queued":True}
 
     class MapEstimate(BaseModel):
-        build: str = Field(min_length=8,max_length=8)
+        build: str | None = Field(default=None,min_length=8,max_length=8)
         bbox: list[float] = Field(min_length=4,max_length=4)
         zoom: int = Field(ge=0,le=15)
         archive: str = Field(default="region.pmtiles",max_length=80)
 
     class MapPackEstimate(BaseModel):
-        build: str = Field(min_length=8,max_length=8)
+        build: str | None = Field(default=None,min_length=8,max_length=8)
         zoom: int = Field(ge=0,le=15)
         regions: list[str] = Field(min_length=1,max_length=12)
 
@@ -1550,16 +1664,26 @@ def create_app(data_dir=None):
             with db() as con:
                 catalog=geographic_index.cached(con)
                 saved=geographic_index.cached_boundaries(con)
-            if not catalog or not saved:
-                raise ValueError("Refresh the region catalog and boundaries first")
+            if not catalog:
+                raise ValueError("Region catalog unavailable. Search for the area again while online.")
+            # Validate the selected catalog IDs before accessing the provider.
+            region_presets.admit_pack(catalog["rows"],ids)
+            if not saved or any(ident not in saved["geometry"] for ident in ids):
+                try:geographic_index.refresh_boundaries(db)
+                except (ValueError,OSError,sqlite3.Error):
+                    raise ValueError("Map boundaries temporarily unavailable. Try again when online.") from None
+                with db() as con:
+                    catalog=geographic_index.cached(con)
+                    saved=geographic_index.cached_boundaries(con)
+            if not catalog or not saved:raise ValueError("Map boundaries unavailable. Try again when online.")
             chosen=region_presets.admit_pack(catalog["rows"],ids,saved["geometry"])
             regions=[{"id":row["id"],"name":row["name"],
                       "bbox":saved["geometry"][row["id"]]["bbox"]} for row in chosen]
             with content_admission(data):
-                maps.estimate_pack(payload.build,payload.zoom,regions)
+                token=maps.estimate_pack(payload.build,payload.zoom,regions)
         except (ValueError,OSError) as exc:
             raise HTTPException(400,str(exc)) from None
-        return {"queued":True}
+        return {"queued":True,"pack_token":token}
 
     class MapPackConfirmation(BaseModel):
         token: str = Field(min_length=32,max_length=32)
@@ -1575,10 +1699,51 @@ def create_app(data_dir=None):
             raise HTTPException(409,str(exc)) from None
         return {"queued":True}
 
+    class OfflineDownloadConfirmation(BaseModel):
+        map_token: str | None = Field(default=None,min_length=32,max_length=32)
+        route_token: str | None = Field(default=None,min_length=32,max_length=32)
+
+    @api.post("/api/admin/maps/offline-download",status_code=202)
+    def offline_download(payload: OfflineDownloadConfirmation,request: Request):
+        require_admin(request)
+        same_origin(request)
+        try:
+            with content_admission(data):
+                if offline_active():raise ValueError("An offline download is already running")
+                mt,rt=payload.map_token,payload.route_token
+                if not mt and not rt:raise ValueError("Choose maps or navigation")
+                m,r=maps.status(),routing_data.status()
+                me=m.get("pack_storage_estimate") or {}
+                re_=r.get("pack_storage_estimate") or r.get("storage_estimate") or {}
+                if mt and (m.get("pack_token")!=mt or m["state"]!="pack-estimated" or not me.get("fits")):
+                    raise ValueError("Map estimate or available storage changed")
+                if rt and not route_estimate_ready(r,rt):raise ValueError("Navigation estimate or available storage changed")
+                if mt and rt:
+                    route_ids=[row["id"] for row in r.get("pack_items",[])] or [r.get("catalog_id") or r.get("region")]
+                    if set(route_ids)!={row["id"] for row in m["pack_items"]}:raise ValueError("Maps and navigation must cover the same selected areas")
+                    if os.stat(maps.content).st_dev==os.stat(routing_data.content).st_dev:
+                        required=max(me["required_free_bytes"],me["archive_bytes"]+re_["graph_min_free_now_bytes"])
+                        if min(m["free_bytes"],r["free_bytes"])<required:raise ValueError("Not enough storage for both maps and navigation")
+                if rt:
+                    code,jobs=call("/jobs")
+                    if code!=200 or not isinstance(jobs,list) or any(j.get("module")=="routing" and j.get("state") in {"queued","running"} for j in jobs):
+                        raise ValueError("Navigation application has an active operation or is unavailable")
+                job={"stage":"maps" if mt else "routes","map_token":mt,"route_token":rt,"detail":"Downloading maps" if mt else "Downloading navigation data"}
+                save_offline_request(job)
+                try:
+                    if mt:maps.download_pack(mt)
+                    else:launch_offline_routes(rt)
+                except (OSError,ValueError,KeyError,TypeError):
+                    save_offline_request({**job,"stage":"failed","detail":"Download could not start"})
+                    raise
+        except (ValueError,OSError,KeyError,TypeError,WorkerUnavailable) as exc:
+            raise HTTPException(409,str(exc)) from None
+        return {"queued":True}
+
     @api.get("/api/admin/maps")
     def map_status(request: Request):
         require_admin(request)
-        return maps.status()
+        return {**maps.status(),"offline_request":offline_request()}
 
     @api.post("/api/admin/maps/estimate",status_code=202)
     def map_estimate(payload: MapEstimate,request: Request):
@@ -1930,6 +2095,7 @@ def create_app(data_dir=None):
             code,rows=call("/jobs")
             if code!=200 or not isinstance(rows,list) or any(r["state"] in {"queued","running"} for r in rows):
                 raise ValueError("Worker jobs active or unavailable")
+            if offline_active():raise ValueError("Offline download active")
             with content_admission(data):
                 with sqlite3.connect(data/"downloads.sqlite3",timeout=3) as con:
                     if con.execute("SELECT 1 FROM downloads WHERE state IN ('queued','downloading','verifying','indexing') LIMIT 1").fetchone():
