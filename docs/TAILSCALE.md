@@ -113,6 +113,18 @@ Both runs used an existing tailnet and candidate `05a81e5`. A live
 unauthorized-client test, explicit CSRF checks, and the remaining isolated
 release acceptance checks are still open.
 
+## Marketplace discovery
+
+The development candidate exposes Tailscale in Marketplace Applications only
+when the installed core reports the fixed native module as installable and
+administrator-only. The listing opens the existing application setup and
+management controls; it does not download executable Marketplace definitions
+or enroll automatically. Discovery works from local module metadata, even
+without a downloaded catalog. Installation and enrollment still need internet.
+
+This is a draft integration, not a production listing. Verify the browser
+journey and complete release acceptance before publishing a compatible core.
+
 ## Identity and recovery
 
 The module's private named volume is retained by normal Compose stop,

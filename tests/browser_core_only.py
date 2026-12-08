@@ -312,13 +312,17 @@ def main():
                         "community_review":{"version":"1.0.0","license":"MIT","source":"https://github.com/example/fixture"}}
                     unreviewed={**reviewed,"id":"community-unreviewed","name":"Unreviewed fixture"}
                     unreviewed.pop("community_review")
-                    page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed]))
+                    planned_tailscale={"id":"tailscale","name":"Tailscale","category":"Communications",
+                        "description":"Private remote access","port":None,"installable":False,
+                        "status":"planned","admin_only":True}
+                    page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed,planned_tailscale]))
                     page.locator('[data-ag-section="apps"]').click()
                     page.locator('[data-ag-section="marketplace"]').click()
                     page.locator("#marketplace-search").fill("")
                     page.locator("#marketplace-category").select_option("application")
                     expect(page.locator("#marketplace-list")).to_contain_text("Reviewed fixture app")
                     expect(page.locator("#marketplace-list")).not_to_contain_text("Unreviewed fixture")
+                    expect(page.locator("#marketplace-list")).not_to_contain_text("Tailscale")
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
                     page.locator("#marketplace-list").get_by_role("button",name="View application").click()
                     expect(page.locator("#ag-app-detail-name")).to_contain_text("Reviewed fixture app")
@@ -336,13 +340,22 @@ def main():
                         assert route.request.method=="POST"
                         connection_calls.append(route.request.method)
                         route.fulfill(json=connection)
+                    tailscale["status"]="not installed"
                     page.route("**/api/modules",lambda route:route.fulfill(json=[tailscale]))
                     page.route("**/api/admin/tailscale/status",tailscale_connection)
-                    page.locator("#ag-app-back").click()
-                    page.locator("#ag-catalog-refresh").click()
+                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    page.locator("#marketplace-category").select_option("application")
+                    listing=page.locator("#marketplace-list")
+                    expect(listing).to_contain_text("Tailscale")
+                    listing.get_by_role("button",name="Set up Tailscale").click()
+                    expect(page.locator("#ag-app-detail-name")).to_contain_text("Tailscale")
+                    expect(page.locator("#app-tailscale").get_by_role("button",name="install",exact=True)).to_be_visible()
+                    assert not connection_calls
+                    tailscale["status"]="running"
+                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    listing.get_by_role("button",name="Manage Tailscale").click()
                     card=page.locator("#app-tailscale")
                     expect(card).to_be_visible()
-                    card.get_by_role("button",name="View details for Tailscale",exact=True).click()
                     expect(card.get_by_role("link",name="Open application",exact=True)).to_have_count(0)
                     expect(card.get_by_role("button",name="Favorite Tailscale")).to_have_count(0)
                     card.get_by_role("button",name="Connect / check status").click()
