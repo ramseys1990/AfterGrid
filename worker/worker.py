@@ -2350,7 +2350,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 result = tailscale_status.read_native_status(command("tailscale"),
                     compose_env("tailscale"), include_login_url=True)
-                result["route"] = tailscale_status.read_route_preferences(command("tailscale"), compose_env("tailscale"), BIND, LAN_BIND)
+                if result["state"] == "unavailable" and cleanly_stopped("tailscale"):
+                    result = {"state": "stopped", "route": "unavailable"}
+                else:
+                    result["route"] = tailscale_status.read_route_preferences(
+                        command("tailscale"), compose_env("tailscale"), BIND, LAN_BIND)
                 try:
                     result["appliance_route"] = tailscale_status.appliance_route(BIND, LAN_BIND)
                 except ValueError:

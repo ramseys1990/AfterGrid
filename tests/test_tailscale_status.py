@@ -134,5 +134,39 @@ class NativeRouteMutationTest(unittest.TestCase):
         self.assertIn("--advertise-routes=", run.call_args_list[0].args[0])
 
 
+class ComposeLifecycleStatusTest(unittest.TestCase):
+    def test_unavailable_native_status_checks_for_a_clean_stop(self):
+        from worker import worker
+
+        handler = object.__new__(worker.Handler)
+        handler.path = "/tailscale/status"
+        handler.send_json = lambda status, result: (status, result)
+
+        for compose_state, exit_code, expected in (
+            ("exited", 0, "stopped"),
+            ("exited", 1, "unavailable"),
+            ("running", 0, "unavailable"),
+            (None, None, "unavailable"),
+        ):
+            with self.subTest(compose_state=compose_state, exit_code=exit_code):
+                output = json.dumps([] if compose_state is None else [
+                    {"State": compose_state, "ExitCode": exit_code},
+                ])
+                with (patch.multiple(worker, RECOVERY_CORE_ONLY=False, RECOVERY_OFFLINE=False),
+                      patch.object(worker, "catalog", return_value={"tailscale": {}}),
+                      patch.object(worker, "command", return_value=[]),
+                      patch.object(worker, "compose_env", return_value={}),
+                      patch.object(worker, "compose_read", return_value=output),
+                      patch.object(worker.tailscale_status, "read_native_status",
+                                   return_value={"state": "unavailable"}),
+                      patch.object(worker.tailscale_status, "read_route_preferences",
+                                   return_value="unavailable") as prefs):
+                    status, data = handler.do_GET()
+                    self.assertEqual(status, 200)
+                    self.assertEqual(data["state"], expected)
+                    if expected == "stopped":
+                        prefs.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
