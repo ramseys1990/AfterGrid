@@ -171,6 +171,19 @@ echo native_processes_mapping_openssl=$openssl
             prefs = dc("exec", "-T", "tailscale", "tailscale", "debug", "prefs")
             assert project_route_preferences(prefs.stdout, address, address) == "disabled"
             print("PASS: disconnected startup, no enrollment, restricted container, stop/recreate and volume reuse")
+            # Normal uninstall removes the Compose project, not its state volume.
+            dc("down", "--timeout", "10", timeout=60)
+            assert not dc("ps", "-a", "-q").stdout.strip(), "Removed project still has containers"
+            assert run(["docker", "volume", "inspect", state_name]).returncode == 0
+            dc("up", "-d", timeout=90)
+            third = inspect()
+            assert third["Id"] != second["Id"]
+            assert check_container(third) == state_name
+            dc("exec", "-T", "tailscale", "test", "-f", "/var/lib/tailscale/.smoke-marker")
+            check_status()
+            prefs = dc("exec", "-T", "tailscale", "tailscale", "debug", "prefs")
+            assert project_route_preferences(prefs.stdout, address, address) == "disabled"
+            print("PASS: disconnected uninstall/reinstall retains state and leaves routes disabled")
         finally:
             dc("down", "--volumes", "--timeout", "10", timeout=60)
 

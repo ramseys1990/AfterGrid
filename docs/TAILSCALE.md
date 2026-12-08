@@ -45,6 +45,11 @@ a blanket vulnerability waiver. The probes do not establish static linkage,
 later library loading, behavior after enrollment, or other architectures.
 Repeat the existing applicability probe during connected routing and review
 the exact release image/scan (including other findings) before publication.
+The [Dec 8 rescan](https://github.com/ramseys1990/AfterGrid/actions/runs/48160372171/job/147810941877)
+on `a837dcd` reported the same 7 HIGH occurrences, 11 MEDIUM and 10 LOW,
+with no CRITICAL. Both [native probes](https://github.com/ramseys1990/AfterGrid/actions/runs/48160372171/job/147810940603)
+again reported no OpenRC HTTP package/process and no native process mapping
+OpenSSL. Connected routing applicability is still unverified.
 Prefer an official patched image when available. Do not equate zero findings
 with safety or a successful scan with release approval. No new runtime
 service, scanner suppression, or production exposure is needed for this review.
@@ -122,8 +127,12 @@ management controls; it does not download executable Marketplace definitions
 or enroll automatically. Discovery works from local module metadata, even
 without a downloaded catalog. Installation and enrollment still need internet.
 
-This is a draft integration, not a production listing. Verify the browser
-journey and complete release acceptance before publishing a compatible core.
+The [browser regression](https://github.com/ramseys1990/AfterGrid/actions/runs/48160372144/job/147810941010)
+passed on `a837dcd`: an unavailable native module is not listed, setup opens
+its existing install control without enrollment, and management opens the
+running module. All seven workflows passed on that head. This is still a
+fixture-backed browser test, not an actual Marketplace install on an enrolled
+appliance. Complete release acceptance before publishing a compatible core.
 
 ## Identity and recovery
 
