@@ -392,3 +392,20 @@ def test_shipped_geographic_snapshot_is_valid():
     _,rows,bounds=g.validate_snapshot(meta,raw)
     assert len(rows)>100 and len(bounds)>100
     assert any(row["name"]=="South Carolina" and row["path"] for row in rows)
+
+
+def test_shipped_index_is_searchable_without_provider(tmp_path,monkeypatch):
+    def offline(*args,**kwargs):
+        raise OSError("Provider unavailable")
+    monkeypatch.setattr(g,"request_index",offline)
+    monkeypatch.setattr(g,"marketplace_snapshot",offline)
+    (tmp_path/"setup-token").write_text("token")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        saved=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert saved["catalog_origin"]=="bundled"
+        region=next(row for row in saved["regions"] if row["name"]=="South Carolina")
+        assert region["path"]
+        assert client.get(PATH+"/boundary",params={"id":region["id"]}).status_code==200
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==502
+        assert client.get(PATH,params={"q":"South Carolina"}).json()==saved
