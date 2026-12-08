@@ -50,6 +50,13 @@ jobs:
           getent ahosts download.geofabrik.de || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -4 -I https://download.geofabrik.de/index-v1-nogeom.json || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 -6 -I https://download.geofabrik.de/index-v1-nogeom.json || true
+      - name: Diagnose Protomaps metadata and retained build connectivity
+        if: matrix.kind != 'routing'
+        run: |
+          getent ahosts build-metadata.protomaps.dev build.protomaps.com || true
+          user_agent='AfterGrid map acquisition (https://github.com/ramseys1990/AfterGrid)'
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 --user-agent "$user_agent" -sS -o /dev/null -w 'Metadata HTTP %{http_code}\\n' https://build-metadata.protomaps.dev/builds.json || true
+          curl --disable --noproxy '*' --proto '=https' --connect-timeout 8 --max-time 15 --user-agent "$user_agent" --max-filesize 127 -r 0-126 -sS -o /dev/null -w 'Retained build HTTP %{http_code}\\n' https://build.protomaps.com/20260811.pmtiles || true
       - name: Acquire actual small independent provider regions
         env:
           KIND: ${{ matrix.kind }}

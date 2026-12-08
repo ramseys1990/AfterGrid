@@ -59,6 +59,8 @@ def test_invalid_index():
     with pytest.raises(ValueError):g.normalize({"type":"FeatureCollection","features":[]})
 
 def test_cache_and_admin_guards(tmp_path,monkeypatch):
+    # These tests start without a bundled snapshot to exercise the fallback path.
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     (tmp_path/"setup-token").write_text("token")
     calls=[]
     rows=g.normalize(fixture())
@@ -113,6 +115,8 @@ def test_boundary_validation():
     with pytest.raises(ValueError):g.boundaries(bad)
 
 def test_saved_boundary_api(tmp_path,monkeypatch):
+    # These tests start without a bundled snapshot to exercise the fallback path.
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     (tmp_path/"setup-token").write_text("token")
     rows=g.normalize(fixture())
     monkeypatch.setattr(g,"fetch",lambda *args:(rows,None,None))
@@ -207,6 +211,8 @@ def test_marketplace_snapshot_pinned_hash_and_native_validation(monkeypatch):
 
 
 def test_provider_outage_uses_marketplace_and_retains_newer_cache(tmp_path,monkeypatch):
+    # These tests start without a bundled snapshot to exercise the fallback path.
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     from datetime import datetime,timezone,timedelta
     rows=g.normalize(fixture())
     geometry=g.boundaries(geometry_fixture())
@@ -352,3 +358,37 @@ def test_weekly_geographic_refresh_keeps_cache_on_outage(tmp_path,monkeypatch):
     with db() as con:
         assert (g.cached(con),g.cached_boundaries(con))==original
         assert datetime.fromisoformat(con.execute("SELECT next_at FROM geographic_refresh").fetchone()[0])==now+timedelta(days=8)
+
+
+
+def test_map_pack_estimate_initializes_missing_boundaries(tmp_path,monkeypatch):
+    from core.map_downloads import MapDownloads
+    (tmp_path/"setup-token").write_text("token")
+    monkeypatch.setattr(g,"fetch",lambda *args:(g.normalize(fixture()),None,None))
+    calls=[]
+    def request(*args):
+        calls.append(args)
+        return geometry_fixture(),None,None
+    monkeypatch.setattr(g,"request_index",request)
+    estimates=[]
+    monkeypatch.setattr(MapDownloads,"estimate_pack",lambda self,build,zoom,regions:estimates.append((build,zoom,regions)) or "a"*32)
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==200
+        endpoint="/api/admin/maps/pack-estimate"
+        assert client.post(endpoint,json={"regions":["unknown"],"zoom":12},headers=ORIGIN).status_code==400
+        assert not calls
+        response=client.post(endpoint,json={"regions":["us/sc"],"zoom":12},headers=ORIGIN)
+        assert response.status_code==202,response.text
+        assert estimates==[(None,12,[{"id":"us/sc","name":"South Carolina","bbox":[-83,32,-79,35]}])]
+        assert len(calls)==1
+        assert client.post(endpoint,json={"regions":["us/sc"],"zoom":12},headers=ORIGIN).status_code==202
+        assert len(calls)==1
+
+
+def test_shipped_geographic_snapshot_is_valid():
+    meta=g.parse((g.BUNDLED_DIR/"snapshot.json").read_bytes(),4096)
+    raw=(g.BUNDLED_DIR/"index.json").read_bytes()
+    _,rows,bounds=g.validate_snapshot(meta,raw)
+    assert len(rows)>100 and len(bounds)>100
+    assert any(row["name"]=="South Carolina" and row["path"] for row in rows)
