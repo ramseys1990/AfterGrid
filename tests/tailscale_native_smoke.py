@@ -58,7 +58,7 @@ def main(*, online_login=False):
             env = dict(item.split("=", 1) for item in container["Config"]["Env"])
             assert env.get("TS_USERSPACE") == "true"
             assert env.get("TS_ACCEPT_DNS") == "false"
-            assert env.get("TS_ROUTES") == ""
+            assert env.get("TS_TAILSCALED_EXTRA_ARGS") == "--config=/run/aftergrid-tailscale.json"
             assert not env.get("TS_AUTHKEY")
             assert not env.get("TS_SERVE_CONFIG")
             assert env.get("TS_LOCAL_ADDR_PORT") == "127.0.0.1:9002"
@@ -159,7 +159,10 @@ echo native_processes_mapping_openssl=$openssl
                 assert project_route_preferences(prefs.stdout, address, address) == expected, "Native route preferences did not match request"
                 assert read_native_status(compose, os.environ)["state"] != "connected"
             print("PASS: isolated native host-route preference and withdrawal; no traffic or enrollment")
-            # Check persistent volume reuse across recreation, not identity restore.
+            # Leave a route preference in the network-isolated daemon before recreation.
+            dc(*route_arguments(address, address, enabled=True), timeout=20)
+            prefs = dc("exec", "-T", "tailscale", "tailscale", "debug", "prefs")
+            assert project_route_preferences(prefs.stdout, address, address) == "advertised"
             dc("exec", "-T", "tailscale", "touch", "/var/lib/tailscale/.smoke-marker")
             dc("stop", timeout=30)
             dc("up", "-d", "--force-recreate", timeout=90)
@@ -170,7 +173,7 @@ echo native_processes_mapping_openssl=$openssl
             check_status()
             prefs = dc("exec", "-T", "tailscale", "tailscale", "debug", "prefs")
             assert project_route_preferences(prefs.stdout, address, address) == "disabled"
-            print("PASS: disconnected startup, no enrollment, restricted container, stop/recreate and volume reuse")
+            print("PASS: disconnected recreation retains the volume and resets route preferences")
             # Normal uninstall removes the Compose project, not its state volume.
             dc("down", "--timeout", "10", timeout=60)
             assert not dc("ps", "-a", "-q").stdout.strip(), "Removed project still has containers"

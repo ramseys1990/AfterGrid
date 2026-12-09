@@ -8,7 +8,14 @@ Funnel, host networking, TUN device, exit node, imported route or DNS change.
 The initial remote access design advertises only the private IPv4 address
 already configured for the appliance's LAN portal (/32). Use the same LAN
 IPv4 URL remotely; the initial pilot does not configure DNS or a second
-portal origin. Reserve that address before enabling remote access. The draft sets native `TS_ROUTES` to an empty string so containerboot clears previously advertised routes after authentication on startup. Re-enable only after checking the current address and tailnet grants. This is not yet a verified fail-closed restart: the upstream daemon may load saved preferences before containerboot applies that reset. Revoke the old route in Tailscale before changing addresses, and test the entire restart window (including unexpected restart) with denied traffic before release. A /32
+portal origin. Reserve that address before enabling remote access. The daemon
+loads an empty route list from its native startup configuration before it can
+connect. The setting remains unlocked so an administrator can explicitly request
+the route after checking the address and tailnet grants. Revoke the old route in
+Tailscale before changing addresses. An enrolled rehearsal on a private Headscale
+network retained the device identity and cleared saved route preferences. A
+previously approved route still needs an end-to-end traffic check throughout
+an unexpected restart. A /32
 limits destination addresses, **not ports**. Tailnet grants are additive;
 an existing broad allow rule may make a new narrow grant ineffective.
 AfterGrid does not read or modify tailnet policy and cannot certify its
