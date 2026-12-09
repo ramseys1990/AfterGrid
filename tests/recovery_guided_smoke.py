@@ -303,6 +303,9 @@ def main(fixture,exported=None):
         def run(argv,*args,timeout=180):
             return subprocess.run([*argv,*args],check=True,capture_output=True,timeout=timeout).stdout
         def cleanup_modules():
+            # The disposable Tailscale source volume must never be reused by the replacement.
+            # This test starts on an exclusive empty daemon and owns this exact project.
+            run(["docker","compose","-p","aftergrid-tailscale","-f",str(original/"modules/tailscale/compose.yaml")],"down","-v")
             # Only fixed, reviewed project/service labels in this exclusive CI fixture.
             for ident in ("kiwix","kopia"):
                 ids=assets.docker("ps","--all","--quiet","--filter","label=com.docker.compose.project=aftergrid-"+ident).splitlines()
@@ -793,10 +796,26 @@ def main(fixture,exported=None):
                     assert call(other,"/api/admin/backups/core/snapshot",{"confirmed":True},409)["detail"]
                     assert call(old,"/api/admin/households",{"name":"Must be blocked"},409)["detail"]
                 return result
+            # Install the official native image without enrollment. A marker in its
+            # private volume stands in for local device state; no real identity is used.
+            post_job(old,"/api/admin/modules/tailscale/install")
+            ts= recover.source_containers(original)["tailscale"]["id"]
+            assets.docker("exec",ts,"touch","/var/lib/tailscale/.recovery-ci-marker")
+            assert call(old,"/api/admin/tailscale/status",{})["state"]!="connected"
             repository=original/"backups"
             package=(exported if exported is not None else tmp)/"package"
-            packed=recover.create_package(capture_call,original,package,["kiwix"],password,job_timeout=240)
-            assert recover.verify_package(package)==packed and packed["omitted_captured"]==[]
+            try:
+                recover.create_package(capture_call,original,package,["kiwix"],password,job_timeout=240)
+            except ValueError as exc:
+                assert "tailscale" in str(exc).lower(), "Expected explicit Tailscale omission acknowledgement"
+            else:
+                raise AssertionError("Recovery accepted unacknowledged Tailscale omission")
+            assert not package.exists()
+            packed=recover.create_package(capture_call,original,package,["kiwix"],password,acknowledge_blocked=True,job_timeout=240)
+            assert recover.verify_package(package)==packed and packed["omitted_captured"]==["tailscale"]
+            assert "tailscale" in packed["blocked_recovery"]
+            assert recover.source_containers(original)["tailscale"]["id"]==ts
+            assets.docker("exec",ts,"test","-f","/var/lib/tailscale/.recovery-ci-marker")
             assert not (original/"recovery-source-restart.json").exists()
             assert all(row["state"]=="running" for row in recover.source_containers(original).values())
             # Wait for original source portal and reader to be available again.
@@ -818,7 +837,7 @@ def main(fixture,exported=None):
             # maintenance cannot change the restarted original repository.
             call(old,"/api/admin/recovery-maintenance/release",{"confirmed":True})
             assert not call(old,"/api/status")["recovery_maintenance"]
-            for ident in ("kiwix","kopia"):post_job(old,"/api/admin/modules/"+ident+"/stop")
+            for ident in ("kiwix","kopia","tailscale"):post_job(old,"/api/admin/modules/"+ident+"/stop")
             run(cmd,"stop")
             before=repository_digest(repository)
             assert before
@@ -852,7 +871,9 @@ def main(fixture,exported=None):
             with patch.object(assets,"import_images",reuse_exact_images):
                 report=recover.restore_package(root,package,password)
             assert report["guarded"] and not report["complete_recovery"] and report["repository_readonly"]
-            assert report["omitted_captured"]==[]
+            assert report["omitted_captured"]==["tailscale"]
+            assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-tailscale")
+            assert "aftergrid-tailscale_state" not in assets.docker("volume","ls","--format","{{.Name}}").splitlines()
             assert not call(old,"/api/status")["admin"]
             fresh=client()
             assert call(fresh,"/api/status")["recovery_core_only"]
@@ -876,6 +897,10 @@ def main(fixture,exported=None):
             recover.activate(root,bundle,inventory)
             status=call(fresh,"/api/status")
             assert status["recovery_offline"] and not status["recovery_core_only"]
+            assert call(fresh,"/api/admin/tailscale/status",{},409)["detail"]
+            assert call(fresh,"/api/admin/modules/tailscale/start",{},400)["detail"]
+            assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-tailscale")
+            print("Tailscale omitted from native recovery; source state retained, replacement has no identity volume.",flush=True)
             post_job(fresh,"/api/admin/modules/kiwix/stop")
             post_job(fresh,"/api/admin/modules/kiwix/start")
             assert reader_fixture()

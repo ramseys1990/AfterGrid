@@ -39,7 +39,8 @@ def main(folder):
     root=Path("/tmp/aftergrid-disconnected-target")
     if root.exists():raise RuntimeError("Replacement root must not exist")
     packed=recover.verify_package(package)
-    assert packed["selected"]==["kiwix"] and not packed["omitted_captured"]
+    assert packed["selected"]==["kiwix"] and packed["omitted_captured"]==["tailscale"]
+    assert "tailscale" in packed["blocked_recovery"]
     fixture=json.loads(recover.prep.read_private(folder/"acceptance.json",65536))
     # Actual native Docker archive load; no patched import or preloaded images.
     report=recover.restore_package(root,package,fixture["repository_password"])
@@ -60,6 +61,12 @@ def main(folder):
     recover.enable_backups(root,bundle,inventory)
     recover.activate(root,bundle,inventory)
     assert call(fresh,"/api/status")["recovery_offline"]
+    assert report["omitted_captured"]==["tailscale"]
+    assert call(fresh,"/api/admin/tailscale/status",{},409)["detail"]
+    assert call(fresh,"/api/admin/modules/tailscale/start",{},400)["detail"]
+    assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-tailscale")
+    assert "aftergrid-tailscale_state" not in assets.docker("volume","ls","--format","{{.Name}}").splitlines()
+    print("Disconnected replacement has no Tailscale identity or active module.",flush=True)
     post_job(fresh,"/api/admin/modules/kiwix/stop")
     post_job(fresh,"/api/admin/modules/kiwix/start")
     assert reader_fixture()

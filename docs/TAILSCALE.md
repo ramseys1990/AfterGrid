@@ -151,6 +151,17 @@ and compares the core and Kiwix container identities. It never enrolls or
 changes tailnet policy. Results are pending; this does not test connected
 routing or simulate a WAN outage.
 
+Both [PR](https://github.com/ramseys1990/AfterGrid/actions/runs/48200535550/job/147951418955)
+and [push](https://github.com/ramseys1990/AfterGrid/actions/runs/48200528828/job/147951396634)
+Linux smoke logs on `7e3f9c4` confirmed the native Marketplace and lifecycle
+step passed. Both full jobs later failed at DokuWiki setup (#244).
+
+The existing guided recovery and disconnected replacement drills now include
+an unenrolled Tailscale instance with a disposable volume marker. They require
+explicit omission acknowledgement, check source volume retention, and verify
+no replacement identity volume or offline module activation. Results are
+pending. These tests do not copy or enroll a real tailnet device.
+
 ## Identity and recovery
 
 The module's private named volume is retained by normal Compose stop,
