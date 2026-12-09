@@ -12,11 +12,11 @@ ORIGIN={"Origin":"http://testserver"}
 CREDS={"username":"admin","password":"disposable test password"}
 PATH="/api/admin/marketplace/content"
 
-def index(revision=1, previous=None, listed=True):
+def index(revision=1, previous=None, listed=True, *, core_max="1.4.0"):
     manifest={"schema_version":1,"id":"community.fixture.content","type":"content","version":"1.0.0",
         "name":"Fixture only","description":"Synthetic metadata","publisher":"Fixture","license":"CC-BY-SA-4.0",
         "source_url":"https://example.invalid/source","category":"knowledge","attribution":"Fixture attribution",
-        "region":"Global","languages":["eng"],"compatibility":{"content_api":1,"core_min":"0.8.26","core_max_exclusive":"1.3.0"},
+        "region":"Global","languages":["eng"],"compatibility":{"content_api":1,"core_min":"0.8.26","core_max_exclusive":core_max},
         "acquisition":{"kind":"kiwix-zim","mode":"exact","module":"kiwix","key":"/zim/wikipedia/fixture.zim",
                        "size_bytes":3,"sha256":"a"*64,"upstream_date":"2026-01-01"}}
     sha=c.digest(c.canonical(manifest))
@@ -71,13 +71,17 @@ def test_content_cache_and_recovery(tmp_path,monkeypatch):
         assert len(calls)==before
 
 def test_exact_selection_and_compatibility():
-    data=index()
+    data=index(core_max="1.3.0")
     row=data["catalog"]["packages"][0]
     manifest=row["manifest"]
     args=manifest["id"],manifest["version"],row["manifest_sha256"]
     assert mc.select(data,*args,"0.8.26-dev")==row
     assert mc.select(data,*args,"1.2.0")==row
     with pytest.raises(m.SelectionChanged):mc.select(data,*args,"1.3.0")
+    updated=index()
+    entry=updated["catalog"]["packages"][0]
+    assert mc.select(updated,entry["manifest"]["id"],entry["manifest"]["version"],entry["manifest_sha256"],"1.3.0")==entry
+    with pytest.raises(m.SelectionChanged):mc.select(updated,entry["manifest"]["id"],entry["manifest"]["version"],entry["manifest_sha256"],"1.4.0")
     with pytest.raises(m.SelectionChanged):mc.select(data,*args,"2.0.0")
     with pytest.raises(m.SelectionChanged):mc.select(data,*args[:2],"b"*64,"0.8.26-dev")
     with pytest.raises(m.SelectionChanged):mc.select(index(2,previous=data,listed=False),*args,"0.8.26-dev")
