@@ -1,6 +1,6 @@
 # Offline content: download, import and retain
 
-AfterGrid's marketplace lists reviewed content metadata; the native Library, Maps and Routing tools handle files. You can prepare resources while online and carry trusted files on USB or another local drive. USB/local import currently uses the installation's content folders, not a browser upload wizard. An administrator with filesystem access may need to assist. No terminal is required for routine online marketplace acquisition.
+AfterGrid's marketplace lists reviewed content metadata; the native Library, Maps and Routing tools handle files. You can prepare resources while online and carry trusted files on USB or another local drive. For a trusted standalone ZIM, use the Library's browser import. Maps and raw routing files still use the installation's content folders; an administrator with filesystem access may need to assist. No terminal is required for routine online marketplace acquisition.
 
 ## Download from the portal
 
@@ -8,6 +8,10 @@ AfterGrid's marketplace lists reviewed content metadata; the native Library, Map
 2. Open Market, refresh while online, review the listing and confirm a download. The official archive size and SHA-256 must match; follow progress under Resources > Downloads. Read through the native Kiwix reader after indexing.
 3. For a map or routing preset, first request an estimate, review the actual size and region, then confirm in the relevant Resources tab. Restart Maps to load a newly downloaded archive. Routing data and a prepared/active routing graph are different: install Routing to build a first graph, or explicitly prepare and switch a replacement through the native workflow.
 4. If a transfer fails, keep existing files. Retry the native Kiwix job with its retained partial and pinned metadata; map and routing jobs require a new estimate and confirmation (they do not promise partial-file resume). Do not remove a working graph or delete a working library just to retry.
+
+## Import a ZIM from your computer
+
+Sign in as administrator, start Kiwix, open Resources > Library, select a trusted `.zim` file and choose Import file. Keep the browser connected through upload and indexing. Existing files are not overwritten. The upload temporarily needs space on the core data disk as well as the final Library disk; on a shared disk allow room for both copies and the existing reserve. Once the Library reports the import complete, open Kiwix and read the expected content. Check the original publisher's checksum and license when available; local import does not confer Marketplace review or verify a publisher checksum. An interrupted transfer must be retried after checking the Library. Portable ZIP packages still use their existing import screen.
 
 ## Local or USB import (advanced administrator handoff)
 
