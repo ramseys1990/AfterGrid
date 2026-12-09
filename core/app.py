@@ -24,6 +24,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 # Explicit release-owned stateless recovery selection; empty until candidate approval.
@@ -1840,6 +1841,50 @@ def create_app(data_dir=None):
             raise HTTPException(503,"Local library operation failed; inspect content storage")
         except Exception:
             raise HTTPException(422,"Native library operation failed; archive retained")
+
+    # Only one private raw-file upload at a time. No Library/backup lock is
+    # held while waiting for a browser to send bytes.
+    zim_upload_lock=threading.Lock()
+
+    @api.post("/api/admin/content/import")
+    async def content_import(request: Request, name: str):
+        require_admin(request)
+        same_origin(request)
+        if not zim_upload_lock.acquire(blocking=False):
+            raise HTTPException(409,"Another Library upload is active")
+        try:
+            expected=int(request.headers.get("content-length","0"))
+            def check():
+                portable_local.check_zim_import(downloads,name,expected)
+                if not portable_ready():
+                    raise ValueError("Install and start Kiwix first")
+                reserve=portable_staging.RESERVE
+                same_disk=Path(data).stat().st_dev==downloads.content.stat().st_dev
+                required=expected*(2 if same_disk else 1)+reserve
+                if shutil.disk_usage(data).free<required:
+                    raise ValueError("Not enough temporary upload storage")
+            await run_in_threadpool(check)
+            received=0
+            with tempfile.TemporaryFile(dir=data) as source:
+                async for chunk in request.stream():
+                    received+=len(chunk)
+                    if received>expected:
+                        raise ValueError("Transfer exceeds declared size")
+                    await run_in_threadpool(source.write,chunk)
+                if received!=expected:
+                    raise ValueError("Transfer incomplete")
+                def publish():
+                    with content_admission(data):
+                        if not portable_ready():
+                            raise ValueError("Install and start Kiwix first")
+                        return portable_local.import_zim(downloads,source,name,expected)
+                return await run_in_threadpool(publish)
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)[:160]) from None
+        except (OSError,sqlite3.Error,ET.ParseError,subprocess.SubprocessError):
+            raise HTTPException(422,"Import failed; existing archives preserved") from None
+        finally:
+            zim_upload_lock.release()
 
     @api.get("/api/admin/content/local")
     def content_local(request: Request):
