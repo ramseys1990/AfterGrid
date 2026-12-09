@@ -95,8 +95,8 @@ def index_archive(directory, name):
     try:
         subprocess.run(["kiwix-manage",temp.name,"add",name],cwd=directory,check=True,timeout=120,capture_output=True)
         parsed=ET.parse(temp)
-        previous={b.get("id") for b in indexed_books(directory)}
-        current={b.get("id") for b in parsed.getroot().iter("book")}
+        previous={(b.get("id"),b.get("path","").removeprefix("./")) for b in indexed_books(directory)}
+        current={(b.get("id"),b.get("path","").removeprefix("./")) for b in parsed.getroot().iter("book")}
         if not previous <= current:
             raise ValueError("Native index would replace another entry")
         # Check the native output contains the expected local archive. Relative paths

@@ -1485,6 +1485,33 @@ async function refreshLocalContent(){
   if(!info.files.length){const p=document.createElement("p");p.textContent="No local ZIM files found.";root.append(p);}
 }
 $("local-content").addEventListener("click",()=>refreshLocalContent().catch(e=>{$("local-inventory").textContent=e.message;}));
+$("local-zim-import").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const file=$("local-zim-file").files[0],button=$("local-zim-submit"),message=$("local-zim-message"),progress=$("local-zim-progress");
+  if(!status?.admin||button.disabled||!file)return;
+  button.disabled=true;$("local-zim-file").disabled=true;
+  message.textContent="Uploading "+file.name+"…";progress.value=0;progress.hidden=false;
+  try{
+    await new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open("POST","/api/admin/content/import?"+new URLSearchParams({name:file.name}));
+      xhr.setRequestHeader("Content-Type","application/octet-stream");
+      xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=e.loaded/e.total*100;};
+      xhr.upload.onload=()=>{message.textContent="Checking and adding to Library…";progress.removeAttribute("value");};
+      xhr.onload=()=>{
+        let response;try{response=JSON.parse(xhr.responseText);}catch{}
+        if(xhr.status>=200&&xhr.status<300&&response?.name===file.name)resolve();
+        else reject(Error(typeof response?.detail==="string"?response.detail:"Import did not complete"));
+      };
+      xhr.onerror=xhr.onabort=()=>reject(Error("Connection interrupted; refresh the Library before retrying."));
+      xhr.send(file);
+    });
+    $("local-zim-file").value="";
+    message.textContent="Imported "+file.name+". Open Kiwix to read it.";
+    await refreshLocalContent().catch(()=>{message.textContent="Imported "+file.name+". Refresh local archives to see it.";});
+  }catch(e){message.textContent=e.message;}
+  finally{button.disabled=false;$("local-zim-file").disabled=false;progress.hidden=true;}
+});
 let contentQuery=null, contentOffset=0, contentBusy=false;
 async function searchContent(offset){
   if(contentBusy||!contentQuery||!status?.admin)return;

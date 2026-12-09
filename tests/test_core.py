@@ -630,3 +630,44 @@ def test_tailscale_route_requires_admin_origin_and_explicit_confirmation(tmp_pat
         assert calls == [("/tailscale/status", None),
                          ("/jobs", {"module":"tailscale","action":"enable-remote-access"}),
                          ("/jobs", {"module":"tailscale","action":"disable-remote-access"})]
+
+
+def test_raw_zim_upload_requires_admin_origin_and_ready_reader(tmp_path,monkeypatch):
+    from core import app as core_app, downloads
+    from xml.etree import ElementTree as ET
+    root=tmp_path/"kiwix";root.mkdir()
+    monkeypatch.setenv("AFTERGRID_KIWIX_CONTENT",str(root))
+    running=False
+    def worker(path,payload=None):
+        if path=="/modules":
+            return 200,[{"id":"kiwix","status":"running" if running else "stopped","dependencies":[]}]
+        raise core_app.WorkerUnavailable("fixture")
+    def index(directory,name):
+        tree=ET.ElementTree(ET.Element("library"))
+        ET.SubElement(tree.getroot(),"book",id="fixture",path=name)
+        tree.write(directory/"library.xml")
+    monkeypatch.setattr(core_app,"call",worker)
+    monkeypatch.setattr(downloads,"index_archive",index)
+    (tmp_path/"setup-token").write_text("token")
+    path="/api/admin/content/import?name=fixture.zim"
+    body=b"ZIM\x04fixture"
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post(path,content=body,headers=ORIGIN).status_code==401
+        setup={"username":"admin","password":"long test password","token":"token"}
+        assert client.post("/api/setup",json=setup,headers=ORIGIN).status_code==201
+        assert client.post(path,content=body).status_code==403
+        assert client.post(path,content=body,headers=ORIGIN).status_code==409
+        running=True
+        assert client.post(path,content=body,headers={"Origin":"http://other.test"}).status_code==403
+        assert client.post(path,content=body,headers={**ORIGIN,"Content-Length":str(len(body)+1)}).status_code==409
+        assert not list(root.iterdir())
+        assert client.post(path,content=b"nope",headers=ORIGIN).status_code==409
+        (tmp_path/"content-backup-job").write_text("123")
+        assert client.post(path,content=body,headers=ORIGIN).status_code==409
+        (tmp_path/"content-backup-job").unlink()
+        assert not list(root.iterdir())
+        assert client.post(path,content=body,headers=ORIGIN).json()=={"name":"fixture.zim","size_bytes":len(body)}
+        assert (root/"fixture.zim").read_bytes()==body
+        assert client.get("/api/admin/content/local").json()["files"][0]["indexed"]
+        assert client.post(path,content=body,headers=ORIGIN).status_code==409
+        assert (root/"fixture.zim").read_bytes()==body
