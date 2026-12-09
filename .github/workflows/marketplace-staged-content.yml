@@ -37,6 +37,13 @@ jobs:
             -v "$RUNNER_TEMP/m2-education:/fixture" \
             -v "$PWD/tests:/tests:ro" \
             aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py prepare-education /fixture
+      - name: Review all staged preparedness collections and install one representative pack
+        run: |
+          mkdir "$RUNNER_TEMP/m2-preparedness"
+          docker run --rm -e AFTERGRID_TEST_PREPAREDNESS_COLLECTIONS=1 --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-preparedness:/fixture" \
+            -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py prepare-preparedness /fixture
       - name: Clean disposable fixture
         if: always()
-        run: rm -rf "$RUNNER_TEMP/m2-staged" "$RUNNER_TEMP/m2-education"
+        run: rm -rf "$RUNNER_TEMP/m2-staged" "$RUNNER_TEMP/m2-education" "$RUNNER_TEMP/m2-preparedness"
