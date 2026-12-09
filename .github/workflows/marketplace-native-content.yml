@@ -10,11 +10,11 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        group: [starter, education]
+        group: [starter, education, preparedness-small, preparedness-garden-repair, preparedness-ready]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,12 +28,20 @@ jobs:
             -v "$RUNNER_TEMP/m2-content:/fixture" \
             -v "$PWD/tests/marketplace_native_content_smoke.py:/smoke.py:ro" \
             aftergrid-m2-native:smoke python /smoke.py prepare /fixture
-      - name: Restore and read all archives without any external network
+      - name: Restore representative archives without any external network
+        if: matrix.group == 'starter' || matrix.group == 'education'
         run: |
           docker run --rm --network none -e AFTERGRID_CONTENT_GROUP=${{ matrix.group }} --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-content:/fixture" \
             -v "$PWD/tests/marketplace_native_content_smoke.py:/smoke.py:ro" \
             aftergrid-m2-native:smoke python /smoke.py verify /fixture
+      - name: Read preparedness archives without any external network
+        if: startsWith(matrix.group, 'preparedness-')
+        run: |
+          docker run --rm --network none -e AFTERGRID_CONTENT_GROUP=${{ matrix.group }} --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-content:/fixture" \
+            -v "$PWD/tests/marketplace_native_content_smoke.py:/smoke.py:ro" \
+            aftergrid-m2-native:smoke python /smoke.py read /fixture
       - name: Remove disposable fixture
         if: always()
         run: rm -rf "$RUNNER_TEMP/m2-content"

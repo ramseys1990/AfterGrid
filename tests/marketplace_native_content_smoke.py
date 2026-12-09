@@ -36,11 +36,40 @@ EDUCATION=[
     ("/zim/wikipedia/wikipedia_en_physics_mini_2026-10.zim",53103685,
      "b7c409786d17cbaee9fb8d8baa9d7f9210747240d482cd98ba4b518796ff710c"),
 ]
-if os.environ.get("AFTERGRID_CONTENT_GROUP")=="education":
+# Official metadata verified in run 48320098922. Keep the optional
+# iFixit candidate out until its distribution review is complete.
+PREPAREDNESS={
+    "preparedness-small":[
+        ("/zim/stack_exchange/outdoors.stackexchange.com_en_all_2026-10.zim",141820374,
+         "73752057bd2253af6cf80c69caf0def158bcf378188f0fbc7ab8ed07bbbe9bc5"),
+        ("/zim/wikipedia/wikipedia_en_medicine_mini_2026-10.zim",174350854,
+         "c66f27274775870cec7e0c230c7e7626d367633b1f26c4a74499c249ddac0822"),
+        ("/zim/stack_exchange/sustainability.stackexchange.com_en_all_2026-10.zim",27687333,
+         "1516f252827b1409b7b55c1a44671e7e59b857bf2bb3732f3af62c996e40412f"),
+        ("/zim/stack_exchange/ham.stackexchange.com_en_all_2026-10.zim",77108284,
+         "cb8a0cd7ae0078279ace1cd2a05e60505aa2494c29e82dac1942bf4cd54fcf9c"),
+    ],
+    "preparedness-garden-repair":[
+        ("/zim/stack_exchange/gardening.stackexchange.com_en_all_2026-10.zim",933097375,
+         "8079b77ba40d830c31cdfa0e3f43a100e9d9488d856b10ffb3aca4e829594e6e"),
+        ("/zim/stack_exchange/mechanics.stackexchange.com_en_all_2026-10.zim",341672133,
+         "3b8790dcde480f466d0d55fae23941cdb1f06ff464a77168f27110f98d8eb923"),
+    ],
+    "preparedness-ready":[
+        ("/zim/zimit/ready.gov_en_all_2026-10.zim",2063895408,
+         "c88ce03db2a6dd855c1075d87abb6dceac678718e0dd3fa7912009469b9ca225"),
+    ],
+}
+GROUP=os.environ.get("AFTERGRID_CONTENT_GROUP","starter")
+if GROUP=="education":
     CANDIDATES=EDUCATION
+elif GROUP in PREPAREDNESS:
+    CANDIDATES=PREPAREDNESS[GROUP]
+elif GROUP!="starter":
+    raise ValueError("Unknown content test group")
 
 def wait_complete(manager):
-    deadline=time.monotonic()+420
+    deadline=time.monotonic()+(900 if GROUP in PREPAREDNESS else 420)
     while time.monotonic()<deadline:
         rows=manager.list()
         if any(row["state"]=="failed" for row in rows):
@@ -66,6 +95,8 @@ def prepare(root):
     content=root/"library"
     state.mkdir()
     content.mkdir()
+    started=time.monotonic()
+    free_before=shutil.disk_usage(content).free
     manager=Downloads(state,content)
     manager.start()
     try:
@@ -76,6 +107,12 @@ def prepare(root):
         assert_archives(content)
     finally:
         manager.close()
+    if GROUP in PREPAREDNESS:
+        print("Preparedness acquisition:",json.dumps({"group":GROUP,
+            "archive_bytes":sum(size for _,size,_ in CANDIDATES),
+            "free_before_bytes":free_before,"free_after_bytes":shutil.disk_usage(content).free,
+            "elapsed_seconds":round(time.monotonic()-started,1)}),flush=True)
+        return
     export=root/"export"
     export.mkdir()
     export_content_metadata(state,export)
@@ -157,4 +194,8 @@ if __name__=="__main__":
     root=Path(sys.argv[2]).resolve()
     if sys.argv[1]=="prepare":prepare(root)
     elif sys.argv[1]=="verify":verify(root)
+    elif sys.argv[1]=="read":
+        assert GROUP in PREPAREDNESS
+        read_offline(root/"library")
+        print("All reviewed preparedness archives readable without external network.",flush=True)
     else:raise SystemExit("prepare or verify required")

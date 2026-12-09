@@ -31,3 +31,19 @@ Sources: [Kiwix Zimit directory](https://lb.download.kiwix.org/zim/zimit/), [Sta
 4. Reuse representative backup/recovery and module lifecycle evidence under AGENTS.md. Repeat those tests only for changed mechanisms, formats, resource envelopes or relevant regressions, not routinely for each standard ZIM.
 
 The initial scope is a useful starting collection per topic, not an exhaustive library. No extra download engine, custom importer, content service or new dependency.
+
+## Metadata results and next checks
+
+All eight official metadata records passed in [run 48320098922](https://github.com/ramseys1990/AfterGrid/actions/runs/48320098922). The native test now pins the seven candidates below to their verified exact archive identities. iFixit (3,570,695,757 bytes) remains metadata-only pending licensing and larger-file review.
+
+| Archive | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `outdoors.stackexchange.com_en_all_2026-10.zim` | 141,820,374 | `73752057bd2253af6cf80c69caf0def158bcf378188f0fbc7ab8ed07bbbe9bc5` |
+| `wikipedia_en_medicine_mini_2026-10.zim` | 174,350,854 | `c66f27274775870cec7e0c230c7e7626d367633b1f26c4a74499c249ddac0822` |
+| `sustainability.stackexchange.com_en_all_2026-10.zim` | 27,687,333 | `1516f252827b1409b7b55c1a44671e7e59b857bf2bb3732f3af62c996e40412f` |
+| `ham.stackexchange.com_en_all_2026-10.zim` | 77,108,284 | `cb8a0cd7ae0078279ace1cd2a05e60505aa2494c29e82dac1942bf4cd54fcf9c` |
+| `gardening.stackexchange.com_en_all_2026-10.zim` | 933,097,375 | `8079b77ba40d830c31cdfa0e3f43a100e9d9488d856b10ffb3aca4e829594e6e` |
+| `mechanics.stackexchange.com_en_all_2026-10.zim` | 341,672,133 | `3b8790dcde480f466d0d55fae23941cdb1f06ff464a77168f27110f98d8eb923` |
+| `ready.gov_en_all_2026-10.zim` | 2,063,895,408 | `c88ce03db2a6dd855c1075d87abb6dceac678718e0dd3fa7912009469b9ca225` |
+
+Use separate runner groups for smaller references, gardening/vehicle repair, and Ready.gov. Record elapsed time and free disk before/after acquisition (not peak staging usage or minimum hardware guarantees). Verify native indexing and actual offline HTML with the existing reader. Do not copy the library or run per-archive recovery again. Source rights and suitability gates remain separate; a successful read does not establish medical authority or licensing clearance. Native tests are pending.
