@@ -28,10 +28,24 @@ PREPAREDNESS={
     "/zim/ifixit/ifixit_en_all_2025-12.zim": 4096 * 1024**2,
 }
 
+# New reference candidates; exact upstream identities must be verified.
+EXPANSION={
+    "/zim/zimit/based.cooking_en_all_2026-11.zim": 64 * 1024**2,
+    "/zim/zimit/nhs.uk_en_medicines_2026-09b.zim": 64 * 1024**2,
+    "/zim/zimit/100r.co_en_all_2026-11.zim": 256 * 1024**2,
+    "/zim/zimit/cd3wdproject.org_en_all_2026-11.zim": 768 * 1024**2,
+    "/zim/zimit/milneopentextbooks.org_en_all_2026-11.zim": 2048 * 1024**2,
+    "/zim/zimit/developer.mozilla.org_en_all_2026-11.zim": 768 * 1024**2,
+    "/zim/stack_exchange/cooking.stackexchange.com_en_all_2026-10.zim": 512 * 1024**2,
+    "/zim/stack_exchange/woodworking.stackexchange.com_en_all_2026-10.zim": 256 * 1024**2,
+    "/zim/stack_exchange/diy.stackexchange.com_en_all_2026-10.zim": 3072 * 1024**2,
+}
+
 def main(output,group="education"):
-    if group not in {"education","preparedness"}:
+    groups={"education":dict.fromkeys(KEYS,64*1024**2), "preparedness":PREPAREDNESS, "expansion":EXPANSION}
+    if group not in groups:
         raise ValueError("Unknown candidate group")
-    budgets=PREPAREDNESS if group=="preparedness" else dict.fromkeys(KEYS,64*1024**2)
+    budgets=groups[group]
     results=[]
     for key,limit in budgets.items():
         try:

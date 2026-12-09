@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python tests/marketplace_content_candidates.py "$RUNNER_TEMP/content-candidates.json" preparedness
+      - run: python tests/marketplace_content_candidates.py "$RUNNER_TEMP/content-candidates.json" expansion
       - uses: actions/upload-artifact@v4
         if: always()
         with:
