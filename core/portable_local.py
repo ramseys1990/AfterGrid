@@ -154,3 +154,59 @@ def import_local(con,manager,pack,*,reader_ready,fingerprint,confirmed):
         # No native download or Marketplace theme receipt is forged. The
         # imported objects are local data, not trusted online catalog entries.
         return {"items":results,"fingerprint":pack.fingerprint}
+
+def check_zim_import(manager, name, expected):
+    """Validate a trusted local archive destination without making a catalog receipt."""
+    name=d.safe_name(name)
+    if type(expected) is not int or not 0<expected<=d.LIMIT:
+        raise ValueError("Invalid ZIM size")
+    root=manager.content
+    if root.is_symlink() or not root.is_dir() or (root/".removed").is_symlink():
+        raise ValueError("Library storage unavailable")
+    target=root/name
+    for path in (target,root/(name+".part"),root/".removed"/name):
+        if path.exists() or path.is_symlink():
+            raise ValueError("An archive with this name already exists; inspect Library")
+    with manager.db() as con:
+        if con.execute("SELECT 1 FROM downloads WHERE name=?",(name,)).fetchone():
+            raise ValueError("An existing download uses this filename; inspect Library")
+    if d.matching_books(root,name):
+        raise ValueError("An existing Library entry uses this filename")
+    if shutil.disk_usage(root).free<expected+d.RESERVE:
+        raise ValueError("Not enough Library storage")
+    return target
+
+def import_zim(manager, source, name, expected):
+    """Publish a completed private upload using the same native index as downloads.
+
+    Caller holds content backup admission. Only the final copy and index are
+    serialized against Library operations; the private browser upload is not.
+    """
+    with library_lock(manager):
+        target=check_zim_import(manager,name,expected)
+        source.seek(0,os.SEEK_END)
+        if source.tell()!=expected:
+            raise ValueError("Transfer incomplete")
+        source.seek(0)
+        if source.read(4)!=b"ZIM\x04":
+            raise ValueError("Not a ZIM archive")
+        source.seek(0)
+        fd,tmp=tempfile.mkstemp(prefix=".local-zim-",suffix=".pending",dir=manager.content)
+        temp=Path(tmp)
+        linked=False
+        try:
+            with os.fdopen(fd,"wb") as out:
+                shutil.copyfileobj(source,out,1024*1024)
+                out.flush();os.fsync(out.fileno())
+            if temp.stat().st_size!=expected:
+                raise ValueError("Transfer incomplete")
+            temp.chmod(0o644)
+            os.link(temp,target);linked=True
+            d.index_archive(manager.content,target.name)
+        except Exception:
+            if linked and not d.matching_books(manager.content,target.name):
+                target.unlink(missing_ok=True)
+            raise
+        finally:
+            temp.unlink(missing_ok=True)
+        return {"name":target.name,"size_bytes":expected}
