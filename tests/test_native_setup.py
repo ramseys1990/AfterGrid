@@ -259,6 +259,9 @@ def test_portal_refuses_shared_or_busy_module(tmp_path, monkeypatch):
     ("/install.php",{"d[password]":"private-test-password"},"installer submit"),
     ("/doku.php?do=admin&page=acl",None,"ACL verification"),
     ("/doku.php?do=admin&page=config",None,"configuration verification"),
+    ("/doku.php",{"do":"login","p":"private-test-password"},"login submit"),
+    ("/doku.php",[("config[updatecheck]","0"),("sectok","private-test-token")],"configuration submit"),
+    ("/doku.php",{"do":"logout","sectok":"private-test-token"},"logout submit"),
 ])
 def test_notes_transport_failure_is_stage_specific_and_never_replays(monkeypatch,path,body,stage):
     import urllib.error

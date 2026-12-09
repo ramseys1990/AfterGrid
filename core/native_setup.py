@@ -104,9 +104,18 @@ class NativeClient:
                     "/doku.php?id=aftergrid:access-check": "anonymous access verification",
                     "/doku.php": "native form submit",
                 }
+                stage = stages.get(path, "request")
+                if path == "/doku.php" and form and payload is not None:
+                    fields = dict(payload)
+                    if fields.get("do") == "login":
+                        stage = "login submit"
+                    elif fields.get("do") == "logout":
+                        stage = "logout submit"
+                    elif "config[updatecheck]" in fields:
+                        stage = "configuration submit"
                 cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
                 kind = "timeout" if isinstance(cause, TimeoutError) else "connection or response unavailable"
-                raise SetupError("DokuWiki " + stages.get(path, "request") + ": " + kind +
+                raise SetupError("DokuWiki " + stage + ": " + kind +
                     ". Keep it local-only; verify existing credentials before retrying setup.") from None
             raise SetupError("Native application unavailable. Check its status and try again.") from None
         with response:
