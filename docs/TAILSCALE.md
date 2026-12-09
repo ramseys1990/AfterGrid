@@ -134,6 +134,16 @@ running module. All seven workflows passed on that head. This is still a
 fixture-backed browser test, not an actual Marketplace install on an enrolled
 appliance. Complete release acceptance before publishing a compatible core.
 
+## Disconnected lifecycle and shared updater
+
+All eight workflows passed on `82535c7`. The [native smoke log](https://github.com/ramseys1990/AfterGrid/actions/runs/48187415548/job/147906025261)
+confirms Compose removal and reinstall retained the state volume and marker,
+with no enrolled node or advertised route. This does not establish enrolled
+restart behavior. Shared updater regression coverage now also exercises the
+fixed Tailscale publisher, pull and recreate failures, and refusal to capture
+device identity through the optional backup control. These new updater tests
+are pending and use fixtures, not a real upstream upgrade.
+
 ## Identity and recovery
 
 The module's private named volume is retained by normal Compose stop,

@@ -7,6 +7,7 @@ from worker import worker as w
 @pytest.mark.parametrize("ident,reference,version,target",[
     ("grocy","lscr.io/linuxserver/grocy:v4.7.1-ls352","4.7.1-ls353","lscr.io/linuxserver/grocy:v4.7.1-ls353"),
     ("homebox","ghcr.io/sysadminsmedia/homebox:0.27.1","0.28.0","ghcr.io/sysadminsmedia/homebox:0.28.0"),
+    ("tailscale","ghcr.io/tailscale/tailscale:v1.106.4@sha256:"+"a"*64,"1.106.5","ghcr.io/tailscale/tailscale:v1.106.5"),
 ])
 @pytest.mark.parametrize("backup",[False,True])
 @pytest.mark.parametrize("failure",[None,"pull","backup","up"])
@@ -36,6 +37,16 @@ def test_shared_update(tmp_path,monkeypatch,ident,reference,version,target,backu
     monkeypatch.setattr(w,"run",run)
     monkeypatch.setattr(w,"snapshot_application",capture)
     monkeypatch.setattr(w,"wait_ready",lambda ident:events.append("ready"))
+    if ident=="tailscale":
+        assert not w.update_backup_supported(ident)
+        if backup:
+            # Device identity is never copied into a portable backup.
+            with pytest.raises(ValueError,match="backup choice"):
+                w.enqueue(ident,"update",version=version,backup=True)
+            assert not events
+            with w.db() as conn:
+                assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]==0
+            return
     job=w.enqueue(ident,"update",version=version,backup=backup)
     with w.db() as conn:row=conn.execute("SELECT * FROM jobs WHERE id=?",(job,)).fetchone()
     w.execute(row)
