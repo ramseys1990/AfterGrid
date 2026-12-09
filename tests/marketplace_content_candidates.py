@@ -10,6 +10,10 @@ from core.downloads import metadata
 KEYS=[
     "/zim/wikipedia/wikipedia_en_knots_maxi_2026-10.zim",
     "/zim/wikipedia/wikipedia_en_climate-change_mini_2026-10.zim",
+    # Compact general education references, not a complete curriculum.
+    "/zim/wikipedia/wikipedia_en_mathematics_mini_2026-06.zim",
+    "/zim/wikipedia/wikipedia_en_chemistry_mini_2026-10.zim",
+    "/zim/wikipedia/wikipedia_en_physics_mini_2026-10.zim",
 ]
 def main(output):
     results=[]

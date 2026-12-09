@@ -27,6 +27,18 @@ CANDIDATES=[
      "dbcc313b4dd30cf7abbb1e6481c493d82937262158ea97624ca879a0bcf98b67"),
 ]
 
+# Separate optional acceptance group; preserve original starter smoke.
+EDUCATION=[
+    ("/zim/wikipedia/wikipedia_en_mathematics_mini_2026-06.zim",58395788,
+     "d77564b03e42f94541b0d11f6c85d32a4b265980bb3a9d371ed4ac290426d48d"),
+    ("/zim/wikipedia/wikipedia_en_chemistry_mini_2026-10.zim",23322446,
+     "560be082e8bb14cf3736489e680aa83b8f918b0ad00cc2a2adfe811844109259"),
+    ("/zim/wikipedia/wikipedia_en_physics_mini_2026-10.zim",53103685,
+     "b7c409786d17cbaee9fb8d8baa9d7f9210747240d482cd98ba4b518796ff710c"),
+]
+if os.environ.get("AFTERGRID_CONTENT_GROUP")=="education":
+    CANDIDATES=EDUCATION
+
 def wait_complete(manager):
     deadline=time.monotonic()+420
     while time.monotonic()<deadline:
@@ -132,11 +144,14 @@ def verify(root):
     other=Path(CANDIDATES[1][0]).name
     manager.local_action(name,"remove")
     assert not (content/name).exists() and (content/".removed"/name).is_file()
-    assert (content/other).is_file() and len(indexed_books(content))==1
+    assert (content/other).is_file() and len(indexed_books(content))==len(CANDIDATES)-1
+    for key,size,digest in CANDIDATES[1:]:
+        remaining=content/Path(key).name
+        assert remaining.stat().st_size==size and checksum(remaining)==digest
     manager.local_action(name,"restore")
     assert_archives(content)
     read_offline(content)
-    print("Disconnected restored library: both exact archives readable, remove/restore preserved unrelated content.")
+    print("Disconnected restored library: all exact archives readable, remove/restore preserved unrelated content.")
 
 if __name__=="__main__":
     root=Path(sys.argv[2]).resolve()
