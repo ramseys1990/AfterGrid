@@ -212,6 +212,7 @@ def reader_contains(expected):
             return
         time.sleep(2)
     raise AssertionError("Reader catalog did not reload to expected state")
+raw_zim_fixture=Path("content/kiwix/fixture.zim").read_bytes()
 local_action("index")
 assert any(x["name"]=="fixture.zim" and x["indexed"] for x in api("/api/admin/content/local")["files"])
 reader_contains(True)
@@ -225,6 +226,44 @@ reader_contains(False)
 local_action("purge")
 assert not any(x["name"]=="fixture.zim" for x in api("/api/admin/content/local")["removed"])
 print("Native local archive indexing, reader reload, remove, restore and purge passed.")
+# Reuse the same real ZIM bytes, now through the normal browser file picker.
+from playwright.sync_api import sync_playwright, expect
+from urllib.parse import urlsplit
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True,args=["--disable-background-networking"])
+    context=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
+    context.route("**/*",lambda route:route.continue_()
+        if (urlsplit(route.request.url).scheme,urlsplit(route.request.url).netloc)
+            ==("http","127.0.0.1:8080") else route.abort())
+    try:
+        page=context.new_page()
+        page.goto(BASE)
+        page.locator("#auth").click()
+        page.locator("#login-form [name=username]").fill("admin")
+        page.locator("#login-form [name=password]").fill("a disposable test password")
+        page.locator("#login-form button").first.click()
+        page.locator('[data-ag-section="resources"]').first.click()
+        page.locator('[data-ag-resource-tab="library"]').click()
+        expect(page.locator("#local-zim-file")).to_be_visible()
+        expect(page.locator("#local-zim-submit")).to_be_visible()
+        page.locator("#local-zim-file").set_input_files({
+            "name":"fixture.zim","mimeType":"application/octet-stream","buffer":raw_zim_fixture})
+        with page.expect_response(lambda response:
+            urlsplit(response.url).path=="/api/admin/content/import" and response.ok,
+            timeout=60000):
+            page.locator("#local-zim-submit").click()
+        expect(page.locator("#local-zim-message")).to_contain_text("Imported fixture.zim")
+        assert Path("content/kiwix/fixture.zim").read_bytes()==raw_zim_fixture
+        reader_contains(True)
+        page.set_viewport_size({"width":1440,"height":900})
+        expect(page.locator("#local-zim-submit")).to_be_visible()
+    finally:
+        context.close()
+        browser.close()
+local_action("remove")
+reader_contains(False)
+local_action("purge")
+print("Real browser ZIM import, exact bytes and native reader catalog passed.",flush=True)
 action("stop")
 assert module()["status"]=="stopped"
 action("start")
