@@ -361,6 +361,17 @@ def test_weekly_geographic_refresh_keeps_cache_on_outage(tmp_path,monkeypatch):
 
 
 
+@pytest.mark.parametrize("slug",["us-midwest","us-northeast","us-pacific","us-south","us-west"])
+def test_official_combined_us_pbf_links(slug):
+    # Official US overview links to the PBF outside the /us/ page hierarchy.
+    path=f"/north-america/{slug}/{slug}-latest.osm.pbf"
+    assert g.public_path(g.HOST+path)==path
+    assert g.public_path(g.HOST+f"/north-america/{slug}-latest.osm.pbf")==path
+    from core.routing_downloads import catalog_region, url_for
+    assert url_for(catalog_region({"id":slug,"name":slug,"path":path}))==g.HOST+path
+
+
+
 def test_map_pack_estimate_initializes_missing_boundaries(tmp_path,monkeypatch):
     from core.map_downloads import MapDownloads
     (tmp_path/"setup-token").write_text("token")
