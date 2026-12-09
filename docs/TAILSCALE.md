@@ -1,6 +1,6 @@
-# Tailscale — development acceptance
+# Tailscale — optional remote access
 
-**Unreleased.** Do not use this draft on a production tailnet. The optional
+The module is optional and available in source on main. Check the published release and the remaining physical acceptance in [#245](https://github.com/ramseys1990/AfterGrid/issues/245) before relying on it. The optional
 module uses the official userspace container, its native browser enrollment
 and a private state volume. There is no additional identity provider, public
 Funnel, host networking, TUN device, exit node, imported route or DNS change.
@@ -13,9 +13,7 @@ loads an empty route list from its native startup configuration before it can
 connect. The setting remains unlocked so an administrator can explicitly request
 the route after checking the address and tailnet grants. Revoke the old route in
 Tailscale before changing addresses. An enrolled rehearsal on a private Headscale
-network retained the device identity and cleared saved route preferences. A
-previously approved route still needs an end-to-end traffic check throughout
-an unexpected restart. A /32
+network retained the device identity and cleared saved route preferences. A previously approved route remained unreachable throughout an unexpected restart in the isolated Headscale fixture; official multi-client tailnet acceptance remains deferred. A /32
 limits destination addresses, **not ports**. Tailnet grants are additive;
 an existing broad allow rule may make a new narrow grant ineffective.
 AfterGrid does not read or modify tailnet policy and cannot certify its
