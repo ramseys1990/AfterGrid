@@ -144,6 +144,13 @@ fixed Tailscale publisher, pull and recreate failures, and refusal to capture
 device identity through the optional backup control. These new updater tests
 are pending and use fixtures, not a real upstream upgrade.
 
+A native Marketplace acceptance step is now included in the existing disposable
+Linux Compose smoke. It uses the real browser install control and worker,
+checks subsequent management discovery, runs restart/stop/start/removal/reinstall,
+and compares the core and Kiwix container identities. It never enrolls or
+changes tailnet policy. Results are pending; this does not test connected
+routing or simulate a WAN outage.
+
 ## Identity and recovery
 
 The module's private named volume is retained by normal Compose stop,

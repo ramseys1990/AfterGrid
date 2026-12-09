@@ -61,6 +61,71 @@ kiwix_job=next(j["id"] for j in api("/api/admin/jobs") if j["id"] in batch["ids"
 wait_job(kiwix_job,"kiwix initial install")
 assert "Using exact locally available reviewed Kiwix image; no download needed." in next(j["log"] for j in api("/api/admin/jobs") if j["id"]==kiwix_job)
 assert module()["status"]=="running"
+# Exercise the real Marketplace -> portal -> worker -> Compose path. No
+# enrollment, policy changes, external browser navigation or personal tailnet.
+def tailscale_marketplace():
+    from playwright.sync_api import sync_playwright, expect
+    from urllib.parse import urlsplit
+    assert module("tailscale")["status"]=="not installed"
+    def identity(ident):
+        cid=subprocess.check_output(["docker","ps","-q","--no-trunc","--filter",
+            "label=com.docker.compose.project=aftergrid-"+ident],text=True).strip()
+        assert cid
+        return cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()
+    original={ident:identity(ident) for ident in ("core","kiwix")}
+    with sync_playwright() as p:
+        browser=p.chromium.launch(headless=True,args=["--disable-background-networking"])
+        context=browser.new_context(viewport={"width":1280,"height":900},service_workers="block")
+        context.route("**/*",lambda route:route.continue_()
+            if (urlsplit(route.request.url).scheme,urlsplit(route.request.url).netloc)
+                ==("http","127.0.0.1:8080") else route.abort())
+        page=context.new_page()
+        try:
+            page.goto(BASE)
+            page.locator("#auth").click()
+            page.locator("#login-form [name=username]").fill("admin")
+            page.locator("#login-form [name=password]").fill("a disposable test password")
+            page.locator("#login-form button").first.click()
+            market=page.locator('[data-ag-section="marketplace"]')
+            market.click()
+            page.locator("#marketplace-category").select_option("application")
+            listing=page.locator("#marketplace-list")
+            listing.get_by_role("button",name="Set up Tailscale").click(timeout=60000)
+            expect(page.locator("#ag-app-detail-name")).to_contain_text("Tailscale")
+            with page.expect_response(lambda response:
+                urlsplit(response.url).path=="/api/admin/modules/tailscale/install"
+                and response.request.method=="POST" and response.ok) as started:
+                page.locator("#app-tailscale").get_by_role("button",name="install",exact=True).click()
+            wait_job(started.value.json()["id"],"native Marketplace Tailscale install")
+            assert module("tailscale")["status"]=="running"
+            # A fresh Marketplace view reads actual worker state, not a fixture.
+            market.click()
+            page.locator("#marketplace-category").select_option("application")
+            listing.get_by_role("button",name="Manage Tailscale").click(timeout=60000)
+            expect(page.locator("#ag-app-detail-name")).to_contain_text("Tailscale")
+            expect(page.locator("#app-tailscale").get_by_role("button",name="Connect / check status")).to_be_visible()
+        finally:
+            context.close()
+            browser.close()
+    cmd=["docker","compose","-p","aftergrid-tailscale","-f","modules/tailscale/compose.yaml"]
+    subprocess.run(cmd+["exec","-T","tailscale","touch","/var/lib/tailscale/.marketplace-ci-marker"],check=True)
+    for name,expected in (("restart","running"),("stop","stopped"),("start","running"),
+                          ("uninstall","not installed"),("install","running")):
+        action(name,"tailscale")
+        assert module("tailscale")["status"]==expected
+        if expected=="running":
+            subprocess.run(cmd+["exec","-T","tailscale","test","-f","/var/lib/tailscale/.marketplace-ci-marker"],check=True)
+            status=api("/api/admin/tailscale/status",{})
+            # Never print the returned transient login URL.
+            assert status["state"] in {"needs_login","starting","stopped","needs_approval"}
+        assert original=={ident:identity(ident) for ident in original}
+        assert api("/api/status")["admin"]
+    action("uninstall","tailscale")
+    assert module("tailscale")["status"]=="not installed"
+    print("Native Marketplace Tailscale install, management, lifecycle and state retention passed; no enrollment.",flush=True)
+
+tailscale_marketplace()
+
 # Fail early on native form/session compatibility before long module lifecycles.
 notes_setup_path="/api/admin/modules/notes/native-setup"
 notes_setup_payload={"mode":"create","username":"ciadmin","password":"disposable-wiki-test-password","confirmed":True}

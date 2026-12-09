@@ -239,6 +239,7 @@ jobs:
           cleanup() {
             export HBOX_AUTH_API_KEY_PEPPER=cleanup-placeholder KOPIA_UI_PASSWORD=cleanup-placeholder KOPIA_PASSWORD=cleanup-placeholder
             export MESHMONITOR_ADMIN_PASSWORD=cleanup-placeholder MESHMONITOR_SESSION_SECRET=cleanup-placeholder
+            docker compose -p aftergrid-tailscale -f modules/tailscale/compose.yaml down -v || true
             for module in kiwix homebox grocy kopia maps routing meshmonitor tak kolibri media notes; do
               docker compose -p "aftergrid-$module" -f "modules/$module/compose.yaml" down || true
             done
