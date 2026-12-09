@@ -220,7 +220,7 @@ jobs:
         shell: bash
         run: sudo rm -rf -- "$RUNNER_TEMP/aftergrid-recovery-acceptance"
       - name: Published collection native acceptance
-        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm4/collection-install' || github.head_ref == 'fix/marketplace-public-ref') && github.event.pull_request.head.repo.full_name == github.repository)
+        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm4/collection-install' || github.head_ref == 'fix/marketplace-public-ref' || startsWith(github.head_ref, 'releases/')) && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 25
         run: sudo env AFTERGRID_DISPOSABLE_COLLECTION_TEST=1 python3 tests/collection_native_smoke.py
       - name: Validate module Compose definitions

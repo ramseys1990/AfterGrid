@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+- Set up optional Tailscale remote access from Market using native browser enrollment and explicit route approval. Local use does not require Tailscale, and remote access requires internet connectivity and appropriate tailnet policy.
+- Choose a map region, select maps, routes or both, review the estimated storage and download. AfterGrid chooses the current map build automatically in the normal workflow.
+- Ship a verified geographic index so region discovery works before the first successful online refresh. Retain the last usable index when refresh fails.
+- Import trusted local ZIM files directly from Resources > Library, with upload progress and native Kiwix indexing. Existing archives are protected from overwrite; allow temporary upload storage.
+- Improve routing provider handling and storage checks, native Notes setup diagnostics and recovery verification.
+
+Physical LAN and phone acceptance, official Tailscale multi-client/WAN testing, and bare-metal follow-ups remain tracked in the [live verification checklist](https://github.com/ramseys1990/AfterGrid/issues/245). Marketplace collections and content are optional; check publisher terms and suitability before relying on reference material.
+
 ## 1.2.1
 
 - Fix Geofabrik routing extract downloads when the provider advertises a dated snapshot in an HTTP redirect. The downloader requests the validated snapshot over HTTPS and verifies its checksum before staging it.

@@ -130,10 +130,11 @@ Install only the tools useful to your household. These are existing module defin
 
 | Category | Application | What it does |
 | --- | --- | --- |
-| Knowledge | [Kiwix](modules/kiwix/README.md) | Browse downloaded Wikipedia, reference books, guides and other ZIM archives offline. |
-| Navigation | [Offline maps](modules/maps/README.md) | View local PMTiles/MBTiles map archives; regional extract tools and styled local maps. |
+| Knowledge | [Kiwix](modules/kiwix/README.md) | Browse downloaded Wikipedia, reference books, guides and other ZIM archives offline; import trusted local ZIM files from the Library. |
+| Navigation | [Offline maps](modules/maps/README.md) | Choose regions for maps, routing or both; review storage and view downloaded maps locally. |
 | Navigation | [Valhalla routing](modules/routing/README.md) | Build local road graphs, plan driving/walking/cycling routes, use saved waypoints and export GPX/KML. |
 | Communications | [MeshMonitor](modules/meshmonitor/README.md) | Local interface for compatible Meshtastic and MeshCore devices; hardware connection and physical radio acceptance remain separate. |
+| Remote access | [Tailscale](docs/TAILSCALE.md) | Optional Marketplace module for access to the LAN portal over an enrolled tailnet; internet and explicit route approval required. |
 | Equipment | [Homebox](modules/homebox/README.md) | Track durable equipment, locations, maintenance and QR inventory labels. |
 | Supplies & recipes | [Grocy](modules/grocy/README.md) | Manage food, water, consumables, expiration dates and recipes. |
 | Education | [Kolibri](modules/kolibri/README.md) | Import educational content and use native lessons and learner progress on the LAN. |

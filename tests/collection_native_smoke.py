@@ -97,6 +97,17 @@ def main():
             # identities below remain pinned, regardless of manifest revisions.
             version=lambda v:tuple(map(int,v.split(".")))
             current=version(api("/api/status")["version"].removesuffix("-dev"))
+            # Validate the whole published catalog for the candidate release, then
+            # exercise one representative collection end to end as before.
+            if current >= (1,3,0):
+                themes=api("/api/admin/marketplace")["cached"]
+                content_catalog=api("/api/admin/marketplace/content")["cached"]
+                assert themes and content_catalog
+                for catalog in (themes["index"],content_catalog["index"],index):
+                    for row in catalog["catalog"]["packages"]:
+                        compat=row["manifest"]["compatibility"]
+                        assert version(compat["core_min"])<=current<version(compat["core_max_exclusive"]),row["manifest"]["id"]
+                print("All published Marketplace entries compatible with target core.",flush=True)
             entries=[e for e in index["catalog"]["packages"] if e["manifest"]["id"]==COLLECTION
                 and version(e["manifest"]["compatibility"]["core_min"])<=current<version(e["manifest"]["compatibility"]["core_max_exclusive"])]
             assert entries,"No compatible published starter collection"
