@@ -36,8 +36,8 @@ EDUCATION=[
     ("/zim/wikipedia/wikipedia_en_physics_mini_2026-10.zim",53103685,
      "b7c409786d17cbaee9fb8d8baa9d7f9210747240d482cd98ba4b518796ff710c"),
 ]
-# Official metadata verified in run 48320098922. Keep the optional
-# iFixit candidate out until its distribution review is complete.
+# Official metadata verified in run 48320098922. Includes optional
+# iFixit for noncommercial-use technical review; not a publication approval.
 PREPAREDNESS={
     "preparedness-small":[
         ("/zim/stack_exchange/outdoors.stackexchange.com_en_all_2026-10.zim",141820374,
@@ -54,6 +54,10 @@ PREPAREDNESS={
          "8079b77ba40d830c31cdfa0e3f43a100e9d9488d856b10ffb3aca4e829594e6e"),
         ("/zim/stack_exchange/mechanics.stackexchange.com_en_all_2026-10.zim",341672133,
          "3b8790dcde480f466d0d55fae23941cdb1f06ff464a77168f27110f98d8eb923"),
+    ],
+    "preparedness-ifixit":[
+        ("/zim/ifixit/ifixit_en_all_2025-12.zim",3570695757,
+         "9bb5f3408707fd0300c6ef47a425c3217187f144cd9154a928183816aa72eead"),
     ],
     "preparedness-ready":[
         ("/zim/zimit/ready.gov_en_all_2026-10.zim",2063895408,

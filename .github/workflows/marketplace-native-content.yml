@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [starter, education, preparedness-small, preparedness-garden-repair, preparedness-ready]
+        group: [starter, education, preparedness-small, preparedness-garden-repair, preparedness-ready, preparedness-ifixit]
     steps:
       - uses: actions/checkout@v4
         with:
