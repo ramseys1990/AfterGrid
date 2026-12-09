@@ -312,18 +312,126 @@ def main():
                         "community_review":{"version":"1.0.0","license":"MIT","source":"https://github.com/example/fixture"}}
                     unreviewed={**reviewed,"id":"community-unreviewed","name":"Unreviewed fixture"}
                     unreviewed.pop("community_review")
-                    page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed]))
+                    planned_tailscale={"id":"tailscale","name":"Tailscale","category":"Communications",
+                        "description":"Private remote access","port":None,"installable":False,
+                        "status":"planned","admin_only":True}
+                    page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed,planned_tailscale]))
                     page.locator('[data-ag-section="apps"]').click()
                     page.locator('[data-ag-section="marketplace"]').click()
                     page.locator("#marketplace-search").fill("")
                     page.locator("#marketplace-category").select_option("application")
                     expect(page.locator("#marketplace-list")).to_contain_text("Reviewed fixture app")
                     expect(page.locator("#marketplace-list")).not_to_contain_text("Unreviewed fixture")
+                    expect(page.locator("#marketplace-list")).not_to_contain_text("Tailscale")
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
                     page.locator("#marketplace-list").get_by_role("button",name="View application").click()
                     expect(page.locator("#ag-app-detail-name")).to_contain_text("Reviewed fixture app")
                     expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
                     expect(page.locator("#app-community-fixture").get_by_role("button",name="install",exact=True)).to_be_visible()
+                    page.unroute("**/api/modules")
+                    # Tailscale is an administrator control, not a launchable
+                    # native web application. Never follow a fixture login URL.
+                    tailscale={"id":"tailscale","name":"Tailscale","category":"Communications",
+                        "description":"Private remote access","port":None,"installable":True,
+                        "status":"running","admin_only":True}
+                    connection={"state":"needs_login","login_url":"https://login.tailscale.com/a/test123"}
+                    connection_calls=[]
+                    def tailscale_connection(route):
+                        assert route.request.method=="POST"
+                        connection_calls.append(route.request.method)
+                        route.fulfill(json=connection)
+                    tailscale["status"]="not installed"
+                    page.route("**/api/modules",lambda route:route.fulfill(json=[tailscale]))
+                    page.route("**/api/admin/tailscale/status",tailscale_connection)
+                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    page.locator("#marketplace-category").select_option("application")
+                    listing=page.locator("#marketplace-list")
+                    expect(listing).to_contain_text("Tailscale")
+                    listing.get_by_role("button",name="Set up Tailscale").click()
+                    expect(page.locator("#ag-app-detail-name")).to_contain_text("Tailscale")
+                    expect(page.locator("#app-tailscale").get_by_role("button",name="install",exact=True)).to_be_visible()
+                    assert not connection_calls
+                    tailscale["status"]="running"
+                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    listing.get_by_role("button",name="Manage Tailscale").click()
+                    card=page.locator("#app-tailscale")
+                    expect(card).to_be_visible()
+                    expect(card.get_by_role("link",name="Open application",exact=True)).to_have_count(0)
+                    expect(card.get_by_role("button",name="Favorite Tailscale")).to_have_count(0)
+                    card.get_by_role("button",name="Connect / check status").click()
+                    login=card.get_by_role("link",name="Sign in to Tailscale",exact=True)
+                    expect(login).to_have_attribute("href",connection["login_url"])
+                    expect(login).to_have_attribute("rel","noopener noreferrer")
+                    card.get_by_role("button",name="Hide connection details").click()
+                    expect(login).to_have_count(0)
+                    connection["login_url"]="https://login.tailscale.com.evil.example/a/test123"
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card.get_by_role("button",name="Hide connection details")).to_be_visible()
+                    expect(login).to_have_count(0)
+                    card.get_by_role("button",name="Hide connection details").click()
+                    connection.update(state="connected")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("Signed in to Tailscale. Remote access is not configured.")
+                    expect(login).to_have_count(0)
+                    card.get_by_role("button",name="Hide connection details").click()
+                    connection.update(state="needs_login",login_url="https://login.tailscale.com/a/test123")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(login).to_be_visible()
+                    page.locator('[data-ag-app-tab="maintenance"]').click()
+                    expect(login).to_have_count(0)
+                    assert len(connection_calls)==4
+
+                    # Exercise both route controls without contacting a tailnet.
+                    route_calls=[]
+                    def tailscale_route(route):
+                        action=route.request.url.rsplit("/",1)[-1]
+                        assert route.request.method=="POST"
+                        assert action in {"enable","disable"}
+                        route_calls.append((action,route.request.post_data_json))
+                        connection["route"]="advertised" if action=="enable" else "disabled"
+                        route.fulfill(status=202,json={"id":42})
+                    page.route("**/api/admin/tailscale/route/*",tailscale_route)
+                    # A queued route change must remain checkable even if activity fails.
+                    page.route("**/api/admin/jobs",lambda route:route.fulfill(
+                        status=503,json={"detail":"Test activity feed unavailable"}))
+                    page.locator("#ag-app-back").click()
+                    card.get_by_role("button",name="View details for Tailscale",exact=True).click()
+                    connection.clear()
+                    connection.update(state="connected",route="disabled")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("Remote access is disabled.")
+                    expect(card.get_by_role("button",name="Enable remote access")).to_have_count(0)
+                    card.get_by_role("button",name="Hide connection details").click()
+                    connection["appliance_route"]="192.168.25.7/32"
+                    card.get_by_role("button",name="Connect / check status").click()
+                    enable=card.get_by_role("button",name="Enable remote access")
+                    enable.click()
+                    dialog=page.get_by_role("dialog",name="Confirm action")
+                    expect(dialog).to_contain_text("Approve it separately in Tailscale")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert not route_calls
+                    enable.click()
+                    dialog.get_by_role("button",name="Continue").click()
+                    expect(card.get_by_role("button",name="Connect / check status")).to_be_visible()
+                    assert route_calls==[("enable",{"confirmed":True})]
+                    expect(page.locator("#error")).to_contain_text("Test activity feed unavailable")
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("connectivity is not verified")
+                    disable=card.get_by_role("button",name="Disable remote access")
+                    disable.click()
+                    expect(dialog).to_contain_text("disconnect your current remote session")
+                    dialog.get_by_role("button",name="Cancel").click()
+                    assert len(route_calls)==1
+                    disable.click()
+                    dialog.get_by_role("button",name="Continue").click()
+                    expect(card.get_by_role("button",name="Connect / check status")).to_be_visible()
+                    assert route_calls==[("enable",{"confirmed":True}),("disable",{"confirmed":True})]
+                    card.get_by_role("button",name="Connect / check status").click()
+                    expect(card).to_contain_text("Remote access is disabled.")
+                    card.get_by_role("button",name="Hide connection details").click()
+                    page.unroute("**/api/admin/jobs")
+                    page.unroute("**/api/admin/tailscale/route/*")
+                    page.unroute("**/api/admin/tailscale/status")
                     page.unroute("**/api/modules")
                     page.locator('[data-ag-section="marketplace"]').click()
                     page.locator("#marketplace-category").select_option("")

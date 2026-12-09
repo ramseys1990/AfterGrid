@@ -1,0 +1,83 @@
+name: Tailscale pilot
+on:
+  pull_request:
+    paths:
+      - 'modules/tailscale/**'
+      - 'tests/fixtures/tailscale/**'
+      - 'tests/tailscale_native_smoke.py'
+      - 'tests/test_tailscale_status.py'
+      - 'worker/tailscale_status.py'
+      - '.github/workflows/tailscale-pilot.yml'
+  push:
+    branches:
+      - feature/tailscale-native-pilot
+    paths:
+      - 'modules/tailscale/**'
+      - 'tests/fixtures/tailscale/**'
+      - 'tests/tailscale_native_smoke.py'
+      - 'tests/test_tailscale_status.py'
+      - 'worker/tailscale_status.py'
+      - '.github/workflows/tailscale-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  disconnected-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check bounded enrollment status projection
+        run: python3 -m unittest discover -s tests -p test_tailscale_status.py
+      - name: Test isolated native startup and volume reuse
+        run: python3 tests/tailscale_native_smoke.py
+      - name: Verify native pending browser login without enrollment
+        run: python3 tests/tailscale_native_smoke.py --online-login
+  image-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SCANNER: ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    steps:
+      - uses: actions/checkout@v4
+      - name: Review the exact Compose image without running it
+        shell: bash
+        run: |
+          set -euo pipefail
+          CANDIDATE="$(docker compose -f modules/tailscale/compose.yaml config --images)"
+          [[ "$CANDIDATE" =~ ^ghcr\.io/tailscale/tailscale:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/tailscale-review"
+          cd "$RUNNER_TEMP/tailscale-review"
+          docker pull "$CANDIDATE"
+          docker pull "$SCANNER"
+          docker image save "$CANDIDATE" -o image.tar
+          chmod 0644 image.tar
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            --mount "type=bind,src=$PWD,dst=/review" "$SCANNER" image \
+            --input /review/image.tar --cache-dir /tmp/trivy-cache --scanners vuln --format json --output /review/image-findings.json
+          rm image.tar
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          with open("image-findings.json") as f:
+              report = json.load(f)
+          results = report.get("Results")
+          assert isinstance(results, list) and results, "Image scan unavailable or empty"
+          counts = Counter()
+          for result in results:
+              for vuln in result.get("Vulnerabilities") or []:
+                  level = vuln.get("Severity", "UNKNOWN")
+                  counts[level] += 1
+                  if level in {"HIGH", "CRITICAL"}:
+                      print(vuln.get("VulnerabilityID"), vuln.get("PkgName"),
+                            vuln.get("InstalledVersion"), vuln.get("FixedVersion"), level)
+          print("Image findings:", dict(counts))
+          if counts["HIGH"] or counts["CRITICAL"]:
+              print("::warning::High/critical findings require documented applicability review; successful scan is not release approval")
+          PY
+      - name: Retain image review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tailscale-image-review
+          path: ${{ runner.temp }}/tailscale-review/image-findings.json
+          retention-days: 7

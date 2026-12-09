@@ -57,9 +57,9 @@
   const categoryName=m=>({theme:"Theme",application:"Application",knowledge:"Knowledge",education:"Education",maps:"Maps",routing:"Routing"}[category(m)]||"Content");
   function applicationCard(entry,card){
     const m=entry.manifest;
-    card.append(node("small","Application · Reviewed for this core"),node("h3",m.name),node("p",m.description),node("small",label(entry)[1]));
+    card.append(node("small",m.id==="tailscale"?"Application · Communications":"Application · Reviewed for this core"),node("h3",m.name),node("p",m.description),node("small",label(entry)[1]));
     const actions=document.createElement("div");actions.className="ag-market-actions";
-    const view=node("button","View application");view.type="button";view.className="ag-market-secondary";view.dataset.marketLocal="true";
+    const view=node("button",m.id==="tailscale"?(m.status==="not installed"?"Set up Tailscale":"Manage Tailscale"):"View application");view.type="button";view.className="ag-market-secondary";view.dataset.marketLocal="true";
     view.addEventListener("click",async()=>{
       if(!admin||!active)return;
       const token=generation;
@@ -71,8 +71,12 @@
     });
     actions.append(view);card.append(actions);
     const detail=document.createElement("details");
-    detail.append(node("summary","Application details"),node("p","Version: "+m.version+" · License: "+m.license),
-      node("p","Source: "+m.source),node("p","Installation and LAN access are managed in Applications. New installation needs internet; no automatic installation."));
+    detail.append(node("summary","Application details"));
+    if(m.id==="tailscale"){
+      detail.append(node("p","Source: "+m.source),node("p","Optional private remote access. Installation and sign-in require internet. Local access does not depend on Tailscale."));
+    }else{
+      detail.append(node("p","Version: "+m.version+" · License: "+m.license),node("p","Source: "+m.source),node("p","Installation and LAN access are managed in Applications. New installation needs internet; no automatic installation."));
+    }
     card.append(detail);
   }
   function contentCard(e,card){
@@ -325,6 +329,9 @@
       if(token!==generation||!admin||!active)return;
       installed=themes?.packages??null;nativeDownloads=rows;nativeFiles=files;
       applications=(Array.isArray(modules)?modules:[]).filter(m=>m.installable===true&&/^community-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)&&m.community_review&&["version","license","source"].every(k=>typeof m.community_review[k]==="string")).map(m=>({manifest:{id:m.id,type:"application",name:m.name,description:m.description,publisher:"Reviewed community",status:m.status,...m.community_review}}));
+      // First-party networking uses the fixed native module, not downloaded Compose definitions.
+      const tailscale=(Array.isArray(modules)?modules:[]).find(m=>m.id==="tailscale"&&m.installable===true&&m.admin_only===true);
+      if(tailscale)applications.push({manifest:{id:"tailscale",type:"application",name:tailscale.name,description:tailscale.description,publisher:"Tailscale",status:tailscale.status,source:"https://tailscale.com/"}});
       if(themeResult.failed||contentResult.failed||(online&&collectionResult.failed)){
         message((online?"Refresh failed for one or more catalogs.":"One or more saved catalogs unavailable.")+" Saved listings retained if available.");
       }else if(state?.cached||contentState?.cached||collectionState?.cached){

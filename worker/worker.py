@@ -23,18 +23,19 @@ from contextlib import contextmanager
 from pathlib import Path
 import platform
 try:
-    from . import community_policy, portable_reader
+    from . import community_policy, portable_reader, tailscale_status
 except ImportError:
-    import community_policy, portable_reader
+    import community_policy, portable_reader, tailscale_status
 
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
 COMMUNITY_REVIEWS = {}
 COMMUNITY_ACTIONS = {"install","start","stop","restart","uninstall","share","unshare"}
+TAILSCALE_ACTIONS = {"enable-remote-access", "disable-remote-access"}
 STATE = Path("/worker-state")
 SOCKET = Path("/run/aftergrid/worker.sock")
 ROUTING_ACTIONS = {"prepare-graph", "activate-graph", "rollback-graph", "archive-original", "archive-replacement"}
-ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest"} | ROUTING_ACTIONS
+ACTIONS = {"install", "start", "stop", "restart", "update", "uninstall", "share", "unshare", "initialize-repository", "snapshot", "verify-snapshot", "core-snapshot", "core-verify-snapshot", "worker-snapshot", "worker-verify-snapshot", "content-snapshot", "content-verify", "recovery-manifest"} | ROUTING_ACTIONS | TAILSCALE_ACTIONS
 ROOT = os.environ.get("AFTERGRID_ROOT", "/opt/aftergrid")
 BIND = os.environ.get("AFTERGRID_BIND", "127.0.0.1")
 LAN_BIND = os.environ.get("AFTERGRID_LAN_BIND") or BIND
@@ -205,6 +206,7 @@ def offline_mapping(ident):
     return row,override
 
 def offline_admission(ident,action):
+    if ident == "tailscale":raise ValueError("Tailscale requires explicit online re-enrollment after recovery")
     if action not in OFFLINE_ACTIONS|OFFLINE_BACKUP_ACTIONS:raise ValueError("Action unavailable in offline recovery")
     try:
         row,_=offline_mapping(ident)
@@ -549,6 +551,11 @@ def enqueue(ident, action, source_job=None, protect=False, *, version=None, back
         if type(backup) is not bool or not isinstance(version,str) or (backup and not update_backup_supported(ident)):
             raise ValueError("Select a stable version and backup choice")
         module_update_target(ident,version)
+    if action in TAILSCALE_ACTIONS:
+        if ident != "tailscale" or RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+            raise ValueError("Tailscale route operation unavailable")
+        if action == "enable-remote-access":
+            tailscale_status.appliance_route(BIND, LAN_BIND)
     if action in ROUTING_ACTIONS and ident != "routing":
         raise ValueError("Routing-only action")
     if action in {"share","unshare"} and not manifest.get("lan_shareable"):
@@ -1736,6 +1743,7 @@ BACKUP_GUIDANCE={
     "maps":"Finish regional downloads and file changes before snapshotting map content.",
     "routing":"Finish downloads, graph builds, switches and archives; stop routing before snapshotting the complete routing directory.",
     "meshmonitor":"Stop MeshMonitor before snapshotting data; preserve its worker-generated credentials and session secret.",
+    "tailscale":"Device identity is retained across local restarts and removal. It is excluded from portable recovery; enroll a replacement as a new device and revoke the old device in the Tailscale admin console.",
     "tak":"Recovery unsupported: MicroTAK 0.18.1 has no confirmed clean shutdown or native consistent restore. Preserve CA/private-key material securely; managed snapshot is diagnostic only and refuses nonzero exit.",
     "kolibri":"Stop Kolibri and finish imports before capturing facility databases and learning content.",
     "media":"Stop Jellyfin before snapshotting configuration; finish media imports; cache is regenerable.",
@@ -1886,6 +1894,7 @@ NATIVE_RELEASE_IMAGES={
     "media":("jellyfin/jellyfin","",_NATIVE_RELEASE_NUMBER+r"\."+_NATIVE_RELEASE_NUMBER+r"(?:\."+_NATIVE_RELEASE_NUMBER+r")?"),
     "kolibri":("ghcr.io/learningequality/kolibri","",_NATIVE_RELEASE_SEMVER),
     "meshmonitor":("ghcr.io/yeraze/meshmonitor","",_NATIVE_RELEASE_SEMVER),
+    "tailscale":("ghcr.io/tailscale/tailscale","v",_NATIVE_RELEASE_SEMVER),
     "kopia":("kopia/kopia","",_NATIVE_RELEASE_SEMVER),
     "maps":("maptiler/tileserver-gl-light","v",_NATIVE_RELEASE_SEMVER),
     "routing":("ghcr.io/valhalla/valhalla","",_NATIVE_RELEASE_SEMVER),
@@ -1949,6 +1958,12 @@ def native_release_image_report(ident,version):
         REGISTRY_LOCK.release()
 
 def ready(ident):
+    if ident == "tailscale":
+        if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
+            return False
+        result = tailscale_status.read_native_status(command(ident), compose_env(ident))
+        # Daemon readiness is distinct from account enrollment/remote access.
+        return result["state"] in {"needs_login", "needs_approval", "connected", "stopped"}
     url = catalog()[ident].get("readiness_url")
     if not url:
         return True
@@ -2162,6 +2177,28 @@ def execute(row):
         community_admission(ident,action)
         if RECOVERY_OFFLINE:offline_admission(ident,action)
         kiwix_lifecycle_admission(ident,action)
+        if action in TAILSCALE_ACTIONS:
+            if ident != "tailscale" or RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
+                raise ValueError("Tailscale route operation unavailable")
+            enabled = action == "enable-remote-access"
+            if enabled:
+                tailscale_status.appliance_route(BIND, LAN_BIND)
+            change(job, state="running", total=1, completed=0, stage="Change native Tailscale route")
+            try:
+                result = tailscale_status.set_native_route(command(ident), compose_env(ident),
+                    BIND, LAN_BIND, enabled=enabled)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                # Stop only this module if the outcome is uncertain; never
+                # leave an unverified route active or log native preferences.
+                try:
+                    run(job, ident, "stop")
+                    log(job, "Tailscale stopped after unconfirmed route change. Inspect before restarting.\n")
+                except Exception:
+                    log(job, "Tailscale stop not confirmed; revoke route in Tailscale admin console.\n")
+                raise RuntimeError("Route change not confirmed; inspect Tailscale before restarting") from None
+            change(job, state="succeeded", completed=1,
+                stage="Route advertised; verify tailnet approval and access" if result=="advertised" else "Route withdrawn")
+            return
         if action=="update":
             native_module_update(job,ident)
             return
@@ -2305,6 +2342,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (OSError,ValueError,TypeError):
                 if self.path=="/portable-reader":return self.send_json(409,{"detail":"Reader transfer unavailable"})
                 return
+        if self.path == "/tailscale/status":
+            # The candidate is not discoverable until its reviewed module is
+            # shipped. Never inspect a standalone or unrelated Docker project.
+            if RECOVERY_CORE_ONLY or RECOVERY_OFFLINE or "tailscale" not in catalog():
+                return self.send_json(404, {"detail": "Tailscale module unavailable"})
+            try:
+                result = tailscale_status.read_native_status(command("tailscale"),
+                    compose_env("tailscale"), include_login_url=True)
+                if result["state"] == "unavailable" and cleanly_stopped("tailscale"):
+                    result = {"state": "stopped", "route": "unavailable"}
+                else:
+                    result["route"] = tailscale_status.read_route_preferences(
+                        command("tailscale"), compose_env("tailscale"), BIND, LAN_BIND)
+                try:
+                    result["appliance_route"] = tailscale_status.appliance_route(BIND, LAN_BIND)
+                except ValueError:
+                    pass
+                return self.send_json(200, result)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                return self.send_json(503, {"detail": "Tailscale status unavailable"})
         if self.path == "/core-update/status":
             try:return self.send_json(200,core_update_request("status"))
             except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError):

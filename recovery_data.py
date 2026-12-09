@@ -51,7 +51,8 @@ def inventory_records(path,plan,metadata):
         raise ValueError("Inventory does not match staged core/worker exports")
     return records
 
-BLOCKED_RECOVERY={"tak":"MicroTAK 0.18.1 has no confirmed application-consistent capture and native restore acceptance"}
+BLOCKED_RECOVERY={"tak":"MicroTAK 0.18.1 has no confirmed application-consistent capture and native restore acceptance",
+                  "tailscale":"Tailscale device identity is excluded; enroll the replacement as a new device"}
 
 
 def required_records(records,module):

@@ -1,0 +1,34 @@
+# Reviewed development candidate. No remote routes or public ingress.
+services:
+  tailscale:
+    restart: unless-stopped
+    image: ghcr.io/tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
+    # Apply empty routes during daemon initialization, before containerboot
+    # can observe an enrolled node online. Keep explicit route controls unlocked.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        printf '%s\n' '{"version":"alpha0","locked":false,"advertiseRoutes":[],"acceptRoutes":false,"acceptDNS":false,"runSSHServer":false}' >/run/aftergrid-tailscale.json
+        exec /usr/local/bin/containerboot
+    environment:
+      TS_USERSPACE: "true"
+      TS_AUTH_ONCE: "true"
+      TS_TAILSCALED_EXTRA_ARGS: "--config=/run/aftergrid-tailscale.json"
+      TS_ACCEPT_DNS: "false"
+      TS_EXTRA_ARGS: "--accept-routes=false --ssh=false"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_HOSTNAME: aftergrid
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      - state:/var/lib/tailscale
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Enrollment URLs can appear in upstream stdout. Keep them out of Docker logs.
+    logging:
+      driver: none
+    # No published ports, host network, devices, route, exit node or Funnel.
+    # Use only this project's default bridge, not the shared apps network.
+volumes:
+  state:
