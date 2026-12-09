@@ -32,6 +32,10 @@ The target operator is a household member with no Docker, Linux, networking or i
 ## Workflow
 Build vertical slices, use small focused changes and practical tests. A module is complete only when install, real readiness, start/stop, configuration where needed, data preservation, offline behavior where applicable, backup/restore and uninstall have been exercised. Record untested behavior honestly. CI supports development, not a substitute for runtime validation. Never make unrelated changes, publish personal data or secrets, or claim unrun tests passed.
 
+## Content acceptance
+
+Test the shared mechanism once with representative real data, and keep its normal regression coverage. For new standard Kiwix ZIM listings, review provenance and rights, verify exact upstream metadata and bytes, native indexing/readability and catalog compatibility. Batch these checks where practical. Do not require a full Kopia backup/restore, appliance recovery or module lifecycle exercise for every archive or collection that uses an unchanged, already verified path. Repeat system-level acceptance when the importer, application, backup/recovery implementation, storage layout, content format or resource envelope changes materially, or a relevant regression occurs. Record reused evidence separately; never claim a particular new archive was restored through Kopia unless it actually was.
+
 ## Writing on GitHub
 
 Write like a project maintainer talking to other people. This applies to issues, pull requests, comments, commit messages, release notes, README files and documentation.

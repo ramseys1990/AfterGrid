@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source": "https://download.geofabrik.de/index-v1.json",
+  "license": "ODbL-1.0",
+  "retrieved_at": "2026-12-05T19:31:46Z",
+  "size_bytes": 3478449,
+  "sha256": "2e87a1a4c771e352b4ca4514bbc1d6bfa641427eb15feb93414406318f26886e"
+}

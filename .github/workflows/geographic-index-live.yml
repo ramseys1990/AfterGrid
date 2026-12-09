@@ -1,13 +1,7 @@
 name: Geographic index live acceptance
 on:
+  # Live provider availability is separate from deterministic Core checks.
   workflow_dispatch:
-  pull_request:
-    paths:
-      - core/geographic_index.py
-      - core/region_presets.py
-      - tests/geographic_combined_scope_review.py
-      - tests/test_geographic_index.py
-      - .github/workflows/geographic-index-live.yml
 permissions:
   contents: read
 jobs:

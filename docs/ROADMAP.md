@@ -952,6 +952,8 @@ Deferred: physical shortcuts #212, physical Marketplace transfer #166, large rou
 
 Release closeout: [v1.2.0](https://github.com/ramseys1990/AfterGrid/releases/tag/v1.2.0), exact commit `4d39ea02e139f96e33b2898433b75b21ca0b0f67`, archive SHA-256 `9452d6d50d9763c48f5f46d3767c5d021509941f4c043ed055da0a3f86d9e76c`, source SHA-256 `f694bc90578562d4e7c43fb9c505d15f5d92ff16d9d61e6b72bd19c22b0d942e`. Release checklist complete. Remaining physical acceptance, upstream security reviews, large routing capacity, intermittent worker guard #226 and transport monitoring are independent follow-ups, not completed tests. No source retagging or live deployment.
 
+Bundled geographic index (#237): the December 5 snapshot includes 554 regions and boundaries. The core regression suite passed 763 tests (3 skipped) on `73e1cb0`, and both browser workflows and the full PR Core workflow passed. The push lifecycle test failed restoring a Kiwix fixture (HTTP 409); the PR run passed that same operation. The separate live Geofabrik check remains blocked by network reachability. Both disconnected core-image startup checks passed on `5123927` (554 regions and boundaries), as did the full push Core run and both UI runs. The [live provider check](https://github.com/ramseys1990/AfterGrid/actions/runs/48064139344) also passed; intermittent reachability is still unresolved. The PR Core run failed later in the native Jellyfin preferences test, unrelated to the geographic startup check. Run the live geographic index workflow on demand; routine CI retains offline regression and packaged startup checks. No change to map download limits or the current map UI. Live appliance acceptance and merging remain pending.
+
 
 ## Post-v1.2.0 — optional Tailscale remote access (2026-12-04)
 

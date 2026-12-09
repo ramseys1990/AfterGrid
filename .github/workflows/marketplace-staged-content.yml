@@ -30,6 +30,13 @@ jobs:
             -v "$RUNNER_TEMP/m2-staged:/fixture" \
             -v "$PWD/tests:/tests:ro" \
             aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py verify /fixture
+      - name: Verify staged Science and Mathematics collection through native API
+        run: |
+          mkdir "$RUNNER_TEMP/m2-education"
+          docker run --rm -e AFTERGRID_CONTENT_GROUP=education --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-education:/fixture" \
+            -v "$PWD/tests:/tests:ro" \
+            aftergrid-m2-staged:smoke python /tests/marketplace_staged_content_smoke.py prepare-education /fixture
       - name: Clean disposable fixture
         if: always()
-        run: rm -rf "$RUNNER_TEMP/m2-staged"
+        run: rm -rf "$RUNNER_TEMP/m2-staged" "$RUNNER_TEMP/m2-education"

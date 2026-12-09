@@ -62,6 +62,7 @@ def test_preset_api_requires_admin_and_explicit_review(tmp_path, monkeypatch):
     origin={"Origin":"http://testserver"}
     (tmp_path/"setup-token").write_text("token")
     rows=[row("one",["US-WA"]),row("two",["US-OR"]),row("three",["US-ID"])]
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     monkeypatch.setattr(g,"fallback",lambda:rows)
     with TestClient(create_app(tmp_path)) as client:
         endpoint="/api/admin/geography"
@@ -98,6 +99,7 @@ def test_pack_discovery_api_is_local_and_admin_only(tmp_path,monkeypatch):
     from core.app import create_app
     from fastapi.testclient import TestClient
     rows=[row("us",["US"]),row("provider-sc",["US-SC"],parent="us")]
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     monkeypatch.setattr(g,"fallback",lambda:rows)
     def forbidden(*args,**kwargs):raise AssertionError("Unexpected provider request")
     monkeypatch.setattr(g,"request_index",forbidden)
