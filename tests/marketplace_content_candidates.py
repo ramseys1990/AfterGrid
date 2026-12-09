@@ -15,18 +15,41 @@ KEYS=[
     "/zim/wikipedia/wikipedia_en_chemistry_mini_2026-10.zim",
     "/zim/wikipedia/wikipedia_en_physics_mini_2026-10.zim",
 ]
-def main(output):
+# Metadata-only bounds from the reviewed directory sizes. These are test
+# budgets, not changes to the native download or storage limits.
+PREPAREDNESS={
+    "/zim/zimit/ready.gov_en_all_2026-10.zim": 3072 * 1024**2,
+    "/zim/stack_exchange/outdoors.stackexchange.com_en_all_2026-10.zim": 256 * 1024**2,
+    "/zim/stack_exchange/gardening.stackexchange.com_en_all_2026-10.zim": 1024 * 1024**2,
+    "/zim/stack_exchange/mechanics.stackexchange.com_en_all_2026-10.zim": 512 * 1024**2,
+    "/zim/wikipedia/wikipedia_en_medicine_mini_2026-10.zim": 256 * 1024**2,
+    "/zim/stack_exchange/sustainability.stackexchange.com_en_all_2026-10.zim": 64 * 1024**2,
+    "/zim/stack_exchange/ham.stackexchange.com_en_all_2026-10.zim": 128 * 1024**2,
+    "/zim/ifixit/ifixit_en_all_2025-12.zim": 4096 * 1024**2,
+}
+
+def main(output,group="education"):
+    if group not in {"education","preparedness"}:
+        raise ValueError("Unknown candidate group")
+    budgets=PREPAREDNESS if group=="preparedness" else dict.fromkeys(KEYS,64*1024**2)
     results=[]
-    for key in KEYS:
-        size,sha=metadata(key)
-        if size>64*1024**2:
-            raise ValueError("Candidate exceeds small acceptance archive budget")
-        results.append({"key":key,"size_bytes":size,"sha256":sha,
-                        "metadata_origin":"https://lb.download.kiwix.org"+key+".meta4"})
+    for key,limit in budgets.items():
+        try:
+            size,sha=metadata(key)
+            if not 0<size<=limit:
+                results.append({"key":key,"state":"outside_review_budget","size_bytes":size})
+                continue
+            results.append({"key":key,"state":"verified","size_bytes":size,"sha256":sha,
+                            "metadata_origin":"https://lb.download.kiwix.org"+key+".meta4"})
+        except (OSError,ValueError) as exc:
+            # Keep independent candidate results even if one upstream request fails.
+            results.append({"key":key,"state":"metadata_unavailable","error":type(exc).__name__})
     output=Path(output)
     with output.open("x",encoding="utf-8") as f:
         json.dump(results,f,indent=2)
         f.write("\n")
     print(json.dumps(results,indent=2))
+    if any(row["state"]!="verified" for row in results):
+        raise SystemExit("Some candidate metadata remains unverified")
 if __name__=="__main__":
-    main(sys.argv[1])
+    main(sys.argv[1],sys.argv[2] if len(sys.argv)>2 else "education")
