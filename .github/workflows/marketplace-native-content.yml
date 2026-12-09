@@ -11,6 +11,10 @@ jobs:
   native:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [starter, education]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,13 +24,13 @@ jobs:
       - name: Acquire and index exact reviewed archives
         run: |
           mkdir "$RUNNER_TEMP/m2-content"
-          docker run --rm --user "$(id -u):$(id -g)" \
+          docker run --rm -e AFTERGRID_CONTENT_GROUP=${{ matrix.group }} --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-content:/fixture" \
             -v "$PWD/tests/marketplace_native_content_smoke.py:/smoke.py:ro" \
             aftergrid-m2-native:smoke python /smoke.py prepare /fixture
-      - name: Restore and read both archives without any external network
+      - name: Restore and read all archives without any external network
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" \
+          docker run --rm --network none -e AFTERGRID_CONTENT_GROUP=${{ matrix.group }} --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-content:/fixture" \
             -v "$PWD/tests/marketplace_native_content_smoke.py:/smoke.py:ro" \
             aftergrid-m2-native:smoke python /smoke.py verify /fixture
