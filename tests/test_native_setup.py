@@ -263,17 +263,46 @@ def test_portal_refuses_shared_or_busy_module(tmp_path, monkeypatch):
     ("/doku.php",[("config[updatecheck]","0"),("sectok","private-test-token")],"configuration submit"),
     ("/doku.php",{"do":"logout","sectok":"private-test-token"},"logout submit"),
 ])
-def test_notes_transport_failure_is_stage_specific_and_never_replays(monkeypatch,path,body,stage):
+@pytest.mark.parametrize("failure", ["open", "read", "truncated"])
+def test_notes_transport_failure_is_stage_specific_and_never_replays(monkeypatch,path,body,stage,failure):
+    import http.client
     import urllib.error
     client=native.NativeClient("notes")
     calls=[]
+    closed=[]
+    class Response:
+        def __enter__(self):return self
+        def __exit__(self,*args):closed.append(True)
+        def read(self,limit):
+            if failure=="truncated":
+                raise http.client.IncompleteRead(b"private native response")
+            raise TimeoutError("private transport detail")
     def unavailable(request,timeout):
-        calls.append(request.get_method())
-        raise urllib.error.URLError(TimeoutError("private transport detail"))
+        calls.append((request.get_method(),timeout))
+        if failure=="open":
+            raise urllib.error.URLError(TimeoutError("private transport detail"))
+        return Response()
     monkeypatch.setattr(client.opener,"open",unavailable)
     with pytest.raises(native.SetupError) as caught:
         client.request(path,body,form=True,text=True)
     detail=str(caught.value)
-    assert stage in detail and "timeout" in detail
+    assert stage in detail
+    assert ("connection or response unavailable" if failure=="truncated" else "timeout") in detail
     assert "private" not in detail and "http" not in detail
-    assert calls==["POST" if body is not None else "GET"]
+    assert calls==[("POST" if body is not None else "GET",20 if stage=="login submit" else 8)]
+    assert closed==([] if failure=="open" else [True])
+
+
+@pytest.mark.parametrize("module", ["homebox", "grocy", "media", "kolibri"])
+def test_native_response_read_timeout_uses_existing_error(monkeypatch,module):
+    from unittest.mock import MagicMock
+    client=native.NativeClient(module)
+    response=MagicMock()
+    response.__enter__.return_value=response
+    response.read.side_effect=TimeoutError("private native response")
+    opener=MagicMock(return_value=response)
+    monkeypatch.setattr(client.opener,"open",opener)
+    with pytest.raises(native.SetupError,match="Native application unavailable"):
+        client.request("/test",{"password":"private-test-password"})
+    assert opener.call_count==1 and opener.call_args.kwargs["timeout"]==8
+    response.__exit__.assert_called_once()

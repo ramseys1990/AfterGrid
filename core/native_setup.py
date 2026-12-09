@@ -1,5 +1,6 @@
 """Bounded native account setup; credentials never enter worker jobs or storage."""
 import base64
+import http.client
 import http.cookiejar
 from html.parser import HTMLParser
 import json
@@ -55,8 +56,16 @@ class NativeClient:
                     headers["X-CSRFToken"] = cookie.value
         req = urllib.request.Request(BASE[self.module] + path, data=body,
                                      headers=headers, method=method or ("POST" if body else "GET"))
+        # DokuWiki's first administrator login can run its enabled-by-default
+        # upstream update check (12-second native HTTP timeout) before responding.
+        # Allow that one request to finish; never replay a submitted form.
+        notes_login = (self.module == "notes" and path == "/doku.php" and form
+                       and payload is not None and dict(payload).get("do") == "login")
         try:
-            response = self.opener.open(req, timeout=8)
+            response = self.opener.open(req, timeout=20 if notes_login else 8)
+            with response:
+                limit = 1024 * 1024 if self.module == "notes" and text else MAX_BYTES
+                raw = response.read(limit + 1)
         except urllib.error.HTTPError as exc:
             location = urllib.parse.urljoin(BASE[self.module] + path, exc.headers.get("Location", ""))
             if self.module == "grocy" and path == "/login" and exc.code in (302, 303) and location == BASE[self.module] + "/login?invalid=true":
@@ -92,7 +101,7 @@ class NativeClient:
                     " (same origin: " + str(same_origin) + ", wiki path: " +
                     str(target.path == "/doku.php") + "). Keep it local-only.") from None
             raise SetupError("Native request refused (HTTP " + str(code) + "). Check the account details and application status.") from None
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             if self.module == "notes":
                 # Report only fixed stages and exception classes, never
                 # request URLs, native response bodies, cookies or credentials.
@@ -118,19 +127,16 @@ class NativeClient:
                 raise SetupError("DokuWiki " + stage + ": " + kind +
                     ". Keep it local-only; verify existing credentials before retrying setup.") from None
             raise SetupError("Native application unavailable. Check its status and try again.") from None
-        with response:
-            limit = 1024 * 1024 if self.module == "notes" and text else MAX_BYTES
-            raw = response.read(limit + 1)
-            if len(raw) > limit:
-                raise SetupError("Unexpected native response size")
-            if not raw:
-                return None
-            try:
-                if self.module == "notes" and text:
-                    return raw.decode("utf-8")
-                return json.loads(raw)
-            except (ValueError, UnicodeError):
-                raise SetupError("Unexpected native response. Check the application before retrying.") from None
+        if len(raw) > limit:
+            raise SetupError("Unexpected native response size")
+        if not raw:
+            return None
+        try:
+            if self.module == "notes" and text:
+                return raw.decode("utf-8")
+            return json.loads(raw)
+        except (ValueError, UnicodeError):
+            raise SetupError("Unexpected native response. Check the application before retrying.") from None
 
     def close(self):
         try:

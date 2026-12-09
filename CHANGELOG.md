@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Give DokuWiki's first administrator login time to finish its native update check; handle incomplete native responses without replaying account changes.
+
 ## 1.3.0
 
 - Set up optional Tailscale remote access from Market using native browser enrollment and explicit route approval. Local use does not require Tailscale, and remote access requires internet connectivity and appropriate tailnet policy.
