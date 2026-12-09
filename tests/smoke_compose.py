@@ -68,10 +68,10 @@ def tailscale_marketplace():
     from urllib.parse import urlsplit
     assert module("tailscale")["status"]=="not installed"
     def identity(ident):
-        cid=subprocess.check_output(["docker","ps","-q","--no-trunc","--filter",
-            "label=com.docker.compose.project=aftergrid-"+ident],text=True).strip()
-        assert cid
-        return cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()
+        ids=sorted(subprocess.check_output(["docker","ps","-q","--no-trunc","--filter",
+            "label=com.docker.compose.project=aftergrid-"+ident],text=True).split())
+        assert ids
+        return [(cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()) for cid in ids]
     original={ident:identity(ident) for ident in ("core","kiwix")}
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,args=["--disable-background-networking"])
