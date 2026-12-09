@@ -18,14 +18,15 @@ import urllib.parse
 
 sys.path.insert(0,"/app")
 from backup_export import export_database, clear_export
-from downloads import Downloads
-from marketplace_native_content_smoke import CANDIDATES, wait_complete, assert_archives, verify as verify_library
+from downloads import Downloads, checksum, indexed_books
+from marketplace_native_content_smoke import CANDIDATES, PREPAREDNESS, wait_complete, assert_archives, verify as verify_library
 
 BASE="http://127.0.0.1:18767"
 COMMIT="a86a39fabeabe7617b4792cf3f55f5926341cdde"
 EDUCATION_COMMIT="e63cd1d9510a3c66142689d885ef80f4a3e19792"
 EDUCATION_COLLECTION="community.aftergrid.science-mathematics"
 EDUCATION_HASH="8a1b4f404ba1c7614ee3fa55283b7aba5b2fbb398a59d834a8d0de1d709049ec"
+PREPAREDNESS_COMMIT="97035083f8aff7544801096e08e43170ceda95b0"
 CREDS={"username":"admin","password":"disposable test password"}
 PATH="/api/admin/marketplace/content"
 
@@ -50,7 +51,9 @@ def serve():
     import uvicorn
     # Only the explicitly reviewed draft ref changes. Native HTTPS paths and
     # validation remain untouched. No arbitrary URL or injected catalog bytes.
-    if os.environ.get("AFTERGRID_CONTENT_GROUP")=="education":
+    if os.environ.get("AFTERGRID_TEST_PREPAREDNESS_COLLECTIONS")=="1":
+        marketplace.resolve_commit=lambda:PREPAREDNESS_COMMIT
+    elif os.environ.get("AFTERGRID_CONTENT_GROUP")=="education":
         marketplace.resolve_commit=lambda:EDUCATION_COMMIT
     elif os.environ.get("AFTERGRID_TEST_MAP_PRESET")=="1":
         marketplace.resolve_commit=lambda:"4ef2ea66d66e6137c48c1d4bee1bc95a444a5f4e"
@@ -172,6 +175,84 @@ def prepare_education(root):
         print("Staged education collection passed: pinned catalog, review, explicit admission, all three native downloads and exact indexed bytes.",flush=True)
 
 
+def prepare_preparedness(root):
+    # Review all exact collection plans in one real core. Existing native
+    # acquisition/reader tests cover each archive; exercise a single small
+    # representative collection install instead of downloading every pack again.
+    assert os.environ.get("AFTERGRID_TEST_PREPAREDNESS_COLLECTIONS")=="1"
+    state=root/"state"
+    state.mkdir()
+    (state/"setup-token").write_text("disposable-content-catalog")
+    prefix="/api/admin/marketplace/collections"
+    ns="community.aftergrid."
+    groups=[
+        ("household-preparedness","b83b0fa2e71c3ad8550c4b465861cfde43e67c20a32703fe0371b1536d4a1d68","outdoors","/zim/stack_exchange/outdoors.stackexchange.com_en_all_2026-10.zim"),
+        ("homesteading-gardening","fa5ec22d6f7e0fd0ca19e89f18e8888c9245caa43babf35292cca7a0c100ca97","gardening","/zim/stack_exchange/gardening.stackexchange.com_en_all_2026-10.zim"),
+        ("mechanical-repair","317fbf7baf0035d805a825c1a6bd5bfa6abd1bdf3bcae6da35dc4d62866df97d","vehicle-repair","/zim/stack_exchange/mechanics.stackexchange.com_en_all_2026-10.zim"),
+        ("medical-reference","555eec7e57733018904247a0b0039e6013eb046ff43d58da3b9e1aa9afe32595","wikimed","/zim/wikipedia/wikipedia_en_medicine_mini_2026-10.zim"),
+        ("off-grid-power-water","764373d6a68a5d33bbb08f147b59e4e0dfc2dd738aa6522ac2a6c13301a6f5d0","sustainability","/zim/stack_exchange/sustainability.stackexchange.com_en_all_2026-10.zim"),
+        ("emergency-communications","46166a49ba7a0ade0809dfab390cefbb38114fc4090e747aeccd5c8c00f267ff","amateur-radio","/zim/stack_exchange/ham.stackexchange.com_en_all_2026-10.zim"),
+    ]
+    expected={key:(size,digest) for batch in PREPAREDNESS.values() for key,size,digest in batch}
+    with core(root) as client:
+        client.request("/api/setup",{**CREDS,"token":"disposable-content-catalog","server_name":"Preparedness test"},201)
+        cached=client.request(prefix+"/refresh",{})["cached"]
+        assert cached["commit"]==PREPAREDNESS_COMMIT
+        assert cached["index"]["catalog"]["revision"]==4
+        content=client.request(PATH)["cached"]
+        assert content["commit"]==PREPAREDNESS_COMMIT and content["index"]["catalog"]["revision"]==6
+        entries={e["manifest"]["id"]:e for e in content["index"]["catalog"]["packages"]}
+        representative=None
+        for slug,manifest_hash,pack,key in groups:
+            selection={"id":ns+slug,"version":"1.0.0","sha256":manifest_hash}
+            path=prefix+"/review?"+urllib.parse.urlencode(selection)
+            plan=client.request(path)
+            assert plan["action"]=="install resources" and plan["modules"]==["kiwix"]
+            assert plan["storage"]["fits"]
+            assert len(plan["items"])==1
+            item=plan["items"][0]
+            entry=entries[ns+pack]
+            a=entry["manifest"]["acquisition"]
+            assert item["id"]==ns+pack and item["required"] and item["type"]=="content"
+            assert item["version"]==entry["manifest"]["version"]=="1.0.0"
+            assert item["manifest_sha256"]==entry["manifest_sha256"]
+            assert a["key"]==key and (a["size_bytes"],a["sha256"])==expected[key]
+            assert plan["transfer_bytes"]==expected[key][0]
+            assert plan["storage"]["new_transfer_bytes"]==expected[key][0]
+            if slug=="household-preparedness":
+                optional=client.request(path+"&"+urllib.parse.urlencode({"optional":ns+"wikipedia-knots"}))
+                assert optional["action"]=="install resources"
+                assert {i["id"] for i in optional["items"]}=={ns+pack,ns+"wikipedia-knots"}
+                knots=entries[ns+"wikipedia-knots"]["manifest"]["acquisition"]
+                assert optional["transfer_bytes"]==expected[key][0]+knots["size_bytes"]
+            if slug=="off-grid-power-water":
+                representative=({**selection,"optional":[],"fingerprint":plan["fingerprint"],"confirmed":True},key)
+            print("Preparedness collection review passed:",slug,flush=True)
+        assert representative is not None
+        payload,key=representative
+        client.request(prefix+"/install",{**payload,"confirmed":False},400)
+        client.request(prefix+"/install",{**payload,"fingerprint":"0"*64},409)
+        assert client.request("/api/admin/content/downloads")==[]
+        result=client.request(prefix+"/install",payload,202)
+        assert result["phase"]=="resources" and result["queued"]==[key] and not result["themes"]
+        manager=Downloads(state,root/"library")
+        deadline=time.monotonic()+420
+        while time.monotonic()<deadline:
+            rows=manager.list()
+            assert not any(row["state"]=="failed" for row in rows)
+            if len(rows)==1 and rows[0]["state"]=="complete":
+                break
+            time.sleep(.5)
+        else:raise RuntimeError("Representative collection download did not finish")
+        name=Path(key).name
+        archive=root/"library"/name
+        assert archive.is_file() and not archive.is_symlink()
+        assert (archive.stat().st_size,checksum(archive))==expected[key]
+        books=indexed_books(root/"library")
+        assert len(books)==1 and books[0].get("path") in (name,"./"+name)
+        print("All six staged preparedness plans and representative native collection installation passed.",flush=True)
+
+
 def verify(root):
     # Existing independent no-network restore/removal/read test copies the
     # native archive bytes and export envelope into a distinct directory.
@@ -196,4 +277,5 @@ if __name__=="__main__":
     elif sys.argv[1]=="prepare":prepare(Path(sys.argv[2]))
     elif sys.argv[1]=="verify":verify(Path(sys.argv[2]))
     elif sys.argv[1]=="prepare-education":prepare_education(Path(sys.argv[2]))
+    elif sys.argv[1]=="prepare-preparedness":prepare_preparedness(Path(sys.argv[2]))
     else:raise SystemExit("Unknown test mode")
