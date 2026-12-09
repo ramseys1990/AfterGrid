@@ -67,3 +67,61 @@ def test_source_selection_and_exact_export(tmp_path,resources,target):
         with p.verified_archive(output,"1.0.0") as other:assert other.index==index
         with pytest.raises(ValueError):
             local.sources(con,manager,[{"type":"content","id":"../../private","version":"1.0.0"}])
+
+
+def test_raw_zim_import_preserves_existing_library(target):
+    import io
+    _,manager=target
+    data=b"ZIM\x04"+"fixture".encode()
+    old=manager.content/"old.zim"
+    old.write_bytes(b"old")
+    d.index_archive(manager.content,old.name)
+    assert local.import_zim(manager,io.BytesIO(data),"new.zim",len(data))=={"name":"new.zim","size_bytes":len(data)}
+    assert old.read_bytes()==b"old" and (manager.content/"new.zim").read_bytes()==data
+    assert d.matching_books(manager.content,"old.zim") and d.matching_books(manager.content,"new.zim")
+    assert manager.list()==[]
+    with pytest.raises(ValueError,match="already exists"):
+        local.import_zim(manager,io.BytesIO(data),"new.zim",len(data))
+    assert not list(manager.content.glob(".local-zim-*.pending"))
+
+@pytest.mark.parametrize("name,data,expected",[
+    ("../bad.zim",b"ZIM\x04",4),
+    ("bad.zim",b"nope",4),
+    ("short.zim",b"ZIM\x04",5),
+    ("empty.zim",b"",0),
+])
+def test_raw_zim_import_rejects_invalid_input(target,name,data,expected):
+    import io
+    _,manager=target
+    with pytest.raises(ValueError):
+        local.import_zim(manager,io.BytesIO(data),name,expected)
+    assert not list(manager.content.iterdir())
+
+def test_raw_zim_import_refuses_conflicts_and_index_failure(target,monkeypatch):
+    import io
+    _,manager=target
+    data=b"ZIM\x04fixture"
+    (manager.content/"partial.zim.part").write_bytes(b"partial")
+    with pytest.raises(ValueError,match="already exists"):
+        local.import_zim(manager,io.BytesIO(data),"partial.zim",len(data))
+    with manager.db() as con:
+        con.execute("INSERT INTO downloads(key,name,state) VALUES ('test','queued.zim','queued')")
+    with pytest.raises(ValueError,match="active downloads"):
+        local.import_zim(manager,io.BytesIO(data),"new.zim",len(data))
+    with manager.db() as con:con.execute("DELETE FROM downloads")
+    def fail(*args):raise ValueError("Native index refused")
+    monkeypatch.setattr(d,"index_archive",fail)
+    with pytest.raises(ValueError,match="Native index refused"):
+        local.import_zim(manager,io.BytesIO(data),"new.zim",len(data))
+    assert not (manager.content/"new.zim").exists()
+    assert (manager.content/"partial.zim.part").read_bytes()==b"partial"
+    assert not list(manager.content.glob(".local-zim-*.pending"))
+
+def test_raw_zim_import_storage_guard(target,monkeypatch):
+    import io
+    from types import SimpleNamespace
+    _,manager=target
+    monkeypatch.setattr(local.shutil,"disk_usage",lambda path:SimpleNamespace(free=0))
+    with pytest.raises(ValueError,match="Not enough Library storage"):
+        local.import_zim(manager,io.BytesIO(b"ZIM\x04"),"new.zim",4)
+    assert not list(manager.content.iterdir())
