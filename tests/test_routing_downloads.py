@@ -244,6 +244,7 @@ def test_catalog_routing_api_resolves_only_saved_ids(tmp_path,monkeypatch):
     from fastapi.testclient import TestClient
     origin={"Origin":"http://testserver"}
     row={"id":"europe/example","name":"Example region","path":"/europe/example/example-latest.osm.pbf"}
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     monkeypatch.setattr(g,"fallback",lambda:[row])
     admitted=[]
     monkeypatch.setattr(m.RoutingDownloads,"estimate_catalog",lambda self,row:admitted.append(row))

@@ -59,6 +59,8 @@ def test_invalid_index():
     with pytest.raises(ValueError):g.normalize({"type":"FeatureCollection","features":[]})
 
 def test_cache_and_admin_guards(tmp_path,monkeypatch):
+    # These tests start without a bundled snapshot to exercise the fallback path.
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     (tmp_path/"setup-token").write_text("token")
     calls=[]
     rows=g.normalize(fixture())
@@ -113,6 +115,8 @@ def test_boundary_validation():
     with pytest.raises(ValueError):g.boundaries(bad)
 
 def test_saved_boundary_api(tmp_path,monkeypatch):
+    # These tests start without a bundled snapshot to exercise the fallback path.
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     (tmp_path/"setup-token").write_text("token")
     rows=g.normalize(fixture())
     monkeypatch.setattr(g,"fetch",lambda *args:(rows,None,None))
@@ -207,6 +211,8 @@ def test_marketplace_snapshot_pinned_hash_and_native_validation(monkeypatch):
 
 
 def test_provider_outage_uses_marketplace_and_retains_newer_cache(tmp_path,monkeypatch):
+    # These tests start without a bundled snapshot to exercise the fallback path.
+    monkeypatch.setattr(g,"seed_bundled",lambda db:False)
     from datetime import datetime,timezone,timedelta
     rows=g.normalize(fixture())
     geometry=g.boundaries(geometry_fixture())
@@ -257,6 +263,104 @@ def test_viewport_search_filters_before_pagination(tmp_path,monkeypatch):
         assert client.get(PATH,params={"q":"Quebec"}).json()["total"]==1
 
 
+def test_bundled_seed_offline_startup_and_newer_cache(tmp_path,monkeypatch):
+    from datetime import datetime,timezone,timedelta
+    import hashlib
+    import sqlite3
+    directory=tmp_path/"seed"
+    directory.mkdir()
+    doc=geometry_fixture()
+    for i in range(110):
+        item=feature("seed-"+str(i),"Seed "+str(i),url=g.HOST+"/europe/seed-"+str(i)+"-latest.osm.pbf")
+        item["geometry"]=copy.deepcopy(doc["features"][2]["geometry"])
+        doc["features"].append(item)
+    raw=json.dumps(doc).encode()
+    retrieved=datetime.now(timezone.utc)-timedelta(days=3)
+    meta={"schema_version":1,"source":g.GEOMETRY_INDEX,"license":"ODbL-1.0",
+          "retrieved_at":retrieved.strftime("%Y-%m-%dT%H:%M:%SZ"),
+          "size_bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+    (directory/"index.json").write_bytes(raw)
+    (directory/"snapshot.json").write_text(json.dumps(meta))
+    actual_seed=g.seed_bundled
+    monkeypatch.setattr(g,"seed_bundled",lambda db:actual_seed(db,directory))
+    def offline(*args,**kwargs):
+        raise AssertionError("No network required for seed or search")
+    monkeypatch.setattr(g,"request_index",offline)
+    monkeypatch.setattr(g,"marketplace_snapshot",offline)
+    state=tmp_path/"state"
+    state.mkdir()
+    (state/"setup-token").write_text("token")
+    with TestClient(create_app(state)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        result=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert result["catalog_origin"]=="bundled"
+        assert datetime.fromisoformat(result["checked_at"])==datetime.fromisoformat(meta["retrieved_at"])
+        assert result["regions"][0]["id"]=="us/sc"
+        assert client.get(PATH+"/boundary",params={"id":"us/sc"}).status_code==200
+    with sqlite3.connect(state/"core.sqlite3") as con:
+        assert g.provider_headers(g.cached(con))==(None,None)
+        newer=datetime.now(timezone.utc).isoformat(timespec="seconds")
+        con.execute("UPDATE geographic_index SET etag=?,checked_at=?",('"newer"',newer))
+    with TestClient(create_app(state)):
+        with sqlite3.connect(state/"core.sqlite3") as con:
+            assert g.cached(con)["etag"]=='"newer"'
+            assert g.cached(con)["checked_at"]==newer
+    (directory/"index.json").write_bytes(b"invalid")
+    with TestClient(create_app(state)):
+        with sqlite3.connect(state/"core.sqlite3") as con:
+            assert g.cached(con)["etag"]=='"newer"'
+            assert g.cached_boundaries(con)["etag"].startswith(g.BUNDLED_PREFIX)
+
+
+def test_weekly_geographic_refresh_keeps_cache_on_outage(tmp_path,monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+    from datetime import datetime,timezone,timedelta
+    @contextmanager
+    def db():
+        with sqlite3.connect(tmp_path/"geo.db") as con:
+            yield con
+    with db() as con:
+        con.executescript("""
+        CREATE TABLE admin(id INTEGER PRIMARY KEY);
+        CREATE TABLE geographic_index(id INTEGER PRIMARY KEY,rows_json,etag,modified,checked_at);
+        CREATE TABLE geographic_boundaries(id INTEGER PRIMARY KEY,geometry_json,etag,modified,checked_at);
+        CREATE TABLE geographic_refresh(id INTEGER PRIMARY KEY,next_at);
+        """)
+    doc=geometry_fixture()
+    for i in range(110):
+        item=feature("weekly-"+str(i),"Weekly "+str(i),url=g.HOST+"/europe/weekly-"+str(i)+"-latest.osm.pbf")
+        item["geometry"]=copy.deepcopy(doc["features"][2]["geometry"])
+        doc["features"].append(item)
+    now=datetime.now(timezone.utc)
+    calls=[]
+    def fetch(*args):
+        calls.append(args)
+        return doc,'"provider"',None
+    monkeypatch.setattr(g,"request_index",fetch)
+    assert not g.scheduled_refresh(db,now)
+    assert not calls
+    with db() as con:con.execute("INSERT INTO admin VALUES(1)")
+    assert g.scheduled_refresh(db,now)
+    assert len(calls)==1
+    with db() as con:
+        original=(g.cached(con),g.cached_boundaries(con))
+        assert datetime.fromisoformat(con.execute("SELECT next_at FROM geographic_refresh").fetchone()[0])==now+timedelta(days=7)
+    assert not g.scheduled_refresh(db,now+timedelta(days=6))
+    assert len(calls)==1
+    def outage(*args):
+        calls.append(args)
+        raise OSError("offline")
+    monkeypatch.setattr(g,"request_index",outage)
+    assert not g.scheduled_refresh(db,now+timedelta(days=7))
+    assert not g.scheduled_refresh(db,now+timedelta(days=7,hours=1))
+    assert len(calls)==2
+    with db() as con:
+        assert (g.cached(con),g.cached_boundaries(con))==original
+        assert datetime.fromisoformat(con.execute("SELECT next_at FROM geographic_refresh").fetchone()[0])==now+timedelta(days=8)
+
+
+
 @pytest.mark.parametrize("slug",["us-midwest","us-northeast","us-pacific","us-south","us-west"])
 def test_official_combined_us_pbf_links(slug):
     # Official US overview links to the PBF outside the /us/ page hierarchy.
@@ -291,3 +395,28 @@ def test_map_pack_estimate_initializes_missing_boundaries(tmp_path,monkeypatch):
         assert len(calls)==1
         assert client.post(endpoint,json={"regions":["us/sc"],"zoom":12},headers=ORIGIN).status_code==202
         assert len(calls)==1
+
+
+def test_shipped_geographic_snapshot_is_valid():
+    meta=g.parse((g.BUNDLED_DIR/"snapshot.json").read_bytes(),4096)
+    raw=(g.BUNDLED_DIR/"index.json").read_bytes()
+    _,rows,bounds=g.validate_snapshot(meta,raw)
+    assert len(rows)>100 and len(bounds)>100
+    assert any(row["name"]=="South Carolina" and row["path"] for row in rows)
+
+
+def test_shipped_index_is_searchable_without_provider(tmp_path,monkeypatch):
+    def offline(*args,**kwargs):
+        raise OSError("Provider unavailable")
+    monkeypatch.setattr(g,"request_index",offline)
+    monkeypatch.setattr(g,"marketplace_snapshot",offline)
+    (tmp_path/"setup-token").write_text("token")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**CREDS,"token":"token","server_name":"Test"},headers=ORIGIN).status_code==201
+        saved=client.get(PATH,params={"q":"South Carolina"}).json()
+        assert saved["catalog_origin"]=="bundled"
+        region=next(row for row in saved["regions"] if row["name"]=="South Carolina")
+        assert region["path"]
+        assert client.get(PATH+"/boundary",params={"id":region["id"]}).status_code==200
+        assert client.post(PATH+"/refresh",headers=ORIGIN).status_code==502
+        assert client.get(PATH,params={"q":"South Carolina"}).json()==saved
