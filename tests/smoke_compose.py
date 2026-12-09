@@ -73,6 +73,7 @@ def tailscale_marketplace():
         assert ids
         return [(cid,subprocess.check_output(["docker","inspect","--format","{{.State.StartedAt}}",cid],text=True).strip()) for cid in ids]
     original={ident:identity(ident) for ident in ("core","kiwix")}
+    cmd=["docker","compose","-p","aftergrid-tailscale","-f","modules/tailscale/compose.yaml"]
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,args=["--disable-background-networking"])
         context=browser.new_context(viewport={"width":1280,"height":900},service_workers="block")
@@ -103,14 +104,45 @@ def tailscale_marketplace():
             page.locator("#marketplace-category").select_option("application")
             listing.get_by_role("button",name="Manage Tailscale").click(timeout=60000)
             expect(page.locator("#ag-app-detail-name")).to_contain_text("Tailscale")
-            expect(page.locator("#app-tailscale").get_by_role("button",name="Connect / check status")).to_be_visible()
+            card=page.locator("#app-tailscale")
+            expect(card.get_by_role("button",name="Connect / check status")).to_be_visible()
+            assert context.request.get(BASE+"/api/status").json()["admin"]
+            for path,payload in (("status",{}),("route/enable",{"confirmed":False}),
+                                 ("route/disable",{"confirmed":False})):
+                denied=context.request.post(BASE+"/api/admin/tailscale/"+path,
+                    headers={"Origin":"https://untrusted.example"},data=payload)
+                assert denied.status==403 and denied.json()["detail"]=="Same-origin request required"
+
+            marker="/var/lib/tailscale/.marketplace-ci-marker"
+            subprocess.run(cmd+["exec","-T","tailscale","touch",marker],check=True)
+            page.locator("#ag-app-detail-tabs").get_by_role("button",name="Advanced").click()
+            card.get_by_role("button",name="uninstall",exact=True).click()
+            dialog=page.get_by_role("dialog",name="Confirm action")
+            expect(dialog).to_contain_text("Its data will be retained.")
+            with page.expect_response(lambda response:
+                urlsplit(response.url).path=="/api/admin/modules/tailscale/uninstall"
+                and response.request.method=="POST" and response.ok) as removed:
+                dialog.get_by_role("button",name="Continue").click()
+            wait_job(removed.value.json()["id"],"browser Tailscale removal")
+            assert module("tailscale")["status"]=="not installed"
+            assert original=={ident:identity(ident) for ident in original}
+
+            market.click()
+            page.locator("#marketplace-category").select_option("application")
+            listing.get_by_role("button",name="Set up Tailscale").click(timeout=60000)
+            with page.expect_response(lambda response:
+                urlsplit(response.url).path=="/api/admin/modules/tailscale/install"
+                and response.request.method=="POST" and response.ok) as reinstalled:
+                card.get_by_role("button",name="install",exact=True).click()
+            wait_job(reinstalled.value.json()["id"],"browser Tailscale reinstall")
+            assert module("tailscale")["status"]=="running"
+            subprocess.run(cmd+["exec","-T","tailscale","test","-f",marker],check=True)
+            assert original=={ident:identity(ident) for ident in original}
+            print("Authenticated Tailscale origin checks and browser reinstall passed.",flush=True)
         finally:
             context.close()
             browser.close()
-    cmd=["docker","compose","-p","aftergrid-tailscale","-f","modules/tailscale/compose.yaml"]
-    subprocess.run(cmd+["exec","-T","tailscale","touch","/var/lib/tailscale/.marketplace-ci-marker"],check=True)
-    for name,expected in (("restart","running"),("stop","stopped"),("start","running"),
-                          ("uninstall","not installed"),("install","running")):
+    for name,expected in (("restart","running"),("stop","stopped"),("start","running")):
         action(name,"tailscale")
         assert module("tailscale")["status"]==expected
         if expected=="running":
@@ -1121,5 +1153,3 @@ action("uninstall","notes")
 assert module("notes")["status"]=="not installed"
 assert b"Local emergency checklist." in subprocess.check_output(["sudo","cat","data/notes/data/pages/emergency/fixture.txt"])
 print("DokuWiki native setup, private page, LAN sharing and data preservation passed.")
-
-
