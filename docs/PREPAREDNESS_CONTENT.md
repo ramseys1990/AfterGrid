@@ -88,3 +88,23 @@ The official [Kiwix Zimit directory](https://lb.download.kiwix.org/zim/zimit/) l
 Develop short, printable, plain-language household checklists: first 24 hours, outage and evacuation checklist, household roles and meeting points, PACE exercise, emergency supply rotation, seasonal garden planning, equipment maintenance and manual inventory, and an offline library readiness checklist. Build on existing core PACE, Grocy, Homebox, Notes and offline help rather than add a new app or duplicate household data. Use blank examples; never bundle private household information. For safety-critical subjects, point to named publisher guidance and dates; don't create unreviewed medical, electrical, or canning procedures. Start with Markdown/print-friendly documents that can be kept in native Notes. If a good official ZIM is unavailable, use existing native document attachments or separately request a maintained upstream archive. Don't create a new scraper, package format or PDF service just for these sources. Original checklists can be openly licensed after review; third-party material retains its own terms.
 
 Next: review the metadata evidence and publisher terms, then batch real native downloads/offline reading for cleared candidates. Stage immutable metadata and updated collections only after that. Reuse representative recovery evidence. No production code or catalog change in this review.
+
+### Expansion metadata and first native batch
+
+All nine exact metalinks passed [metadata run 48421301289](https://github.com/ramseys1990/AfterGrid/actions/runs/48421301289/job/148722982848). Combined archive size: 5,437,237,830 bytes (5.06 GiB), not peak storage. See the candidate script for exact paths.
+
+| Candidate | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Based.Cooking | 23023253 | `54f071a598988c7a548ee57854391ad4bb283ca1d78b5a79455ceaec7274725a` |
+| NHS Medicines | 15322705 | `349f7bc833aa1cfedd1cdd10fbb9ae575aac63b22e17639bfaee6568b6668b62` |
+| Hundred Rabbits | 177612817 | `9e67d457c87ad2b7e3da62136d12877d7b59261b252e0d9fe9b717f55be8f921` |
+| CD3WD | 572637480 | `17043a699b43dac79b8a3887c99e67cc754d97cfa8df887c2a746bd0c64ed53c` |
+| Milne Open Textbooks | 1630353553 | `035c3ca2c0763fe689e8e7b50c6aa833bff4a9877ecab81dd00ada3fa0703e09` |
+| MDN | 587508281 | `f129084fd06c56de9ff77b0a4270fe3e4364c197beabb521aacb1285eb0521f9` |
+| Cooking Q&A | 238098128 | `b5dc3a79b681be1afea32dd65e837c604e7dd7072f51622414a7a1d61fc52541` |
+| Woodworking Q&A | 106657287 | `2ba925d1028f9442c153569701868b5b7abc6dbb2551c620680a92be9272b062` |
+| Home Improvement Q&A | 2086024326 | `df795a094698282164ddee422814f88bf84841a2413c89ac23401efd71f22731` |
+
+First native batch: Based.Cooking (publisher declares its content public domain: [license](https://github.com/LukeSmithxyz/based.cooking/blob/master/LICENSE.md)); three Stack Exchange Q&A archives (applicable [contribution licenses](https://stackoverflow.com/help/licensing), retain credits and separate media terms); MDN (documentation CC BY-SA, code samples and older examples subject to [MDN terms](https://developer.mozilla.org/en-US/docs/MDN/Writing_guidelines/Attrib_copyright_license)). Metadata-only listings will link to official Kiwix acquisition, preserve notices, and distinguish cooking from tested canning procedures, community repair advice from manufacturer requirements, and general web documentation from AfterGrid administration. Native smoke acquires and verifies exact bytes and reads each indexed archive without external networking. No per-archive recovery repetition.
+
+Hold NHS until the archive's retained date, [OGL attribution and excluded content](https://www.nhs.uk/our-policies/terms-and-conditions/) are reviewed, including [reuse exclusions](https://www.nhs.uk/our-policies/terms-and-conditions/content-not-licensed-for-re-use/). UK medication information is not universal treatment guidance. Hold Milne until title coverage and mixed title-specific licenses (including noncommercial titles) are verified; [example](https://milneopentextbooks.org/interpersonal-communication-a-mindful-2nd/). Hold Hundred Rabbits and CD3WD for exact scope and rights review, not simply because they have a valid metalink. No new native test is needed for the already verified iFixit and Ready.gov bytes unless their identity changes; their rights reviews remain separate.

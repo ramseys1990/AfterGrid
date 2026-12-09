@@ -39,6 +39,23 @@ EDUCATION=[
 # Official metadata verified in run 48320098922. Includes optional
 # iFixit for noncommercial-use technical review; not a publication approval.
 PREPAREDNESS={
+    # Expansion metadata verified in run 48421301289; review only new archives.
+    "preparedness-expansion-food-wood":[
+        ("/zim/zimit/based.cooking_en_all_2026-11.zim",23023253,
+         "54f071a598988c7a548ee57854391ad4bb283ca1d78b5a79455ceaec7274725a"),
+        ("/zim/stack_exchange/cooking.stackexchange.com_en_all_2026-10.zim",238098128,
+         "b5dc3a79b681be1afea32dd65e837c604e7dd7072f51622414a7a1d61fc52541"),
+        ("/zim/stack_exchange/woodworking.stackexchange.com_en_all_2026-10.zim",106657287,
+         "2ba925d1028f9442c153569701868b5b7abc6dbb2551c620680a92be9272b062"),
+    ],
+    "preparedness-expansion-repair":[
+        ("/zim/stack_exchange/diy.stackexchange.com_en_all_2026-10.zim",2086024326,
+         "df795a094698282164ddee422814f88bf84841a2413c89ac23401efd71f22731"),
+    ],
+    "preparedness-expansion-tech":[
+        ("/zim/zimit/developer.mozilla.org_en_all_2026-11.zim",587508281,
+         "f129084fd06c56de9ff77b0a4270fe3e4364c197beabb521aacb1285eb0521f9"),
+    ],
     "preparedness-small":[
         ("/zim/stack_exchange/outdoors.stackexchange.com_en_all_2026-10.zim",141820374,
          "73752057bd2253af6cf80c69caf0def158bcf378188f0fbc7ab8ed07bbbe9bc5"),
