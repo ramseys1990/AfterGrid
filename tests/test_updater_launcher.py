@@ -105,3 +105,31 @@ def test_remote_context_refused(monkeypatch, variable):
     monkeypatch.setenv(variable, "untrusted")
     with pytest.raises(ValueError):
         launcher.docker("version")
+
+
+def test_initial_selection_never_overwrites(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    launcher.write_initial_selection(ROW)
+    receipt = tmp_path / "updater-selection.json"
+    assert json.loads(receipt.read_text()) == ROW
+    assert receipt.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        launcher.write_initial_selection({**ROW, "image_id": "sha256:" + "b" * 64})
+    assert json.loads(receipt.read_text()) == ROW
+
+
+def test_conflicting_pin_not_overwritten(monkeypatch):
+    monkeypatch.setattr(launcher, "pinned_image", lambda: "sha256:" + "b" * 64)
+    monkeypatch.setattr(launcher, "docker", lambda *args: pytest.fail("must not retag"))
+    with pytest.raises(ValueError, match="Conflicting"):
+        launcher.pin_selection(ROW)
+
+
+def test_pin_repaired_from_exact_receipt(monkeypatch):
+    calls = []
+    pins = iter([None, IMAGE])
+    monkeypatch.setattr(launcher, "pinned_image", lambda: next(pins))
+    monkeypatch.setattr(launcher, "docker", lambda *args: calls.append(args))
+    launcher.pin_selection(ROW)
+    assert calls == [("image", "tag", IMAGE, launcher.PIN)]
