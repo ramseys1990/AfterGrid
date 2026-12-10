@@ -124,8 +124,10 @@ def core_update_request(operation, body=None, *, _locked=False):
                 "--mount","type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
                 "--env","AFTERGRID_ROOT="+ROOT,"--entrypoint","python3",image,
                 "-c",entry,operation,json.dumps(body),timeout=90))
+        independent=None
         if _locked:
-            image=update.selected_browser_executor() or image
+            independent=update.selected_browser_executor()
+            image=independent or image
             if operation=="apply":
                 candidate,digest=update.browser_candidate()
                 if digest!=argument:raise ValueError("Confirmed candidate changed")
@@ -138,19 +140,31 @@ def core_update_request(operation, body=None, *, _locked=False):
             # A preparation log without a candidate must match the fixed executor.
             log=result.get("update_log")
             if log and not result.get("candidate"):
-                ids=update.assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/aftergrid-reviewed-prepare$").splitlines()
-                if len(ids)!=1 or not update.SHA.fullmatch(ids[0]):result.pop("update_log",None)
-                else:
-                    command=json.loads(update.assets.docker("inspect","--format","{{json .Config.Cmd}}",ids[0]))
-                    if command!=["/app/core_update_tools.py","--browser-prepare",log["commit"]]:result.pop("update_log",None)
+                matched=False
+                for name in ("handoff","prepare"):
+                    ids=update.assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/aftergrid-reviewed-"+name+"$").splitlines()
+                    if len(ids)==1 and update.SHA.fullmatch(ids[0]):
+                        command=json.loads(update.assets.docker("inspect","--format","{{json .Config.Cmd}}",ids[0]))
+                        if command==["/app/core_update_tools.py","--browser-"+name,log["commit"]]:matched=True
+                if not matched:result.pop("update_log",None)
             # Inspect only our fixed executor names, never other workloads.
-            for name in ("prepare","apply"):
+            for name in ("handoff","prepare","apply"):
                 ids=update.assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/aftergrid-reviewed-"+name+"$").splitlines()
                 if ids:
                     if len(ids)!=1 or not update.SHA.fullmatch(ids[0]):
                         raise ValueError("Unexpected reviewed update executor identity")
                     state=json.loads(update.assets.docker("inspect","--format","{{json .State}}",ids[0]))
-                    result[name+"_state"]="running" if state.get("Running") else "failed" if state.get("ExitCode")!=0 else "finished"
+                    stage="running" if state.get("Running") or state.get("Status") in {"created","restarting"} else "failed" if state.get("ExitCode")!=0 else "finished"
+                    if name=="handoff":
+                        # A completed coordinator alone is never a prepared candidate.
+                        result["prepare_state"]="running" if stage=="running" else "failed"
+                        if stage=="finished":continue
+                    elif name=="prepare" and result.get("prepare_state")=="running" and result.get("handoff_state")=="running":
+                        continue
+                    else:result[name+"_state"]=stage
+                    if name=="handoff":
+                        result["handoff_state"]=stage
+                        name="prepare"
                     if result[name+"_state"]=="failed":
                         reason="unknown"
                         if state.get("OOMKilled") is True:reason="memory_exhausted"
@@ -179,6 +193,15 @@ def core_update_request(operation, body=None, *, _locked=False):
             offered=json.loads(update.assets.docker(*status_args,"--rm","--network","none","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-status",timeout=15))
             if offered.get("activation_enabled") is not True or argument not in offered.get("releases",[]) or offered.get("candidate"):
                 raise ValueError("Choose an approved release; no candidate may already exist")
+        if operation=="prepare" and independent:
+            launcher=update.browser_staging()/"updater_launcher.py"
+            info=launcher.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o700:
+                raise ValueError("Invalid installed updater launcher")
+            for name in ("handoff","prepare","apply"):
+                if update.assets.docker("ps","-a","-q","--filter","name=^/aftergrid-reviewed-"+name+"$"):
+                    raise ValueError("Existing update executor requires inspection")
+            operation="handoff"
         # Names are deliberately single-use until an operator reviews the prior
         # receipt. No arbitrary cleanup or repeated launch after a timeout.
         argv=common+["--detach","--name","aftergrid-reviewed-"+operation,"--network","bridge" if operation=="prepare" else "none",
