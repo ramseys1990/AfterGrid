@@ -79,7 +79,20 @@ start_core(){
   local staging=/opt/aftergrid-updates
   if [[ ! -e $staging && ! -L $staging ]]; then mkdir -m 0700 -- "$staging"; fi
   [[ -d $staging && ! -L $staging && -O $staging && $(stat -c '%a' "$staging") == 700 ]] || die "Invalid private core update staging."
-  echo "[3/4] Building and starting core only"
+  # The launcher lives outside the core/worker replacement tree.
+  # Never overwrite an existing launcher or selection during install resume.
+  local launcher="$staging/updater_launcher.py" pending_launcher
+  [[ -f "$root/updater_launcher.py" && ! -L "$root/updater_launcher.py" ]] || die "Missing bundled updater launcher."
+  if [[ ! -e $launcher && ! -L $launcher ]]; then
+    pending_launcher=$(mktemp "$staging/.launcher.XXXXXXXX")
+    install -m 0700 "$root/updater_launcher.py" "$pending_launcher"
+    mv -T --no-clobber "$pending_launcher" "$launcher"
+    [[ ! -e $pending_launcher ]] || die "Updater launcher appeared during installation."
+  fi
+  [[ -f $launcher && ! -L $launcher && -O $launcher && $(stat -c '%a' "$launcher") == 700 ]] || die "Invalid updater launcher."
+  cmp -s "$launcher" "$root/updater_launcher.py" || die "Existing updater launcher differs; inspect manually."
+  echo "[3/4] Preparing updater and starting core"
+  python3 "$launcher" bootstrap || die "Updater setup failed. Correct the issue and run sudo bash $root/install.sh --resume."
   "${compose[@]}" config -q
   if ! "${compose[@]}" up -d --build --wait --wait-timeout 120; then
     echo "Core start failed. Inspect: sudo docker compose --project-name aftergrid-core --file $root/compose.yaml --env-file $root/.env logs" >&2
@@ -121,7 +134,7 @@ esac
 . /etc/os-release
 [[ $ID == debian || $ID == ubuntu ]] || die "Use Debian or Ubuntu."
 [[ ! -d /etc/pve ]] && ! command -v pveversion >/dev/null || die "Install inside a Linux guest, not the Proxmox hypervisor."
-for cmd in curl tar od tr ip ss awk grep flock sha256sum stat sed; do command -v "$cmd" >/dev/null || die "Missing prerequisite: $cmd"; done
+for cmd in curl tar od tr ip ss awk grep flock sha256sum stat sed cmp; do command -v "$cmd" >/dev/null || die "Missing prerequisite: $cmd"; done
 ROOT=/opt/aftergrid
 BIND=${AFTERGRID_BIND:-}
 LAN_DOMAIN=${AFTERGRID_LAN_DOMAIN:-}
@@ -180,13 +193,21 @@ if ! command -v docker >/dev/null; then
 fi
 check_local_docker "$PORT"
 check_port "$PORT"
+if ! command -v python3 >/dev/null; then
+  apt-get update
+  apt-get install -y python3
+fi
+# Never reuse selection or launcher evidence from a different installation.
+for item in /opt/aftergrid-updates/updater-selection.json /opt/aftergrid-updates/updater_launcher.py; do
+  [[ ! -e $item && ! -L $item ]] || die "Existing updater evidence; inspect before a fresh install."
+done
 echo "[2/4] Downloading core source"
 tmp=$(mktemp -d /opt/.aftergrid-stage.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 curl -fsSL "https://github.com/ramseys1990/AfterGrid/archive/${REF}.tar.gz" -o "$tmp/source.tar.gz"
 mkdir "$tmp/source"
 tar --no-same-owner -xzf "$tmp/source.tar.gz" --strip-components=1 -C "$tmp/source"
-[[ -f "$tmp/source/compose.yaml" && -f "$tmp/source/core/Dockerfile" ]] || die "Incomplete source archive."
+[[ -f "$tmp/source/compose.yaml" && -f "$tmp/source/core/Dockerfile" && -f "$tmp/source/updater_launcher.py" ]] || die "Incomplete source archive."
 destination=$ROOT
 ROOT="$tmp/source"
 chmod 0755 "$ROOT"
