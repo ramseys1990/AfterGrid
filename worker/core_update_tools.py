@@ -1902,6 +1902,40 @@ def browser_apply(digest):
     return execute_reviewed_update(ROOT,candidate,digest,detached=True)
 
 
+# Only fixed, non-sensitive reason codes leave the executor. Raw exceptions
+# remain in the local container logs for maintainers.
+BROWSER_FAILURE_CODES=frozenset({"approval_changed","approval_unavailable","archive_invalid","download_failed",
+    "storage_full","configuration_changed","staging_invalid","docker_failed","inspection_required","unknown"})
+BROWSER_FAILURE_PREFIX="AFTERGRID_UPDATE_FAILURE:"
+
+def browser_failure_code(exc):
+    import errno
+    import urllib.error
+    if isinstance(exc,OSError) and exc.errno==errno.ENOSPC:return "storage_full"
+    if isinstance(exc,(urllib.error.URLError,TimeoutError)):return "download_failed"
+    if isinstance(exc,subprocess.SubprocessError):return "docker_failed"
+    if isinstance(exc,tarfile.TarError):return "archive_invalid"
+    if isinstance(exc,ValueError):
+        message=str(exc)
+        if message.startswith("Core release approval unavailable:"):return "approval_unavailable"
+        if message in {"Selected release is no longer approved; check again","Release approval changed during download","Release is not approved","Approved tag no longer matches commit"}:return "approval_changed"
+        if message in {"Release archive download timed out","Release download timed out","Unexpected archive response","Unexpected release archive redirect"}:return "download_failed"
+        if message in {"Release archive integrity mismatch","Published archive size differs from approval","Release archive exceeds approved size","Source archive checksum mismatch","Candidate source digest differs from approved release","Invalid or oversized source archive","Prepared release identity differs from approval","Candidate source version differs from reviewed release"}:return "archive_invalid"
+        if message in {"Installed configuration or core identity changed","Installed configuration or platform changed","Installed configuration changed","Configuration changed","Candidate does not match installed release scope"}:return "configuration_changed"
+        if message in {"Private update staging required","Private root-owned update staging required","Update staging must be privately owned","Private external staging required","Expected the normal installation and private update staging"}:return "staging_invalid"
+        if message in {"Existing candidate requires inspection","Previous image retention already exists; inspect it","Worker state still in use"}:return "inspection_required"
+    return "unknown"
+
+
+def read_browser_failure_marker(output):
+    # Exact fixed marker only; never send arbitrary log text to the portal.
+    for line in reversed(output.splitlines()):
+        if line.startswith(BROWSER_FAILURE_PREFIX):
+            code=line[len(BROWSER_FAILURE_PREFIX):]
+            return code if code in BROWSER_FAILURE_CODES else "unknown"
+    return "unknown"
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive",type=Path,nargs="?",help="Local reviewed GitHub commit tar.gz")
@@ -1958,6 +1992,8 @@ def main():
         if not all((args.archive,args.commit,args.sha256)):parser.error("Archive, exact commit and checksum required")
         destination=prepare(ROOT,STAGING,args.archive,args.commit,args.sha256)
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError,tarfile.TarError) as exc:
+        if args.browser_prepare is not None or args.browser_apply is not None:
+            print(BROWSER_FAILURE_PREFIX+browser_failure_code(exc),flush=True)
         parser.exit(1,"Core update preparation failed: "+str(exc)+"\n")
     print("Candidate prepared:",destination)
     print("No live containers replaced. Production activation requires a separately approved release.")

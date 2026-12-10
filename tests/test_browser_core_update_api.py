@@ -171,3 +171,25 @@ def test_finish_terminal_maintenance_requires_cleanup(portal,cleanup_code):
     assert response.status_code==cleanup_code
     assert ("/core-update/cleanup",{"candidate_sha256":DIGEST}) in calls
     assert marker.exists()==(cleanup_code!=200)
+
+
+@pytest.mark.parametrize("reason,expected",[("storage_full","storage_full"),("memory_exhausted","memory_exhausted"),
+    ("private token or error text",None),({"secret":"value"},None)])
+def test_core_status_only_returns_allowlisted_failure_codes(portal,reason,expected):
+    client,calls,ready,_,_,_=portal
+    assert client.get("/api/admin/core-update/status").status_code==401
+    sign_in(client)
+    ready.update(prepare_state="failed",prepare_failure_reason=reason)
+    result=client.get("/api/admin/core-update/status").json()
+    assert result["status_available"] is True
+    assert result.get("prepare_failure_reason")==expected
+    assert not any(p in {"/core-update/prepare","/core-update/apply"} for p,_ in calls)
+
+
+def test_core_status_distinguishes_unavailable_worker(portal,monkeypatch):
+    client,_,_,_,_,_=portal
+    sign_in(client)
+    monkeypatch.setattr(core_app,"call",lambda *a,**k:(503,{}))
+    result=client.get("/api/admin/core-update/status").json()
+    assert result["status_available"] is False
+    assert not result.get("prepare_state") and not result.get("apply_state")
