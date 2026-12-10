@@ -195,6 +195,27 @@ def validate_resolved(record):
     return record
 
 
+def validate_resolved_updater(record):
+    if (not isinstance(record,dict) or set(record)!={"version","commit","protocol","platform",
+        "archive_sha256","image_id","asset_id","size","approval_commit"} or
+        not matches(record.get("version"),VERSION) or not matches(record.get("commit"),COMMIT) or
+        type(record.get("protocol")) is not int or record["protocol"]!=UPDATER_PROTOCOL or
+        not isinstance(record.get("platform"),str) or record["platform"] not in UPDATER_PLATFORMS or
+        not matches(record.get("archive_sha256"),SHA256) or
+        not matches(record.get("image_id"),re.compile(r"sha256:[a-f0-9]{64}")) or
+        not matches(record.get("approval_commit"),COMMIT) or
+        type(record.get("asset_id")) is not int or not 0<record["asset_id"]<2**63 or
+        type(record.get("size")) is not int or not 0<record["size"]<=UPDATER_ARCHIVE_LIMIT):
+        raise ValueError("Invalid resolved updater identity")
+    return record
+
+
+def updater_asset_url(record):
+    validate_resolved_updater(record)
+    return ("https://github.com/"+REPOSITORY+"/releases/download/updater-v"+
+            record["version"]+"/aftergrid-updater-"+record["platform"].replace("/","-")+".tar.gz")
+
+
 def asset_url(record):
     validate_resolved(record)
     return "https://github.com/"+REPOSITORY+"/releases/download/v"+record["version"]+"/aftergrid-source.tar.gz"
@@ -223,10 +244,18 @@ class AssetRedirect(HTTPRedirectHandler):
 
 
 def download_archive(record,destination):
-    """Stream the actual published asset and reject any byte mismatch."""
+    """Stream the actual published core asset and reject any byte mismatch."""
+    return _download_verified_asset(record,destination,asset_url(record))
+
+
+def download_updater_archive(record,destination):
+    """Download only an exact resolved updater artifact; never load or execute it."""
+    return _download_verified_asset(record,destination,updater_asset_url(record))
+
+
+def _download_verified_asset(record,destination,origin):
     import hashlib
     from pathlib import Path
-    origin=asset_url(record)
     destination=Path(destination)
     client=build_opener(ProxyHandler({}),AssetRedirect(origin))
     req=Request(origin,headers={"Accept":"application/octet-stream","Accept-Encoding":"identity",
