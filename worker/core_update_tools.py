@@ -527,6 +527,21 @@ def stage_approved_updater(installed,required_version,staging,*,expected=None):
         return load_verified_updater(record,source,tmp)
 
 
+def browser_handoff(commit):
+    """Use the installed root-owned launcher, not candidate source."""
+    import importlib.util
+    path=browser_staging()/"updater_launcher.py"
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o700:
+        raise ValueError("Invalid installed updater launcher")
+    spec=importlib.util.spec_from_file_location("installed_updater_launcher",path)
+    launcher=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    launcher.ROOT=ROOT
+    launcher.STAGING=STAGING
+    return launcher.prepare_for_core(commit)
+
+
 def stage_updater_for_core(commit):
     """Resolve the exact selected core offer and stage its required updater.
 
@@ -2117,7 +2132,8 @@ def retire_executor(operation,argument,worker_image):
     row=json.loads(assets.docker("container","inspect",cid))
     if not isinstance(row,list) or len(row)!=1:raise ValueError("Unexpected executor inspection")
     item=row[0];state=item.get("State",{});config=item.get("Config",{})
-    if (item.get("Id")!=cid or item.get("Name")!="/"+name or item.get("Image")!=worker_image or
+    expected_images=worker_image if isinstance(worker_image,tuple) else (worker_image,)
+    if (item.get("Id")!=cid or item.get("Name")!="/"+name or item.get("Image") not in expected_images or
         config.get("Entrypoint")!=["python3"] or
         config.get("Cmd")!=["/app/core_update_tools.py","--browser-"+operation,argument] or
         state.get("Status")!="exited" or state.get("Running") is not False or
@@ -2176,6 +2192,10 @@ def browser_cleanup(digest):
     executor=selected_browser_executor() or plan["previous"]["worker"]["image"]
     for operation,argument in (("prepare",plan["commit"]),("apply",digest)):
         retire_executor(operation,argument,executor)
+    if selected_browser_executor() is not None:
+        selection=read_json_private(staging/"updater-selection.json",4096)
+        allowed=(executor,selection.get("previous",{}).get("image_id"))
+        retire_executor("handoff",plan["commit"],allowed)
     # Keep the log after the executors have exited, before retiring the receipt.
     try:retain_browser_log(staging,candidate,plan["commit"])
     except OSError:pass
@@ -2252,10 +2272,18 @@ def main():
     modes.add_argument("--browser-discover",action="store_true")
     modes.add_argument("--browser-cleanup",metavar="DIGEST")
     modes.add_argument("--stage-updater-for-core",metavar="COMMIT")
+    modes.add_argument("--browser-handoff",metavar="COMMIT")
     args=parser.parse_args()
     if os.geteuid()!=0:parser.error("Run as root on the installed Linux guest")
     if Path("/etc/pve").exists() or shutil.which("pveversion"):parser.error("Do not run on the Proxmox hypervisor")
     try:
+        if args.browser_handoff is not None:
+            if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
+                parser.error("Handoff takes only an approved core commit")
+            begin_browser_log(args.browser_handoff)
+            browser_log_step("checking_release")
+            browser_handoff(args.browser_handoff)
+            return
         if args.stage_updater_for_core is not None:
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
                 parser.error("Updater staging takes only an approved core commit")
@@ -2304,7 +2332,7 @@ def main():
         if not all((args.archive,args.commit,args.sha256)):parser.error("Archive, exact commit and checksum required")
         destination=prepare(ROOT,STAGING,args.archive,args.commit,args.sha256)
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError,tarfile.TarError) as exc:
-        if args.browser_prepare is not None or args.browser_apply is not None:
+        if args.browser_prepare is not None or args.browser_apply is not None or args.browser_handoff is not None:
             reason=browser_failure_code(exc)
             browser_log_step("failed",reason)
             print(BROWSER_FAILURE_PREFIX+reason,flush=True)
