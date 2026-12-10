@@ -509,11 +509,11 @@ def load_verified_updater(record,source,staging):
         return {"format":1,"version":record["version"],"image_id":image}
 
 
-def stage_approved_updater(installed,required_version,staging):
+def stage_approved_updater(installed,required_version,staging,*,expected=None):
     """Prepare only the explicitly required newer updater; no activation."""
     platform=assets.local_docker()
     record=release_approval.resolve_updater(installed,platform)
-    if record is None or record["version"]!=required_version:
+    if record is None or record["version"]!=required_version or (expected is not None and record!=expected):
         raise ValueError("Required updater is not approved")
     staging=assets.real_directory(staging)
     info=staging.stat()
@@ -525,6 +525,37 @@ def stage_approved_updater(installed,required_version,staging):
         if release_approval.resolve_updater(installed,platform)!=record:
             raise ValueError("Updater approval changed during download")
         return load_verified_updater(record,source,tmp)
+
+
+def stage_updater_for_core(commit):
+    """Resolve the exact selected core offer and stage its required updater.
+
+    The installed launcher holds the shared selection lock. This command
+    never changes the selected updater, installed source or running services.
+    """
+    if not isinstance(commit,str) or not COMMIT.fullmatch(commit):
+        raise ValueError("Exact approved core release required")
+    staging=browser_staging()
+    installed=installed_release_version(ROOT)
+    offered=browser_approval()
+    if offered is None or offered["commit"]!=commit or release_approval.resolve(installed)!=offered:
+        raise ValueError("Selected release is no longer approved; check again")
+    image=selected_browser_executor()
+    if image is None:raise ValueError("Independent updater selection required")
+    version=assets.docker("image","inspect","--format",
+        '{{index .Config.Labels "org.aftergrid.updater.version"}}',image)
+    platform=assets.local_docker()
+    plan=release_approval.compatible_update(offered,installed,version,platform)
+    required=plan["updater"]
+    if required is None:return None
+    replacement=stage_approved_updater(version,required["version"],staging,expected=required)
+    # A withdrawal or changed core requirement during loading must not
+    # authorize switching the installed launcher selection.
+    if (installed_release_version(ROOT)!=installed or release_approval.resolve(installed)!=offered
+        or release_approval.compatible_update(offered,installed,version,platform)!=plan
+        or selected_browser_executor()!=image):
+        raise ValueError("Release compatibility changed during staging")
+    return replacement
 
 
 def image_ref_matches(tag,expected):
@@ -2220,10 +2251,16 @@ def main():
     modes.add_argument("--browser-status",action="store_true")
     modes.add_argument("--browser-discover",action="store_true")
     modes.add_argument("--browser-cleanup",metavar="DIGEST")
+    modes.add_argument("--stage-updater-for-core",metavar="COMMIT")
     args=parser.parse_args()
     if os.geteuid()!=0:parser.error("Run as root on the installed Linux guest")
     if Path("/etc/pve").exists() or shutil.which("pveversion"):parser.error("Do not run on the Proxmox hypervisor")
     try:
+        if args.stage_updater_for_core is not None:
+            if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
+                parser.error("Updater staging takes only an approved core commit")
+            print(json.dumps(stage_updater_for_core(args.stage_updater_for_core)))
+            return
         if args.browser_status or args.browser_discover or args.browser_prepare is not None or args.browser_apply is not None or args.browser_cleanup is not None:
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):parser.error("Browser operation takes no other arguments")
             if args.browser_status:print(json.dumps(browser_status()))
