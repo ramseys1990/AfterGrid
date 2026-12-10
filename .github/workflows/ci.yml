@@ -107,6 +107,55 @@ jobs:
               test "$actual" = "$expected"
             done
           done
+          # Exercise the host launcher against a real exact-image receipt.
+          image=$(docker image inspect aftergrid-ci-updater --format '{{.Id}}')
+          sudo python3 - "$image" <<'PY'
+          import json, sys, tempfile
+          from pathlib import Path
+          import updater_launcher as launcher
+          with tempfile.TemporaryDirectory(prefix="aftergrid-updater-selection-") as tmp:
+              launcher.STAGING = Path(tmp)
+              receipt = launcher.STAGING / "updater-selection.json"
+              expected = {"format": 1, "version": "1.0.0", "image_id": sys.argv[1]}
+              receipt.write_text(json.dumps(expected))
+              receipt.chmod(0o600)
+              assert launcher.identity() == expected
+              print("Local launcher verified the standalone updater identity without host mounts or network.")
+          PY
+          # Test the real initial build, retention and resume without touching
+          # the installed system paths or running the portal/worker.
+          sudo python3 - <<'PY'
+          import tempfile, shutil
+          from pathlib import Path
+          import updater_launcher as launcher
+          with tempfile.TemporaryDirectory(prefix="aftergrid-updater-bootstrap-") as tmp:
+              root = Path(tmp)
+              launcher.ROOT = root / "install"
+              launcher.ROOT.mkdir(mode=0o755)
+              launcher.STAGING = root / "staging"
+              launcher.STAGING.mkdir(mode=0o700)
+              shutil.copytree("worker", launcher.ROOT / "worker")
+              marker = launcher.ROOT / ".install-pending"
+              marker.touch(mode=0o600)
+              first = launcher.bootstrap()
+              assert launcher.bootstrap() == first
+              assert launcher.pinned_image() == first["image_id"]
+              assert launcher.read_selection() == first
+              state = launcher.status()
+              assert state["updater"] == first
+              assert state["persisted_status"]["candidate"] is None
+              assert state["persisted_status"]["outcome"] is None
+              print("Independent offline status passed without a running core or worker.")
+              marker.unlink()
+              try:
+                  launcher.bootstrap()
+              except FileNotFoundError:
+                  pass
+              else:
+                  raise AssertionError("Bootstrap must refuse a completed installation")
+              launcher.docker("image", "rm", launcher.PIN)
+              print("Initial selection, retention, resume and completed-install refusal passed.")
+          PY
           docker image rm aftergrid-ci-updater
       - name: Offline startup with the bundled geographic index
         timeout-minutes: 2
