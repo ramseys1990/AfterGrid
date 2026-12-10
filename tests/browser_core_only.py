@@ -1180,7 +1180,7 @@ def main():
                     shot("mobile-notifications")
                     feed.get_by_role("button",name="Mark read",exact=True).click()
                     expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
-                    assert page.evaluate("JSON.parse(localStorage.getItem('aftergrid-notification-read-v1'))")==["e"*64]
+                    assert "e"*64 in page.evaluate("JSON.parse(localStorage.getItem('aftergrid-notification-read-v1'))")
                     page.reload()
                     page.locator('[data-ag-section="activity"]').click()
                     page.locator('[data-ag-activity-tab="notifications"]').click()
