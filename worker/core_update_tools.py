@@ -521,9 +521,11 @@ def stage_approved_updater(installed,required_version,staging,*,expected=None):
         raise ValueError("Private updater download staging required")
     with tempfile.TemporaryDirectory(prefix=".updater-download-",dir=staging) as tmp:
         tmp=Path(tmp)
+        browser_log_step("downloading_updater")
         source=release_approval.download_updater_archive(record,tmp/"updater.tar.gz")
         if release_approval.resolve_updater(installed,platform)!=record:
             raise ValueError("Updater approval changed during download")
+        browser_log_step("verifying_updater")
         return load_verified_updater(record,source,tmp)
 
 
@@ -1932,6 +1934,7 @@ def browser_candidate(receipt_path=None):
 # A small shareable log, separate from authorization and rollback evidence.
 # Only the browser executor enables recording. No raw command output is stored.
 BROWSER_LOG_STEPS=frozenset({
+    "checking_updater","downloading_updater","verifying_updater",
     "checking_release","downloading_release","checking_archive","building_images",
     "images_built","retaining_previous","prepared","checking_installation",
     "testing_candidate","candidate_tested","installing_candidate","checkpointing",
@@ -2283,12 +2286,13 @@ def main():
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
                 parser.error("Handoff takes only an approved core commit")
             begin_browser_log(args.browser_handoff)
-            browser_log_step("checking_release")
+            browser_log_step("checking_updater")
             browser_handoff(args.browser_handoff)
             return
         if args.stage_updater_for_core is not None:
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
                 parser.error("Updater staging takes only an approved core commit")
+            begin_browser_log(args.stage_updater_for_core)
             print(json.dumps(stage_updater_for_core(args.stage_updater_for_core)))
             return
         if args.browser_status or args.browser_discover or args.browser_prepare is not None or args.browser_apply is not None or args.browser_cleanup is not None:
