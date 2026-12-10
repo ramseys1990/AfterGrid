@@ -229,6 +229,28 @@ def select_verified_replacement(expected, replacement):
         return selected
 
 
+def restore_previous_selection(expected):
+    """Internal fallback before any system transaction starts.
+
+    The current image may be missing or broken. Verify only the retained
+    previous image, and do not offer the failed image as another fallback.
+    As with replacement, callers must exclude the legacy worker writer.
+    """
+    validate_selection(expected)
+    if "previous" not in expected:
+        raise ValueError("No previous updater selection")
+    with selection_lock():
+        idle_selection()
+        if read_selection() != expected:
+            raise ValueError("Updater selection changed")
+        previous = expected["previous"]
+        verify_image(previous)
+        docker(*OFFLINE, previous["image_id"], "--help")
+        retain_exact(previous)
+        replace_selection(expected, previous)
+        return previous
+
+
 def pinned_image():
     rows = docker("image", "ls", "--no-trunc", "--filter", "reference=" + PIN,
                   "--format", "{{.ID}}").splitlines()
