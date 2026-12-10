@@ -119,6 +119,17 @@ The links below are for preparation while connected. Save permitted official cop
 | Weather hazards | [National Weather Service — Safety](https://www.weather.gov/safety/) |
 | First-aid education | [IFRC international first-aid guidelines](https://www.ifrc.org/document/ifrc-international-first-aid-resuscitation-and-education-guidelines-2025) |
 
+### Small documents worth downloading or printing first
+
+| Document | Edition or publication date | Where to obtain it |
+| --- | --- | --- |
+| Make Water Safe During an Emergency (CDC) | October 7, 2022 | [Publisher record and PDF download](https://stacks.cdc.gov/view/cdc/128149) — one page, public domain |
+| Eat Safe Food After a Power Outage (CDC) | 2020 | [Publisher record and PDF download](https://stacks.cdc.gov/view/cdc/88473) — public domain |
+| USDA Complete Guide to Home Canning | 2015 revision | [Free printable edition and individual guides](https://nchfp.uga.edu/resources/category/usda-guide); check current corrections and recommendations |
+| International First Aid, Resuscitation and Education Guidelines (IFRC) | 2025 edition, published online March 18, 2026 | [Publisher download](https://www.ifrc.org/document/ifrc-international-first-aid-resuscitation-and-education-guidelines-2025) — 5.97 MB; educational guidelines, not a substitute for practical training |
+
+Start with these rather than large undifferentiated document collections. Save publisher copies while connected, read the relevant sections in advance and keep the original date and notices. A free download is not a blanket redistribution license. The documents are not automatically installed with AfterGrid. Check the publisher for updates when internet is available.
+
 Prefer appropriate first-aid training and professional care; the Field Guide does not supply clinical procedures, drug doses, wiring instructions or preservation processing schedules.
 
 Original AfterGrid planning text is covered by the repository license. Linked publisher material retains its own terms. No publisher endorsement is implied.
