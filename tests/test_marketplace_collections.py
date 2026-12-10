@@ -94,6 +94,11 @@ def test_collection_confirm_prerequisite_retry_and_offline(tmp_path,monkeypatch)
     import importlib
     from fastapi.testclient import TestClient
     from core.downloads import Downloads
+    from core import downloads
+    from collections import namedtuple
+    # This checks offline review consistency, not fluctuations in runner disk usage.
+    usage = namedtuple("Usage", "total used free")(64*1024**3, 16*1024**3, 48*1024**3)
+    monkeypatch.setattr(downloads.shutil, "disk_usage", lambda path: usage)
     from test_collection_index import index_for, data_manifest, reference
     app=importlib.import_module("core.app")
     content_dir=tmp_path/"content";content_dir.mkdir()
