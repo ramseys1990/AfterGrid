@@ -883,6 +883,31 @@ def main():
                                 "**/api/admin/backups/*/verify-snapshot","**/api/admin/backups/recovery-manifest",
                                 "**/api/admin/recovery-maintenance/seal","**/api/admin/jobs"):
                         page.unroute(url)
+                    # A failed preparation appears without manual refresh, including in Activity.
+                    page.unroute("**/api/admin/core-update/status")
+                    auto_state={"prepare_state":"running"}
+                    def automatic_status(route):
+                        route.fulfill(json={"activation_enabled":True,"releases":[release],
+                            "release_versions":{release:"1.1.0"},"installed_version":"1.0.0",
+                            "phase":"idle","maintenance_active":False,**auto_state})
+                    page.route("**/api/admin/core-update/status",automatic_status)
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    expect(page.locator("#ag-update-notice-core")).to_contain_text("Preparing reviewed update",timeout=15000)
+                    auto_state["prepare_state"]="failed"
+                    expect(page.locator("#ag-update-notice-core")).to_contain_text("Update preparation failed",timeout=20000)
+                    page.locator("#ag-update-notice-open").click()
+                    expect(page.locator("#core-update-result")).to_contain_text("Update preparation failed")
+                    expect(install).to_be_hidden()
+                    # A local read error is not an update failure. Reconnect without retrying a mutation.
+                    page.unroute("**/api/admin/core-update/status")
+                    page.route("**/api/admin/core-update/status",lambda route:route.abort())
+                    expect(page.locator("#core-update-result")).to_contain_text("Reconnecting automatically",timeout=20000)
+                    page.unroute("**/api/admin/core-update/status")
+                    auto_state.update(prepare_state="finished",apply_state="finished",outcome="promoted",installed_version="1.1.0",phase="sealed",maintenance_active=True)
+                    page.route("**/api/admin/core-update/status",automatic_status)
+                    expect(page.locator("#core-update-result")).to_contain_text("Reviewed update installed",timeout=20000)
+                    expect(page.locator("#version")).to_have_text("1.1.0")
                     page.unroute("**/api/admin/core-update/prepare")
                     page.unroute("**/api/admin/core-update/apply")
                     page.unroute("**/api/admin/core-update/status")
