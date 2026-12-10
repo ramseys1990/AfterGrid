@@ -211,3 +211,32 @@ def test_active_candidate_or_executor_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, "docker", lambda *args: "existing")
     with pytest.raises(ValueError, match="executor"):
         launcher.idle_selection()
+
+
+def test_previous_recovery_does_not_need_current_image(handoff, monkeypatch):
+    selected = {**NEW, "previous": ROW}
+    monkeypatch.setattr(launcher, "read_selection", lambda: selected)
+    assert launcher.restore_previous_selection(selected) == ROW
+    assert handoff == ["idle", ("verify", ROW),
+                       ("probe", (*launcher.OFFLINE, ROW["image_id"], "--help")),
+                       ("retain", ROW), ("replace", selected, ROW)]
+
+
+def test_previous_recovery_refuses_missing_history(handoff):
+    with pytest.raises(ValueError, match="No previous"):
+        launcher.restore_previous_selection(ROW)
+    assert not handoff
+
+
+@pytest.mark.parametrize("stage", ["idle_selection", "verify_image", "docker", "retain_exact"])
+def test_failed_previous_recovery_leaves_receipt(handoff, monkeypatch, stage):
+    selected = {**NEW, "previous": ROW}
+    monkeypatch.setattr(launcher, "read_selection", lambda: selected)
+
+    def fail(*args):
+        raise ValueError("fixture failure")
+
+    monkeypatch.setattr(launcher, stage, fail)
+    with pytest.raises(ValueError, match="fixture failure"):
+        launcher.restore_previous_selection(selected)
+    assert not any(isinstance(call, tuple) and call[0] == "replace" for call in handoff)
