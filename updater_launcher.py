@@ -203,30 +203,61 @@ def idle_selection():
         raise ValueError("Existing maintenance requires inspection")
 
 
-def select_verified_replacement(expected, replacement):
-    """Internal handoff primitive, not a CLI or browser action.
+def _select_verified_replacement_locked(expected, replacement):
+    """Caller owns the selection lock and has authenticated the artifact."""
+    validate_selection(expected)
+    validate_selection(replacement, previous_allowed=False)
+    if tuple(map(int, replacement["version"].split("."))) <= tuple(map(int, expected["version"].split("."))):
+        raise ValueError("Updater replacement must be newer")
+    idle_selection()
+    if read_selection() != expected:
+        raise ValueError("Updater selection changed")
+    verify_image(replacement)
+    docker(*OFFLINE, replacement["image_id"], "--help")
+    retain_exact(plain_selection(expected))
+    retain_exact(replacement)
+    selected = {**replacement, "previous": plain_selection(expected)}
+    replace_selection(expected, selected)
+    return selected
 
-    The future caller must independently authenticate and load the published
-    artifact, and exclude legacy worker dispatch before entering this function.
-    Labels and a runnable image alone do not establish publisher approval.
-    No download or write-dispatch path calls this yet.
-    """
+
+def select_verified_replacement(expected, replacement):
+    """Internal handoff; the caller independently authenticates the artifact."""
+    # Validate before taking the lock, including the downgrade refusal.
     validate_selection(expected)
     validate_selection(replacement, previous_allowed=False)
     if tuple(map(int, replacement["version"].split("."))) <= tuple(map(int, expected["version"].split("."))):
         raise ValueError("Updater replacement must be newer")
     with selection_lock():
+        return _select_verified_replacement_locked(expected, replacement)
+
+
+def handoff_for_core(commit):
+    """Internal first step for a confirmed system update, not a public action.
+
+    Ask the currently selected exact image to authenticate and stage the
+    required replacement. Hold the same host lock throughout staging and
+    selection. No caller-supplied image, archive, version or URL is accepted.
+    """
+    if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+        raise ValueError("Exact approved core commit required")
+    directory(ROOT)
+    with selection_lock():
         idle_selection()
-        if read_selection() != expected:
-            raise ValueError("Updater selection changed")
-        # Verify and probe before modifying the durable selection.
-        verify_image(replacement)
-        docker(*OFFLINE, replacement["image_id"], "--help")
-        retain_exact(plain_selection(expected))
-        retain_exact(replacement)
-        selected = {**replacement, "previous": plain_selection(expected)}
-        replace_selection(expected, selected)
-        return selected
+        expected = selected_image()
+        result = json.loads(docker("run", "--rm", "--pull", "never", "--network", "bridge",
+            "--read-only", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE",
+            "--security-opt", "no-new-privileges",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m",
+            "--mount", f"type=bind,src={ROOT},dst={ROOT},readonly",
+            "--mount", f"type=bind,src={STAGING},dst={STAGING}",
+            "--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
+            expected["image_id"], "--stage-updater-for-core", commit, timeout=900))
+        if result is None:
+            if read_selection() != expected:
+                raise ValueError("Updater selection changed")
+            return expected
+        return _select_verified_replacement_locked(expected, result)
 
 
 def restore_previous_selection(expected):
