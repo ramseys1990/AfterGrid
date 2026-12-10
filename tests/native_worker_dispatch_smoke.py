@@ -187,6 +187,8 @@ def main(fixture):
             original_updater=updater_image
             launcher.ROOT=root
             launcher.STAGING=staging
+            shutil.copyfile(original/"updater_launcher.py",staging/"updater_launcher.py")
+            (staging/"updater_launcher.py").chmod(0o700)
             next_version=".".join(str(n+(i==2)) for i,n in enumerate(map(int,updater_version.split("."))))
             next_tag="aftergrid-ci-next-updater"
             assets.docker("build","--target","updater","--label","org.aftergrid.updater.version="+next_version,
@@ -264,22 +266,26 @@ def main(fixture):
                     fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
                     if not skip:
                         call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},409)
-                        assert not helper("prepare")
+                        assert not helper("prepare") and not helper("handoff")
                         assert not (staging/"browser-candidate.json").exists()
                 finally:
                     os.close(fd)
-                # The internal launcher handoff precedes browser preparation.
-                # Browser automation of this first step is a separate change.
-                selected=launcher.handoff_for_core(record["commit"])
+                assert not helper("handoff")
+                start=time.monotonic()
+                call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},202)
+                assert time.monotonic()-start<30
+                assert helper("handoff")
+                prepared=wait_for("prepare",lambda x:x.get("prepare_state")=="finished" and x.get("candidate"))
+                # No manual launcher invocation: the same browser request
+                # stages and switches the required updater before preparation.
+                selected=launcher.read_selection()
                 assert selected["version"]==next_version
                 assert selected["previous"]["image_id"]==original_updater
-                assert launcher.read_selection()==selected
                 assert launcher.identity()==selected
+                assert assets.docker("inspect","--format","{{.Image}}",helper("handoff"))==updater_image
                 if skip:assert selected["image_id"]==updater_image
                 updater_image=selected["image_id"]
                 observe()
-                call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},202)
-                prepared=wait_for("prepare",lambda x:x.get("prepare_state")=="finished" and x.get("candidate"))
                 assert assets.docker("inspect","--format","{{.Image}}",helper("prepare"))==updater_image
                 assert updater_image!=prior["worker"]["image"]
                 digest=prepared["candidate"]["candidate_sha256"]
@@ -307,7 +313,7 @@ def main(fixture):
                 assert all(update.live_core(root)[name]["image"]!=prior[name]["image"] for name in prior)
                 if skip:assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
                 call(browser,"/api/admin/recovery-maintenance/release",{"confirmed":True})
-                assert not helper("prepare") and not helper("apply")
+                assert not helper("handoff") and not helper("prepare") and not helper("apply")
                 assert (staging/("browser-completed-"+digest+".json")).is_file()
                 assert not (staging/"browser-candidate.json").exists()
                 assert call(browser,API+"status")["phase"]=="idle"
@@ -317,7 +323,7 @@ def main(fixture):
                       (" without a new backup" if skip else " with verified Kopia backup")+" passed.",flush=True)
         finally:
             try:
-                for operation in ("prepare","apply"):
+                for operation in ("handoff","prepare","apply"):
                     cid=helper(operation)
                     if cid:assets.docker("rm","-f",cid)
                 for ident in ("kiwix","kopia"):
