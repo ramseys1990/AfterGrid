@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # Build explicitly with --target updater. No running service or new port.
 # The same update engine remains available to the worker during transition.
 FROM update-runtime AS updater
-LABEL org.aftergrid.component="updater"
+LABEL org.aftergrid.component="updater" org.aftergrid.updater.version="1.0.0" org.aftergrid.updater.protocol="1"
 ENTRYPOINT ["python3", "/app/core_update_tools.py"]
 CMD ["--help"]
 
