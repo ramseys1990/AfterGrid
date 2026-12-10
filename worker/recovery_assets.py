@@ -355,6 +355,60 @@ def import_images(directory,confirmed=False):
             raise ValueError("Recovery updater tag mismatch")
     return rows
 
+def restore_updater_assets(directory,value,root,*,updater_staging=None):
+    """Install verified local updater assets without pulling or starting services.
+
+    The normal launcher uses the fixed canonical root and external staging.
+    Alternate recovery roots retain the package without touching /opt.
+    """
+    selected=value.get("updater")
+    if selected is None:return False
+    validate_updater_selection(selected)
+    root=real_directory(root)
+    if updater_staging is None and root!=Path("/opt/aftergrid"):return False
+    if os.geteuid()!=0:raise ValueError("Root required for updater recovery")
+    directory=real_directory(directory)
+    staging=Path(updater_staging) if updater_staging is not None else Path("/opt/aftergrid-updates")
+    if staging==root or staging in root.parents or root in staging.parents:
+        raise ValueError("Updater recovery staging must be external")
+    real_directory(staging.parent)
+    if os.path.lexists(staging):raise ValueError("Existing updater staging requires inspection")
+    if local_docker()!=value["platform"]:raise ValueError("Recovery updater platform mismatch")
+    for name,limit in (("updater_launcher.py",65536),("updater-selection.json",4096)):
+        relative="updater/"+name
+        path=directory/relative
+        info=path.lstat()
+        entry=value["files"].get(relative)
+        if (not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=limit or not isinstance(entry,dict)
+            or entry.get("bytes")!=info.st_size or entry.get("sha256")!=sha256_file(path)):
+            raise ValueError("Recovery updater asset changed")
+    if validate_updater_selection(json.loads((directory/"updater/updater-selection.json").read_text()))!=selected:
+        raise ValueError("Recovery updater selection changed")
+    for row in updater_image_rows(selected):
+        verify_updater_image(row)
+        docker("run","--rm","--pull","never","--network","none","--read-only","--cap-drop","ALL",
+               "--security-opt","no-new-privileges",row["image_id"],"--help",timeout=30)
+        tag="aftergrid-updater:retained-"+row["image_id"].removeprefix("sha256:")
+        if json.loads(docker("image","inspect","--format","{{json .Id}}",tag))!=row["image_id"]:
+            raise ValueError("Recovery updater retention missing")
+    # Reserve an empty destination exclusively. On interrupted writes leave
+    # evidence for inspection; never overwrite an existing selection.
+    staging.mkdir(mode=0o700)
+    for name,limit,mode in (("updater_launcher.py",65536,0o700),("updater-selection.json",4096,0o600)):
+        source=directory/"updater"/name
+        target=staging/name
+        copy_file(source,target,limit)
+        target.chmod(mode)
+        if sha256_file(target)!=value["files"]["updater/"+name]["sha256"]:
+            raise ValueError("Copied updater asset differs from package")
+        with target.open("rb") as stream:os.fsync(stream.fileno())
+    for folder in (staging,staging.parent):
+        fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+    return True
+
+
 def write_overrides(value,destination):
     """Generate Compose overrides, not a runnable installation."""
     rows=recovery_image_rows(value)
