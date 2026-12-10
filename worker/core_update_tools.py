@@ -462,6 +462,71 @@ def image_archive_identities(path, expected=None):
         return ids
 
 
+def load_verified_updater(record,source,staging):
+    """Load only a normalized publisher-approved archive, never select it.
+
+    The caller owns the private staging and holds the launcher selection lock.
+    The resolved record must come from the reviewed publisher, not the browser.
+    Docker stores can report a local manifest ID rather than the approved
+    config digest; re-save the exact loaded image to bind those identities.
+    """
+    release_approval.validate_resolved_updater(record)
+    staging=assets.real_directory(staging)
+    info=staging.stat()
+    if info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o700:
+        raise ValueError("Private updater download staging required")
+    if assets.local_docker()!=record["platform"]:
+        raise ValueError("Updater platform differs from local Docker")
+    # The bounded archive expansion and layer scratch files use this same
+    # private filesystem. Do not fill the helper's small /tmp mount.
+    if shutil.disk_usage(staging).free<3*1024**3:
+        raise ValueError("Insufficient space for updater archive verification")
+    with tempfile.TemporaryDirectory(prefix=".verified-updater-",dir=staging) as tmp:
+        tmp=Path(tmp)
+        normalized=tmp/"normalized.tar"
+        with Path(source).open("rb") as inp,normalized.open("xb") as out:
+            proof=release_approval.normalize_updater_download(record,inp,out,temporary_dir=tmp)
+            out.flush();os.fsync(out.fileno())
+        output=assets.docker("image","load","--input",str(normalized),timeout=300)
+        loaded=re.fullmatch(r"Loaded image ID: (sha256:[a-f0-9]{64})",output)
+        if not loaded:raise ValueError("Expected one tag-free loaded updater")
+        image=loaded[1]
+        normalized.unlink()
+        item=json.loads(assets.docker("image","inspect","--format","{{json .}}",image))
+        labels=item.get("Config",{}).get("Labels")
+        if (item.get("Id")!=image or (item.get("Os"),item.get("Architecture"))!=tuple(record["platform"].split("/"))
+            or item.get("RootFS",{}).get("Layers")!=proof["diff_ids"]
+            or not isinstance(labels,dict) or labels.get("org.aftergrid.component")!="updater"
+            or labels.get("org.aftergrid.updater.version")!=record["version"]
+            or labels.get("org.aftergrid.updater.protocol")!=str(record["protocol"])
+            or labels.get("org.aftergrid.updater.dispatch")!="1"):
+            raise ValueError("Loaded updater does not match approved identity")
+        if image!=record["image_id"]:
+            saved=tmp/"loaded.tar"
+            assets.docker("image","save","--output",str(saved),image,timeout=300)
+            if image_archive_identities(saved)!={record["image_id"]}:
+                raise ValueError("Loaded updater configuration differs from approval")
+        return {"format":1,"version":record["version"],"image_id":image}
+
+
+def stage_approved_updater(installed,required_version,staging):
+    """Prepare only the explicitly required newer updater; no activation."""
+    platform=assets.local_docker()
+    record=release_approval.resolve_updater(installed,platform)
+    if record is None or record["version"]!=required_version:
+        raise ValueError("Required updater is not approved")
+    staging=assets.real_directory(staging)
+    info=staging.stat()
+    if info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)!=0o700:
+        raise ValueError("Private updater download staging required")
+    with tempfile.TemporaryDirectory(prefix=".updater-download-",dir=staging) as tmp:
+        tmp=Path(tmp)
+        source=release_approval.download_updater_archive(record,tmp/"updater.tar.gz")
+        if release_approval.resolve_updater(installed,platform)!=record:
+            raise ValueError("Updater approval changed during download")
+        return load_verified_updater(record,source,tmp)
+
+
 def image_ref_matches(tag,expected):
     if not IMAGE.fullmatch(expected) or assets.docker("image","inspect","--format","{{.Id}}",tag)!=expected:
         raise ValueError("Exact local image missing or changed")

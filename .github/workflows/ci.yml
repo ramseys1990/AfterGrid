@@ -241,6 +241,60 @@ jobs:
                       print("Packaged offline startup passed:", len(catalog["rows"]), "regions and", len(boundaries["geometry"]), "boundaries")
           asyncio.run(main())
           PY
+      - name: Native updater archive admission
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          docker build --target updater --label org.aftergrid.updater.version=1.0.2 -t aftergrid-ci-updater-archive worker
+          image=$(docker image inspect aftergrid-ci-updater-archive --format '{{.Id}}')
+          docker image save -o "$tmp/native.tar" aftergrid-ci-updater-archive
+          gzip -n "$tmp/native.tar"
+          docker image rm aftergrid-ci-updater-archive
+          if docker image inspect "$image" >/dev/null 2>&1; then docker image rm "$image"; fi
+          python - "$tmp" <<'PY'
+          import hashlib, json, shutil, sys, tarfile
+          from pathlib import Path
+          from unittest.mock import patch
+          from worker import core_update_tools as update
+          from worker import core_release_approval as approval
+          root=Path(sys.argv[1])
+          source=root/"native.tar.gz"
+          with tarfile.open(source,"r:gz") as tar:
+              rows=json.load(tar.extractfile("manifest.json"))
+              assert len(rows)==1
+              config=tar.extractfile(rows[0]["Config"]).read()
+          value=json.loads(config)
+          platform=value["os"]+"/"+value["architecture"]
+          image_id="sha256:"+hashlib.sha256(config).hexdigest()
+          with source.open("rb") as inp:
+              checksum=hashlib.file_digest(inp,"sha256").hexdigest()
+          record={"version":"1.0.2","protocol":1,"platform":platform,
+                  "commit":"a"*40,"approval_commit":"b"*40,"asset_id":1,
+                  "size":source.stat().st_size,"image_id":image_id,"archive_sha256":checksum}
+          def fixture_download(approved,destination):
+              assert approved==record
+              shutil.copyfile(source,destination)
+              return destination
+          tags_before=update.assets.docker("image","inspect","--format","{{.Id}}","aftergrid-core-worker")
+          with patch.object(approval,"resolve_updater",return_value=record), patch.object(approval,"download_updater_archive",side_effect=fixture_download):
+              selected=update.stage_approved_updater("1.0.1","1.0.2",root)
+          loaded=selected["image_id"]
+          assert selected=={"format":1,"version":"1.0.2","image_id":loaded}
+          assert update.IMAGE.fullmatch(loaded)
+          assert update.assets.docker("image","inspect","--format","{{.Id}}","aftergrid-core-worker")==tags_before
+          assert not update.assets.docker("image","ls","-q","aftergrid-ci-updater-archive")
+          update.assets.docker("run","--rm","--pull","never","--network","none","--read-only",
+              "--cap-drop","ALL","--security-opt","no-new-privileges",loaded,"--help")
+          update.assets.docker("image","save","--output",str(root/"reloaded.tar"),loaded,timeout=300)
+          assert update.image_archive_identities(root/"reloaded.tar")=={image_id}
+          print("Approved config ID:",image_id)
+          print("Local Docker image ID:",loaded)
+          print("Verified fixture download and tag-free load passed; no selection was changed.")
+          update.assets.docker("image","rm",loaded)
+          PY
       - name: Bundled core update tool entry points
         run: |
           docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python3 aftergrid-core-worker /app/core_update_tools.py --help

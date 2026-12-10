@@ -69,18 +69,17 @@ def checked_layer(bundle,member,expected,limit,output):
     output.seek(0)
     return count
 
-def normalize(source,output,*,pinned_digest,platform,root_bytes,manifest_bytes,config_bytes):
-    """Verify before copying; on failure the output is NOT an admissible archive."""
-    evidence=identity.verify(pinned_digest,platform,root_bytes,manifest_bytes,config_bytes)
+def _normalize(source,output,review,limit=MAX_ARCHIVE,temporary_dir=None):
+    """Copy only the reviewed configuration and layers, never archive tags."""
     source.seek(0,2);length=source.tell();source.seek(0)
-    if not 0<length<=MAX_ARCHIVE:raise ValueError("Saved image archive exceeds transfer limit")
+    if not 0<length<=limit:raise ValueError("Saved image archive exceeds transfer limit")
     try:
         with tarfile.open(fileobj=source,mode="r:",tarinfo=BoundedHeader) as incoming:
             members={}
             for member in incoming:
                 if len(members)>=MAX_MEMBERS or not valid_path(member.name) or member.name in members:
                     raise ValueError("Invalid or duplicate saved image member")
-                if not (member.isfile() or member.isdir()) or member.sparse or not 0<=member.size<=MAX_ARCHIVE:
+                if not (member.isfile() or member.isdir()) or member.sparse or not 0<=member.size<=limit:
                     raise ValueError("Unsupported saved image member")
                 members[member.name]=member
             manifest=json.loads(member_bytes(incoming,members,"manifest.json",identity.MAX_MANIFEST),
@@ -89,24 +88,62 @@ def normalize(source,output,*,pinned_digest,platform,root_bytes,manifest_bytes,c
                 raise ValueError("Expected one saved image")
             row=manifest[0]
             config=row.get("Config");layers=row.get("Layers")
-            if not isinstance(config,str) or not CONFIG_PATH.fullmatch(config) or member_bytes(incoming,members,config,identity.MAX_MANIFEST)!=config_bytes:
-                raise ValueError("Saved image config differs from reviewed registry config")
+            if not isinstance(config,str) or not CONFIG_PATH.fullmatch(config):
+                raise ValueError("Invalid saved image config path")
+            config_bytes=member_bytes(incoming,members,config,identity.MAX_MANIFEST)
+            evidence=review(config_bytes)
             if not isinstance(layers,list) or len(layers)!=len(evidence["diff_ids"]) or any(
                 not isinstance(x,str) or not LAYER_PATH.fullmatch(x) or x not in members for x in layers):
                 raise ValueError("Saved image layer mapping mismatch")
-            # Reconstruct an archive rather than passing attacker-chosen tags,
-            # extra blobs, OCI index metadata or member paths to Docker.
+            # Reconstruct rather than pass unreviewed tags or extra blobs to Docker.
             names=["layers/"+str(i)+".tar" for i in range(len(layers))]
             config_name=evidence["image_id"].split(":")[1]+".json"
             total=0
             with tarfile.open(fileobj=output,mode="w",format=tarfile.USTAR_FORMAT) as clean:
                 add_bytes(clean,config_name,config_bytes)
                 for name,original,expected in zip(names,layers,evidence["diff_ids"]):
-                    with tempfile.TemporaryFile() as layer:
-                        size=checked_layer(incoming,members[original],expected,min(MAX_LAYER,MAX_ARCHIVE-total),layer)
+                    with tempfile.TemporaryFile(dir=temporary_dir) as layer:
+                        size=checked_layer(incoming,members[original],expected,min(MAX_LAYER,limit-total),layer)
                         total+=size
                         add(clean,name,layer,size)
                 add_bytes(clean,"manifest.json",json.dumps([{"Config":config_name,"RepoTags":None,"Layers":names}],separators=(",",":")).encode())
             return evidence
     except (tarfile.TarError,EOFError,OSError,UnicodeError,RecursionError) as exc:
         raise ValueError("Invalid saved image archive") from exc
+
+
+def normalize(source,output,*,pinned_digest,platform,root_bytes,manifest_bytes,config_bytes):
+    """Verify before copying; on failure the output is NOT an admissible archive."""
+    evidence=identity.verify(pinned_digest,platform,root_bytes,manifest_bytes,config_bytes)
+    def review(actual):
+        if actual!=config_bytes:raise ValueError("Saved image config differs from reviewed registry config")
+        return evidence
+    return _normalize(source,output,review,MAX_ARCHIVE)
+
+
+def normalize_updater(source,output,*,image_id,platform,version,protocol,temporary_dir=None):
+    """Rebuild an approved updater Docker save without importing any tags.
+
+    image_id is the publisher-approved config digest, not a mutable local tag.
+    The caller must separately authenticate and verify the published archive.
+    This function does not load, select or run any image.
+    """
+    if platform not in identity.PLATFORMS or type(protocol) is not int or protocol!=1:
+        raise ValueError("Unsupported updater platform or protocol")
+    def review(config_bytes):
+        config=identity.checked_json(config_bytes,image_id)
+        if (config.get("os"),config.get("architecture"))!=tuple(platform.split("/")):
+            raise ValueError("Updater config platform mismatch")
+        settings=config.get("config")
+        labels=settings.get("Labels") if isinstance(settings,dict) else None
+        if (not isinstance(labels,dict) or labels.get("org.aftergrid.component")!="updater"
+            or labels.get("org.aftergrid.updater.version")!=version
+            or labels.get("org.aftergrid.updater.protocol")!=str(protocol)):
+            raise ValueError("Updater config labels differ from approval")
+        rootfs=config.get("rootfs")
+        diffs=rootfs.get("diff_ids") if isinstance(rootfs,dict) and rootfs.get("type")=="layers" else None
+        if not isinstance(diffs,list) or not 1<=len(diffs)<=128 or any(
+            not isinstance(x,str) or not identity.SHA.fullmatch(x) for x in diffs):
+            raise ValueError("Invalid updater layer identities")
+        return {"image_id":image_id,"platform":platform,"diff_ids":diffs}
+    return _normalize(source,output,review,1024**3,temporary_dir)
