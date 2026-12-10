@@ -132,9 +132,10 @@ def normalize_updater(source,output,*,image_id,platform,version,protocol):
         raise ValueError("Unsupported updater platform or protocol")
     def review(config_bytes):
         config=identity.checked_json(config_bytes,image_id)
-        if config.get("os")+"/"+config.get("architecture")!=platform:
+        if (config.get("os"),config.get("architecture"))!=tuple(platform.split("/")):
             raise ValueError("Updater config platform mismatch")
-        labels=config.get("config",{}).get("Labels")
+        settings=config.get("config")
+        labels=settings.get("Labels") if isinstance(settings,dict) else None
         if (not isinstance(labels,dict) or labels.get("org.aftergrid.component")!="updater"
             or labels.get("org.aftergrid.updater.version")!=version
             or labels.get("org.aftergrid.updater.protocol")!=str(protocol)):
