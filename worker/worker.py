@@ -133,6 +133,10 @@ def core_update_request(operation, body=None, *, _locked=False):
                 if digest!=argument:raise ValueError("Confirmed candidate changed")
                 plan=update.read_json_private(candidate/"candidate.json")
                 update.require_prepared_executor(plan["commit"],image)
+                if independent:
+                    selection=update.read_json_private(update.browser_staging()/"updater-selection.json",4096)
+                    allowed=(image,selection.get("previous",{}).get("image_id"))
+                    update.require_prepared_executor(plan["commit"],allowed,operation="handoff")
         if operation=="discover":
             return json.loads(update.assets.docker(*common,"--rm","--network","bridge","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-discover",timeout=60))
         if operation=="status":
@@ -148,6 +152,7 @@ def core_update_request(operation, body=None, *, _locked=False):
                         if command==["/app/core_update_tools.py","--browser-"+name,log["commit"]]:matched=True
                 if not matched:result.pop("update_log",None)
             # Inspect only our fixed executor names, never other workloads.
+            handoff_state=None
             for name in ("handoff","prepare","apply"):
                 ids=update.assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/aftergrid-reviewed-"+name+"$").splitlines()
                 if ids:
@@ -156,15 +161,14 @@ def core_update_request(operation, body=None, *, _locked=False):
                     state=json.loads(update.assets.docker("inspect","--format","{{json .State}}",ids[0]))
                     stage="running" if state.get("Running") or state.get("Status") in {"created","restarting"} else "failed" if state.get("ExitCode")!=0 else "finished"
                     if name=="handoff":
+                        handoff_state=stage
                         # A completed coordinator alone is never a prepared candidate.
                         result["prepare_state"]="running" if stage=="running" else "failed"
                         if stage=="finished":continue
-                    elif name=="prepare" and result.get("prepare_state")=="running" and result.get("handoff_state")=="running":
+                    elif name=="prepare" and handoff_state in {"running","failed"}:
                         continue
                     else:result[name+"_state"]=stage
-                    if name=="handoff":
-                        result["handoff_state"]=stage
-                        name="prepare"
+                    if name=="handoff":name="prepare"
                     if result[name+"_state"]=="failed":
                         reason="unknown"
                         if state.get("OOMKilled") is True:reason="memory_exhausted"
