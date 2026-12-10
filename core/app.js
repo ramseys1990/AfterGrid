@@ -378,7 +378,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){resetNotificationFeed();renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;coreStatusWatch=false;coreStatusError=null;pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){resetNotificationFeed();renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;coreStatusWatch=false;coreStatusError=null;currentCoreLog=[];selectedCoreLog=null;$("core-update-log").open=false;renderCoreLog();pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -830,14 +830,62 @@ function coreFailureMessage(r){
   const code=r[operation+"_failure_reason"];
   return Object.hasOwn(coreFailureMessages,code)?coreFailureMessages[code]:"";
 }
+const coreLogLabels={
+  checking_release:"Checking release approval",downloading_release:"Downloading release archive",
+  checking_archive:"Checking archive and source",building_images:"Building candidate images",
+  images_built:"Candidate images built",retaining_previous:"Retaining previous images",
+  prepared:"Update prepared",checking_installation:"Checking installation prerequisites",
+  testing_candidate:"Testing candidate in isolation",candidate_tested:"Candidate test completed",
+  installing_candidate:"Installing candidate",checkpointing:"Capturing rollback checkpoint",
+  starting_candidate:"Starting candidate",verifying_candidate:"Verifying installed candidate",
+  restoring_previous:"Restoring previous version",installed:"Update installed",
+  rolled_back:"Previous version restored",failed:"Update failed"
+};
+let currentCoreLog=[],selectedCoreLog=null,selectedCoreLogTitle="";
+function renderCoreLog(){
+  const rows=selectedCoreLog===null?currentCoreLog:selectedCoreLog;
+  const lines=(Array.isArray(rows)?rows:[]).filter(row=>row&&Number.isSafeInteger(row.time)&&row.time>0&&Object.hasOwn(coreLogLabels,row.step)).map(row=>
+    new Date(row.time*1000).toLocaleString()+"  "+coreLogLabels[row.step]+(Object.hasOwn(coreFailureMessages,row.reason)?" — "+coreFailureMessages[row.reason]:""));
+  const field=$("core-update-log-text"),value=lines.join("\n");
+  if(field.value!==value)field.value=value;
+  $("core-update-log-title").textContent=selectedCoreLog===null?"Current update":selectedCoreLogTitle;
+  $("core-update-log-copy").disabled=!lines.length;
+  $("core-update-log-current").hidden=selectedCoreLog===null;
+  $("core-update-log-message").textContent=lines.length?"":"No recorded steps available. Older attempts may have incomplete logs.";
+}
+function readCoreLog(r){
+  if(Array.isArray(r.update_log))currentCoreLog=r.update_log;
+  else if(r.status_available!==false)currentCoreLog=[];
+  renderCoreLog();
+}
+function showCoreLog(item){
+  selectedCoreLog=Array.isArray(item.log)?item.log:[];
+  selectedCoreLogTitle=item.title;
+  selectSystem("core");
+  $("core-update-log").open=true;
+  renderCoreLog();
+  $("core-update-log").scrollIntoView({block:"nearest"});
+  $("core-update-log-text").focus({preventScroll:true});
+}
+$("core-update-log-current").addEventListener("click",()=>{selectedCoreLog=null;renderCoreLog();});
+$("core-update-log-copy").addEventListener("click",async()=>{
+  const field=$("core-update-log-text");
+  if(!status?.admin||!field.value)return;
+  try{
+    if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(field.value);
+    else{field.focus();field.select();if(!document.execCommand("copy"))throw Error("Copy unavailable");}
+    $("core-update-log-message").textContent="Log copied.";
+  }catch{field.focus();field.select();$("core-update-log-message").textContent="Select and copy the log from the text field.";}
+});
 function coreUpdateStatusKey(r){
   return JSON.stringify([r.installed_version,r.prepare_state,r.apply_state,r.outcome,r.phase,r.candidate?.candidate_sha256,r.host_reconciliation_required,r.prepare_failure_reason,r.apply_failure_reason]);
 }
 function maybeRefreshCoreUpdate(force=false){
   if(!status?.admin||coreUpdateBusy||coreStatusRequest||$("dashboard").hidden)return;
   const visible=portalSelection==="activity"||portalSelection==="all"||(portalSelection==="system"&&["core","all"].includes(systemSelection));
-  if(!visible&&!coreStatusWatch)return;
-  if(!force&&Date.now()-coreStatusChecked<10000)return;
+  // Poll locally even on other pages, but less often when idle.
+  if(document.hidden)return;
+  if(!force&&Date.now()-coreStatusChecked<(visible||coreStatusWatch?10000:30000))return;
   refreshCoreUpdate(true).catch(()=>{});
 }
 function refreshCoreUpdate(automatic=false){
@@ -854,6 +902,7 @@ async function readCoreUpdateStatus(automatic){
     if(!status?.admin)return;
     if(r.status_available===false)throw Error("Local update status unavailable");
     reviewedUpdate=r;
+    readCoreLog(r);
     const key=coreUpdateStatusKey(r);
     if(coreStatusError&&automatic&&coreStatusError.key===null)coreStatusError.key=key;
     if(!automatic||coreStatusError?.key!==key)coreStatusError=null;
@@ -911,8 +960,10 @@ async function readCoreUpdateStatus(automatic){
     const reason=coreFailureMessage(r);
     const shown=reason?message+" "+reason:coreStatusError?.message||message;
     if(result.textContent!==shown)result.textContent=shown;
+    const changed=!updateNotices.core?.startsWith(shown+" · Checked ");
     setUpdateNotice("core",shown);
-    if(terminal||r.host_reconciliation_required||r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection")$("ag-update-notices").open=true;
+    if(changed&&(terminal||r.host_reconciliation_required||r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection"))$("ag-update-notices").open=true;
+    setNotificationSource("updates",Array.isArray(r.notifications)?r.notifications:[]);
   }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){coreStatusWatch=true;result.textContent="Core update status unavailable. Reconnecting automatically; do not retry a possibly submitted update.";if(!updateNotices.core)setUpdateNotice("core",result.textContent);}}
   finally{button.disabled=coreUpdateBusy;}
 }
@@ -985,6 +1036,7 @@ $("core-update-cancel-choice").addEventListener("click",async()=>{
 async function guidedCoreStatus(){
   if(!status?.admin)throw Error("Administrator session ended");
   const r=await api("/api/admin/core-update/status");
+  if(status?.admin&&r.status_available!==false)readCoreLog(r);
   if(!status?.admin||!r.activation_enabled||r.host_reconciliation_required||r.apply_state||r.outcome)
     throw Error("Update is unavailable or needs inspection");
   return r;
@@ -1718,7 +1770,7 @@ async function renderJobs(){
 // Derive recent notifications from already-polled durable records. Never persist
 // labels, logs, paths or credentials in browser storage; only opaque read IDs.
 const notificationReadKey="aftergrid-notification-read-v1";
-const notificationSources={jobs:null,downloads:null,maps:null,routing:null};
+const notificationSources={jobs:null,downloads:null,maps:null,routing:null,updates:null};
 // Local core status refreshes automatically; publisher checks remain explicit.
 const updateNotices={core:null,release:null,modules:new Map()};
 function renderUpdateNotices(){
@@ -1748,7 +1800,7 @@ function clearUpdateNotices(){
 }
 $("ag-update-notice-open").addEventListener("click",()=>{if(status?.admin){selectSystem("core");$("portal-main").focus();}});
 
-const notificationSourceLabels={jobs:"job history",downloads:"content downloads",maps:"map operations",routing:"routing data"};
+const notificationSourceLabels={jobs:"job history",downloads:"content downloads",maps:"map operations",routing:"routing data",updates:"core updates"};
 const notificationId=/^[a-f0-9]{64}$/;
 let notificationRead=new Set(),notificationSignature="";
 try{
@@ -1761,6 +1813,14 @@ function notificationItems(){
   for(const [source,rows] of Object.entries(notificationSources)){
     for(const row of (rows||[])){
       if(!row||!notificationId.test(row.notification_id||""))continue;
+      if(source==="updates"){
+        const labels={promoted:"AfterGrid update installed",rolled_back:"AfterGrid update rolled back",prepare_failed:"AfterGrid update preparation failed",apply_failed:"AfterGrid update installation failed"};
+        if(!Object.hasOwn(labels,row.outcome)||!Number.isSafeInteger(row.notification_time)||row.notification_time<=0)continue;
+        const reason=Object.hasOwn(coreFailureMessages,row.reason)?coreFailureMessages[row.reason]:"";
+        const detail=row.outcome==="promoted"?"The reviewed update was installed.":row.outcome==="rolled_back"?"The previous version was restored. The update was not installed.":(reason?reason+" ":"")+"Do not retry until the failure has been reviewed.";
+        entries.set(row.notification_id,{id:row.notification_id,source,stamp:row.notification_time,state:row.outcome==="promoted"?"succeeded":row.outcome==="rolled_back"?"rolled_back":"failed",title:labels[row.outcome],detail,log:Array.isArray(row.log)?row.log:[]});
+        continue;
+      }
       const states=source==="jobs"?["succeeded","failed","interrupted"]:["complete","pack-complete","failed"];
       if(!states.includes(row.state))continue;
       const stamp=source==="jobs"?row.created:source==="downloads"?row.updated:row.notification_time;
@@ -1822,14 +1882,18 @@ function renderNotifications(){
     const row=document.createElement("article"),title=document.createElement("strong"),meta=document.createElement("p"),detail=document.createElement("p"),actions=document.createElement("div"),open=document.createElement("button");
     row.dataset.notificationId=item.id;row.dataset.unread=String(!notificationRead.has(item.id));
     title.textContent=item.title;
-    const state={succeeded:"Completed",complete:item.source==="routing"?"Source staged":item.source==="maps"?"Operation completed":"Content ready","pack-complete":"Map pack completed",failed:"Failed",interrupted:"Interrupted"}[item.state];
+    const state={succeeded:"Completed",complete:item.source==="routing"?"Source staged":item.source==="maps"?"Operation completed":"Content ready","pack-complete":"Map pack completed",failed:"Failed",interrupted:"Interrupted",rolled_back:"Rolled back"}[item.state];
     meta.textContent=(notificationRead.has(item.id)?"Read":"Unread")+" · "+state+" · "+(item.source==="jobs"?"Started ":"Updated ")+new Date(item.stamp*1000).toLocaleString();
-    if(["failed","interrupted"].includes(item.state))meta.className="ag-notification-error";
+    if(["failed","interrupted","rolled_back"].includes(item.state))meta.className="ag-notification-error";
     detail.textContent=item.detail;actions.className="controls";
-    open.type="button";open.className="ag-action-secondary";open.textContent={jobs:"View recent jobs",downloads:"View downloads",maps:"View map downloads",routing:"View routing data"}[item.source];
+    open.type="button";open.className="ag-action-secondary";open.textContent={jobs:"View recent jobs",downloads:"View downloads",maps:"View map downloads",routing:"View routing data",updates:"View updates"}[item.source];
     open.dataset.notificationFocus=item.id+"-open";
-    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="jobs")selectActivity("jobs");else selectResource(item.source==="routing"?"routing":item.source==="maps"?"maps":"downloads");$("portal-main").focus();});
+    open.addEventListener("click",()=>{if(!status?.admin)return;markNotificationRead([item.id]);if(item.source==="updates")selectSystem("core");else if(item.source==="jobs")selectActivity("jobs");else selectResource(item.source==="routing"?"routing":item.source==="maps"?"maps":"downloads");$("portal-main").focus();});
     actions.append(open);
+    if(item.source==="updates"){
+      const log=document.createElement("button");log.type="button";log.className="ag-action-secondary";log.textContent="View log";
+      log.dataset.notificationFocus=item.id+"-log";log.addEventListener("click",()=>{if(status?.admin)showCoreLog(item);});actions.append(log);
+    }
     if(!notificationRead.has(item.id)){
       const read=document.createElement("button");read.type="button";read.className="ag-action-secondary";read.textContent="Mark read";read.dataset.notificationFocus=item.id+"-read";
       read.addEventListener("click",()=>{if(status?.admin)markNotificationRead([item.id]);});actions.append(read);
@@ -1843,6 +1907,7 @@ function renderNotifications(){
 }
 $("ag-notification-read-all").addEventListener("click",()=>{if(status?.admin)markNotificationRead(notificationItems().map(x=>x.id));});
 
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)maybeRefreshCoreUpdate(true);});
 let polling=false;
 const pollStatus=document.createElement("p");
 pollStatus.id="ag-poll-status";

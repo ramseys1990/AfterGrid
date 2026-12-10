@@ -1882,15 +1882,64 @@ def browser_prepare(commit):
     finally:archive.unlink(missing_ok=True)
 
 
+def browser_terminal_notice(candidate,digest):
+    """Derive a stable notice from an existing durable terminal journal."""
+    path=candidate/"production-dispatch.json"
+    record=read_json_private(path)
+    outcome=record.get("phase")
+    if outcome not in {"promoted","rolled_back"} or record!={"format":1,"phase":outcome,"candidate_sha256":digest}:
+        return None
+    stamp=int(path.stat().st_mtime)
+    notice={"notification_id":hashlib.sha256(("core-update:"+digest+":"+outcome).encode()).hexdigest(),
+            "notification_time":stamp,"outcome":outcome}
+    log=read_browser_log(candidate/"browser-update-log.json")
+    if log and log["commit"]==candidate.name.split("-")[0]:notice["log"]=log["steps"]
+    return notice
+
+
+def browser_completed_notices():
+    """Read recent completed receipts without revalidating or executing old releases."""
+    rows=[]
+    try:staging=browser_staging()
+    except (OSError,ValueError):return rows
+    receipts=[]
+    for path in staging.glob("browser-completed-*.json"):
+        if not re.fullmatch(r"browser-completed-[a-f0-9]{64}\.json",path.name):continue
+        try:
+            info=path.lstat()
+            if stat.S_ISREG(info.st_mode):receipts.append((info.st_mtime_ns,path))
+        except OSError:continue
+    for _,path in sorted(receipts,reverse=True)[:10]:
+        try:
+            receipt=read_json_private(path,4096)
+            name,digest=receipt.get("candidate"),receipt.get("candidate_sha256")
+            if (not isinstance(name,str) or not re.fullmatch(r"[a-f0-9]{40}-[a-f0-9]{12}",name)
+                or not isinstance(digest,str) or not SHA.fullmatch(digest)
+                or path.name!="browser-completed-"+digest+".json"):continue
+            candidate=assets.real_directory(staging/name)
+            plan=read_json_private(candidate/"candidate.json")
+            if plan.get("commit")!=name.split("-")[0] or assets.sha256_file(candidate/"candidate.json")!=digest:continue
+            row=browser_terminal_notice(candidate,digest)
+            if row:rows.append(row)
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):continue
+    return rows
+
+
 def browser_status():
     offers=browser_offer_records()
     result={"activation_enabled":bool(offers),"releases":list(offers),
             "release_versions":{commit:record["version"] for commit,record in offers.items()},
             "candidate":None,"outcome":None}
     if PRODUCTION_EXECUTION_ENABLED is not True:return result
+    result["notifications"]=browser_completed_notices()
+    log=read_browser_log(browser_staging()/"browser-update-log.json")
+    if log:result["update_log"]=log
     try:candidate,digest=browser_candidate()
     except FileNotFoundError:return result
     commit=candidate.name.split("-")[0]
+    log=read_browser_log(candidate/"browser-update-log.json") or log
+    if log and log["commit"]==commit:result["update_log"]=log
+    else:result.pop("update_log",None)
     plan=read_json_private(candidate/"candidate.json")
     record=plan.get("future_approval") or approved_release(commit)
     result["activation_enabled"]=True
@@ -1900,6 +1949,10 @@ def browser_status():
         record=read_json_private(path)
         if record.get("candidate_sha256")!=digest:raise ValueError("Dispatch receipt changed")
         result["outcome"]=record.get("phase")
+        notice=browser_terminal_notice(candidate,digest)
+        if notice:
+            if result.get("update_log"):notice["log"]=result["update_log"]["steps"]
+            result["notifications"]=[notice]+[row for row in result["notifications"] if row["notification_id"]!=notice["notification_id"]]
     return result
 
 
@@ -1967,11 +2020,10 @@ def browser_cleanup(digest):
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
         raise ValueError("Running images differ from terminal outcome")
     if read_json_private(marker,8192)!=seal:raise ValueError("Maintenance changed")
-    # Retain the shareable step log before removing the temporary executors.
-    # Older attempts may have no log; the original journals remain authoritative.
     # Use the original worker image, even after the new worker has started.
     for operation,argument in (("prepare",plan["commit"]),("apply",digest)):
         retire_executor(operation,argument,plan["previous"]["worker"]["image"])
+    # Keep the log after the executors have exited, before retiring the receipt.
     try:retain_browser_log(staging,candidate,plan["commit"])
     except OSError:pass
     if read_json_private(marker,8192)!=seal or live_core(ROOT)!=actual:

@@ -193,3 +193,37 @@ def test_core_status_distinguishes_unavailable_worker(portal,monkeypatch):
     result=client.get("/api/admin/core-update/status").json()
     assert result["status_available"] is False
     assert not result.get("prepare_state") and not result.get("apply_state")
+
+
+def test_update_notifications_are_bounded_and_sanitized(portal):
+    client,calls,ready,_,_,_=portal
+    sign_in(client)
+    ready["notifications"]=[
+        {"notification_id":"a"*64,"notification_time":1796160000,"outcome":"prepare_failed","reason":"storage_full","log":"private"},
+        {"notification_id":"b"*64,"notification_time":1796160001,"outcome":"rolled_back","reason":"secret"},
+        {"notification_id":"c"*64,"notification_time":1796160002,"outcome":"starting"},
+        {"notification_id":"bad","notification_time":1796160003,"outcome":"promoted"},
+        {"notification_id":"d"*64,"notification_time":True,"outcome":"promoted"}]
+    result=client.get("/api/admin/core-update/status").json()
+    assert result["notifications"]==[
+        {"notification_id":"a"*64,"notification_time":1796160000,"outcome":"prepare_failed","reason":"storage_full"},
+        {"notification_id":"b"*64,"notification_time":1796160001,"outcome":"rolled_back"}]
+    assert not any(p in {"/core-update/prepare","/core-update/apply"} for p,_ in calls)
+
+
+def test_core_update_log_is_admin_only_and_filtered(portal):
+    client,_,ready,_,_,_=portal
+    path="/api/admin/core-update/status"
+    assert client.get(path).status_code==401
+    sign_in(client)
+    stamp=1796160000
+    rows=[{"time":stamp,"step":"building_images","raw":"private"},
+          {"time":stamp,"step":"failed","reason":"storage_full","password":"private"},
+          {"time":stamp,"step":"private token"},
+          {"time":stamp,"step":"failed","reason":"private token"}]
+    ready["update_log"]={"commit":"a"*40,"steps":rows}
+    ready["notifications"]=[{"notification_id":"a"*64,"notification_time":stamp,"outcome":"prepare_failed","log":rows}]
+    result=client.get(path).json()
+    expected=[{"time":stamp,"step":"building_images"},{"time":stamp,"step":"failed","reason":"storage_full"},{"time":stamp,"step":"failed"}]
+    assert result["update_log"]==expected
+    assert result["notifications"][0]["log"]==expected

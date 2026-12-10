@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an expandable, copyable update log with recorded preparation, installation and rollback steps. Keep logs with retained update records.
+- Show safe core update failure reasons and recent update outcomes in Activity, including verified rollbacks. Keep local status monitoring automatic without contacting publishers or retrying installations.
 - Refresh local core update status automatically in Updates and Activity, distinguish failed preparation from installation failure, and reconnect to read status without retrying the update.
 - Recheck the worker volume once when Docker briefly lists the already-exited worker during rollback; still refuse restoration if any container is listed.
 - Give DokuWiki's first administrator login time to finish its native update check; handle incomplete native responses without replaying account changes.

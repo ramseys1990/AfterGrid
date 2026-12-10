@@ -119,6 +119,26 @@ def notification_records(rows, source):
         result.append(item)
     return result
 
+def safe_core_update_log(rows):
+    steps={"checking_release","downloading_release","checking_archive","building_images",
+           "images_built","retaining_previous","prepared","checking_installation",
+           "testing_candidate","candidate_tested","installing_candidate","checkpointing",
+           "starting_candidate","verifying_candidate","restoring_previous","installed","rolled_back","failed"}
+    reasons={"approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
+             "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}
+    result=[]
+    if not isinstance(rows,list):return result
+    for row in rows[:48]:
+        if not isinstance(row,dict):continue
+        stamp,step=row.get("time"),row.get("step")
+        if type(stamp) is not int or not 0<stamp<4102444800 or not isinstance(step,str) or step not in steps:continue
+        item={"time":stamp,"step":step}
+        reason=row.get("reason")
+        if step=="failed" and isinstance(reason,str) and reason in reasons:item["reason"]=reason
+        result.append(item)
+    return result
+
+
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=32768, r=8, p=1, maxmem=64*1024*1024).hex()
 
@@ -2299,6 +2319,25 @@ def create_app(data_dir=None):
                     for key in ("activation_enabled","releases","release_versions","candidate","outcome","prepare_state","apply_state"):
                         if key in value:info[key]=value[key]
                     info["status_available"]=True
+                    log=value.get("update_log")
+                    if isinstance(log,dict):info["update_log"]=safe_core_update_log(log.get("steps"))
+                    info["notifications"]=[]
+                    rows=value.get("notifications")
+                    if isinstance(rows,list):
+                        for row in rows[:12]:
+                            if not isinstance(row,dict):continue
+                            ident,stamp,outcome=row.get("notification_id"),row.get("notification_time"),row.get("outcome")
+                            if (not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{64}",ident)
+                                or type(stamp) is not int or not 0<stamp<4102444800
+                                or not isinstance(outcome,str) or outcome not in {"promoted","rolled_back","prepare_failed","apply_failed"}):continue
+                            item={"notification_id":ident,"notification_time":stamp,"outcome":outcome}
+                            reason=row.get("reason")
+                            if outcome.endswith("_failed") and isinstance(reason,str) and reason in {
+                                "approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
+                                "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
+                                item["reason"]=reason
+                            if "log" in row:item["log"]=safe_core_update_log(row["log"])
+                            info["notifications"].append(item)
                     for operation in ("prepare","apply"):
                         reason=value.get(operation+"_failure_reason")
                         if info.get(operation+"_state")=="failed" and isinstance(reason,str) and reason in {
