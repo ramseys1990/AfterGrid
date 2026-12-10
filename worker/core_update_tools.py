@@ -169,18 +169,37 @@ def classify_module_scope(installed,candidate):
             "added_modules":sorted(added),"documentation":sorted(docs)}
 
 
-def check_scope(root,candidate):
-    # This pilot replaces only core/worker images; no changes to Compose
-    # topology, modules, application versions, or existing bind mounts.
+def check_scope(root,candidate,*,allow_additive=False):
+    # Compose topology and installed runtime definitions remain strict.
     for path in (root/"compose.yaml",root/".env"):
         if path.is_symlink() or not path.is_file():raise ValueError("Invalid installed configuration")
     if (root/"compose.yaml").read_bytes()!=(candidate/"compose.yaml").read_bytes():
         raise ValueError("Compose changes require a separately reviewed upgrade")
-    if tree_hashes(root/"modules")!=tree_hashes(candidate/"modules"):
-        raise ValueError("Module changes require a separately reviewed upgrade")
-    return {"compose_sha256":assets.sha256_file(root/"compose.yaml"),
-            "env_sha256":assets.sha256_file(root/".env"),
-            "modules_sha256":hashlib.sha256(json.dumps(tree_hashes(root/"modules"),sort_keys=True).encode()).hexdigest()}
+    installed=tree_hashes(root/"modules")
+    proposed=tree_hashes(candidate/"modules")
+    def digest(rows):return hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
+    config={"compose_sha256":assets.sha256_file(root/"compose.yaml"),
+            "env_sha256":assets.sha256_file(root/".env"),"modules_sha256":digest(installed)}
+    if installed!=proposed:
+        if not allow_additive:raise ValueError("Module changes require a separately reviewed upgrade")
+        config["additive"]=classify_module_scope(root/"modules",candidate/"modules")
+        config["candidate_modules_sha256"]=digest(proposed)
+    return config
+
+
+def check_plan_scope(root,candidate,plan,*,promoted=False):
+    """Check the exact prepared before/after configuration, not just similarity."""
+    expected=plan["configuration"]
+    source=candidate/"source"
+    if "additive" not in expected:
+        actual=check_scope(root,source)
+    elif promoted:
+        actual=check_scope(root,source)
+        expected={key:expected[key] for key in ("compose_sha256","env_sha256","modules_sha256")}
+        expected["modules_sha256"]=plan["configuration"]["candidate_modules_sha256"]
+    else:
+        actual=check_scope(root,source,allow_additive=True)
+    return actual==expected
 
 
 def live_core(root,override=None):
@@ -267,7 +286,19 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
         extract_candidate(archive,source,commit,checksum)
         if expected_version is not None and source_version(source)!=expected_version:
             raise ValueError("Candidate source version differs from reviewed release")
-        before=check_scope(root,source)
+        allow_additive=False
+        updater_image=None
+        if tree_hashes(root/"modules")!=tree_hashes(source/"modules") and future_approval is not None:
+            # Only the independent, compatibility-aware published path may
+            # admit additive source. A local archive or legacy client cannot.
+            updater_image=selected_browser_executor()
+            if updater_image is not None:
+                version=assets.docker("image","inspect","--format",
+                    '{{index .Config.Labels "org.aftergrid.updater.version"}}',updater_image)
+                contract=release_approval.compatible_update(future_approval,installed_release_version(root),version,platform)
+                if contract["updater"] is not None:raise ValueError("Required updater must be selected first")
+                allow_additive=True
+        before=check_scope(root,source,allow_additive=True) if allow_additive else check_scope(root,source)
         source_digest=candidate_source_digest(source)
         if future_approval is not None and source_digest!=future_approval["source_sha256"]:
             raise ValueError("Candidate source digest differs from approved release")
@@ -276,12 +307,13 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
         browser_log_step("images_built")
         if candidate_source_digest(source)!=source_digest:
             raise ValueError("Candidate source changed during build")
-        if live_core(root)!=prior or check_scope(root,source)!=before or assets.local_docker()!=platform:
+        if live_core(root)!=prior or (check_scope(root,source,allow_additive=True) if allow_additive else check_scope(root,source))!=before or assets.local_docker()!=platform:
             raise ValueError("Installed core changed during preparation")
         plan={"format":1,"commit":commit,"archive_sha256":checksum,"platform":platform,
               "root":str(root),"previous":prior,"candidate":candidate,"configuration":before,
               "source_sha256":source_digest,"prepared_at":int(time.time()),"activated":False,"rollback_ready":False}
         if future_approval is not None:plan["future_approval"]=future_approval
+        if "additive" in before:plan["updater_image"]=updater_image
         write_private_json(stage/"candidate.json",plan)
         stage.rename(destination)
         sync_directory(staging)
@@ -429,7 +461,7 @@ def check_backups(root, candidate):
         raise ValueError("Invalid candidate")
     check_candidate_source(candidate,plan)
     before=live_core(root)
-    if before!=plan["previous"] or check_scope(root,candidate/"source")!=plan["configuration"] or assets.local_docker()!=plan["platform"]:
+    if before!=plan["previous"] or not check_plan_scope(root,candidate,plan) or assets.local_docker()!=plan["platform"]:
         raise ValueError("Installed configuration or core identity changed")
     marker=root/"data/core/recovery-maintenance.json"
     seal=read_json_private(marker,8192)
@@ -645,7 +677,7 @@ def retain_previous(root,candidate):
     if assets.local_docker()!=plan["platform"] or live_core(root)!=plan["previous"]:
         raise ValueError("Installed core changed")
     check_candidate_source(candidate,plan)
-    if check_scope(root,candidate/"source")!=plan["configuration"]:raise ValueError("Configuration changed")
+    if not check_plan_scope(root,candidate,plan):raise ValueError("Configuration changed")
     destination=candidate/"previous"
     if destination.exists() or destination.is_symlink():raise ValueError("Previous image retention already exists; inspect it")
     stage=Path(tempfile.mkdtemp(prefix=".retain-",dir=candidate))
@@ -671,7 +703,7 @@ def retain_previous(root,candidate):
         if image_archive_identities(archive,{r["image_id"] for r in rows})!={r["image_id"] for r in rows}:
             raise ValueError("Prior image archive identity mismatch")
         archive_hash=assets.sha256_file(archive)
-        if live_core(root)!=plan["previous"] or check_scope(root,candidate/"source")!=plan["configuration"]:
+        if live_core(root)!=plan["previous"] or not check_plan_scope(root,candidate,plan):
             raise ValueError("Live core or configuration changed during retention")
         # Construct only reviewed Compose image overrides; activation remains
         # unavailable until the consistent data rollback boundary is proven.
@@ -745,7 +777,7 @@ def skipped_backup_evidence(root,candidate,plan,seal,current):
         seal["candidate_sha256"]!=assets.sha256_file(candidate/"candidate.json")):
         raise ValueError("Exact explicit skip-backup claim required")
     check_candidate_source(candidate,plan)
-    if check_scope(root,candidate/"source")!=plan["configuration"] or assets.local_docker()!=plan["platform"]:
+    if not check_plan_scope(root,candidate,plan) or assets.local_docker()!=plan["platform"]:
         raise ValueError("Installed configuration or platform changed")
     worker_id=current["worker"]["container"]
     if not SHA.fullmatch(worker_id):raise ValueError("Invalid worker identity")
@@ -1165,7 +1197,7 @@ def reconcile_trial(root,candidate):
     if plan.get("root")!=str(root) or assets.local_docker()!=plan.get("platform"):
         raise ValueError("Trial root or platform changed")
     check_candidate_source(candidate,plan)
-    if check_scope(root,candidate/"source")!=plan["configuration"]:
+    if not check_plan_scope(root,candidate,plan):
         raise ValueError("Installed configuration changed")
     retained=verify_retention(candidate,plan)
     status=inspect_trial(candidate)
@@ -1321,7 +1353,7 @@ def stage_source_transition(root,candidate):
     """Prepare same-filesystem source moves. Never stage runtime data."""
     plan=read_json_private(candidate/"candidate.json")
     check_candidate_source(candidate,plan)
-    if plan["root"]!=str(root) or check_scope(root,candidate/"source")!=plan["configuration"]:
+    if plan["root"]!=str(root) or not check_plan_scope(root,candidate,plan):
         raise ValueError("Installed configuration changed")
     digest=assets.sha256_file(candidate/"candidate.json")
     stage=root/(".core-update-source-"+digest[:20])
@@ -1689,7 +1721,7 @@ def promote_disposable(root,candidate,probe,*,container_mutations=False,producti
     plan=read_json_private(candidate/"candidate.json")
     retained=verify_retention(candidate,plan)
     check_candidate_source(candidate,plan)
-    if check_scope(root,candidate/"source")!=plan["configuration"] or assets.local_docker()!=plan["platform"]:
+    if not check_plan_scope(root,candidate,plan) or assets.local_docker()!=plan["platform"]:
         raise ValueError("Installed configuration or platform changed")
     status=inspect_trial(candidate)
     if status["phase"]!="returned_to_previous" or not status["trial_verified"]:
@@ -1756,7 +1788,7 @@ def resume_disposable_rollback(root,candidate):
     plan=read_json_private(candidate/"candidate.json")
     retained=verify_retention(candidate,plan)
     check_candidate_source(candidate,plan)
-    if plan["root"]!=str(root) or check_scope(root,candidate/"source")!=plan["configuration"] or assets.local_docker()!=plan["platform"]:
+    if plan["root"]!=str(root) or not check_plan_scope(root,candidate,plan) or assets.local_docker()!=plan["platform"]:
         raise ValueError("Installed configuration or platform changed")
     path=candidate/"promotion.json"
     state=read_json_private(path)
@@ -1782,7 +1814,7 @@ def finish_disposable_promotion(root,candidate,*,production=False,detached=False
     if (state.get("format")!=1 or state.get("disposable_only") is not (not production)
         or state.get("candidate_sha256")!=digest or state.get("phase") not in {"promoted","rolled_back"}):
         raise ValueError("Verified terminal promotion outcome required")
-    if check_scope(root,candidate/"source")!=plan["configuration"] or assets.local_docker()!=plan["platform"]:
+    if not check_plan_scope(root,candidate,plan,promoted=state["phase"]=="promoted") or assets.local_docker()!=plan["platform"]:
         raise ValueError("Installed configuration changed")
     check_candidate_source(candidate,plan)
     source_stage=Path(state["source_stage"])
@@ -2347,7 +2379,7 @@ def browser_cleanup(digest):
     for name in ("core","worker"):
         if source_tree_digest(ROOT/name)!=transition["sources"][name]["candidate" if promoted else "previous"]:
             raise ValueError("Installed source identity mismatch")
-    if check_scope(ROOT,candidate/"source")!=plan["configuration"]:
+    if not check_plan_scope(ROOT,candidate,plan,promoted=promoted):
         raise ValueError("Installed configuration changed")
     actual=live_core(ROOT)
     images=plan["candidate"] if promoted else plan["previous"]
