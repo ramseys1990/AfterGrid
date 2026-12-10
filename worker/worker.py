@@ -95,8 +95,18 @@ def core_update_request(operation, body=None):
             for name in ("prepare","apply"):
                 ids=update.assets.docker("ps","-a","-q","--filter","name=^/aftergrid-reviewed-"+name+"$").splitlines()
                 if ids:
-                    state=json.loads(update.assets.docker("inspect","--format","{{json .State}}","aftergrid-reviewed-"+name))
+                    if len(ids)!=1 or not re.fullmatch(r"[a-f0-9]{12,64}",ids[0]):
+                        raise ValueError("Unexpected reviewed update executor identity")
+                    state=json.loads(update.assets.docker("inspect","--format","{{json .State}}",ids[0]))
                     result[name+"_state"]="running" if state.get("Running") else "failed" if state.get("ExitCode")!=0 else "finished"
+                    if result[name+"_state"]=="failed":
+                        reason="unknown"
+                        if state.get("OOMKilled") is True:reason="memory_exhausted"
+                        else:
+                            try:
+                                reason=update.read_browser_failure_marker(update.assets.docker("logs","--tail","1",ids[0],timeout=3))
+                            except (OSError,ValueError,subprocess.SubprocessError):pass
+                        result[name+"_failure_reason"]=reason
             return result
         if operation=="cleanup":
             return json.loads(update.assets.docker(*common,"--rm","--network","none",

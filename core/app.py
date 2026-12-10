@@ -2290,13 +2290,21 @@ def create_app(data_dir=None):
         try:active=maintenance()
         except (OSError,ValueError,TypeError):active={"phase":"invalid"}
         phase=active.get("phase") if active else "idle"
-        info={"activation_enabled":False,"releases":[],"release_versions":{},"candidate":None,"outcome":None}
+        info={"activation_enabled":False,"releases":[],"release_versions":{},"candidate":None,"outcome":None,
+              "status_available":bool(recovery_core_only or recovery_offline)}
         if not (recovery_core_only or recovery_offline):
             try:
                 code,value=call("/core-update/status")
                 if code==200 and isinstance(value,dict):
                     for key in ("activation_enabled","releases","release_versions","candidate","outcome","prepare_state","apply_state"):
                         if key in value:info[key]=value[key]
+                    info["status_available"]=True
+                    for operation in ("prepare","apply"):
+                        reason=value.get(operation+"_failure_reason")
+                        if info.get(operation+"_state")=="failed" and isinstance(reason,str) and reason in {
+                            "approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
+                            "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
+                            info[operation+"_failure_reason"]=reason
             except WorkerUnavailable:pass
         if phase=="sealed" and active.get("core_update_outcome") in {"promoted","rolled_back"}:
             info["outcome"]=active["core_update_outcome"]

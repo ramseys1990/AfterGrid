@@ -104,3 +104,25 @@ def test_dynamic_prepare_uses_exact_cached_offer(tmp_path,monkeypatch):
     assert receipt["candidate"]==candidate.name
     assert receipt["candidate_sha256"]==update.assets.sha256_file(candidate/"candidate.json")
     with pytest.raises(ValueError,match="Existing candidate"):update.browser_prepare("a"*40)
+
+
+@pytest.mark.parametrize("exc,expected",[
+    (ValueError("Release approval changed during download"),"approval_changed"),
+    (ValueError("Core release approval unavailable: secret URL"),"approval_unavailable"),
+    (ValueError("Release archive integrity mismatch"),"archive_invalid"),
+    (ValueError("Installed configuration changed"),"configuration_changed"),
+    (ValueError("Private root-owned update staging required"),"staging_invalid"),
+    (ValueError("Worker state still in use"),"inspection_required"),
+    (OSError(28,"private file path"),"storage_full"),
+    (TimeoutError("private address"),"download_failed"),
+    (ValueError("secret password or token"),"unknown"),
+])
+def test_browser_failure_codes_never_return_raw_errors(exc,expected):
+    assert update.browser_failure_code(exc)==expected
+
+
+def test_browser_failure_marker_accepts_only_fixed_code():
+    prefix=update.BROWSER_FAILURE_PREFIX
+    assert update.read_browser_failure_marker("private log\n"+prefix+"storage_full")=="storage_full"
+    assert update.read_browser_failure_marker(prefix+"token=secret")=="unknown"
+    assert update.read_browser_failure_marker("arbitrary private log")=="unknown"
