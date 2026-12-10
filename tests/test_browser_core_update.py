@@ -186,3 +186,33 @@ def test_completed_update_notice_uses_retained_receipt(tmp_path,monkeypatch,outc
 def test_nonterminal_dispatch_is_not_a_completed_notice(tmp_path):
     update.write_private_json(tmp_path/"production-dispatch.json",{"format":1,"phase":"starting","candidate_sha256":"a"*64})
     assert update.browser_terminal_notice(tmp_path,"a"*64) is None
+
+
+def test_independent_selection_missing_is_not_legacy(tmp_path, monkeypatch):
+    monkeypatch.setattr(update,"ROOT",tmp_path)
+    monkeypatch.setattr(update,"browser_staging",lambda:tmp_path)
+    assert update.selected_browser_executor() is None
+    (tmp_path/"updater_launcher.py").touch()
+    with pytest.raises(ValueError,match="selection missing"):
+        update.selected_browser_executor()
+
+
+def test_preparation_executor_bound_to_exact_updater(monkeypatch):
+    import json
+    cid="a"*64
+    commit="b"*40
+    image="sha256:"+"c"*64
+    row={"Id":cid,"Name":"/aftergrid-reviewed-prepare","Image":image,
+         "Config":{"Entrypoint":["python3"],"Cmd":["/app/core_update_tools.py","--browser-prepare",commit]},
+         "State":{"Status":"exited","Running":False,"ExitCode":0}}
+    monkeypatch.setattr(update.assets,"docker",lambda *a,**k:cid if a[0]=="ps" else json.dumps([row]))
+    update.require_prepared_executor(commit,image)
+    for changed in ({"Image":"sha256:"+"d"*64},
+                    {"State":{"Status":"exited","Running":False,"ExitCode":1}},
+                    {"Config":{"Entrypoint":["python3"],"Cmd":["/app/core_update_tools.py","--browser-prepare","e"*40]}}):
+        original=dict(row)
+        row.update(changed)
+        with pytest.raises(ValueError,match="does not match"):
+            update.require_prepared_executor(commit,image)
+        row.clear()
+        row.update(original)

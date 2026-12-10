@@ -4,6 +4,7 @@ Only the copied CI source enables the release gate and substitutes publisher
 transport. No real releases, live installation or production setting changes.
 """
 import hashlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -151,7 +152,12 @@ def main(fixture):
             return cid,assets.docker("container","inspect","--format","{{.State.StartedAt}}",cid)
         def helper(operation):
             return assets.docker("ps","-aq","--no-trunc","--filter","name=^/aftergrid-reviewed-"+operation+"$")
+        updater_tag="aftergrid-ci-independent-dispatch"
         try:
+            assets.docker("build","--target","updater","-t",updater_tag,str(root/"worker"),timeout=600)
+            updater_image=assets.docker("image","inspect","--format","{{.Id}}",updater_tag)
+            updater_version=assets.docker("image","inspect","--format",'{{index .Config.Labels "org.aftergrid.updater.version"}}',updater_tag)
+            update.write_private_json(staging/"updater-selection.json",{"format":1,"version":updater_version,"image_id":updater_image})
             run("build","core","worker",timeout=600)
             run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","120")
             browser=client()
@@ -193,8 +199,22 @@ def main(fixture):
                 discovered=call(browser,API+"discover",{})
                 assert discovered["approved_version"]==version and discovered["approval_status"]=="checked"
                 assert record["commit"] in call(browser,API+"status")["releases"]
+                # Hold the host launcher lock and prove the real worker
+                # cannot dispatch a preparation under a competing selection.
+                lock=staging/"updater-selection.lock"
+                fd=os.open(lock,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+                try:
+                    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    if not skip:
+                        call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},409)
+                        assert not helper("prepare")
+                        assert not (staging/"browser-candidate.json").exists()
+                finally:
+                    os.close(fd)
                 call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},202)
                 prepared=wait_for("prepare",lambda x:x.get("prepare_state")=="finished" and x.get("candidate"))
+                assert assets.docker("inspect","--format","{{.Image}}",helper("prepare"))==updater_image
+                assert updater_image!=prior["worker"]["image"]
                 digest=prepared["candidate"]["candidate_sha256"]
                 assert prepared["candidate"]["version"]==version
                 if skip:
@@ -213,6 +233,7 @@ def main(fixture):
                 call(browser,API+"apply",payload,202)
                 finished=wait_for("apply",lambda x:x.get("apply_state")=="finished" and x.get("phase")=="sealed")
                 assert finished["outcome"]=="promoted"
+                assert assets.docker("inspect","--format","{{.Image}}",helper("apply"))==updater_image
                 assert call(browser,"/api/status")["version"]==version
                 assert update.source_version(root)==version
                 assert call(browser,"/api/households")["households"][0]["name"]=="Retained dispatch household"
@@ -225,7 +246,7 @@ def main(fixture):
                 assert call(browser,API+"status")["phase"]=="idle"
                 assert call(browser,API+"discover",{})["approved_version"] is None
                 observe()
-                print("Actual admin HTTP -> worker -> detached executors -> terminal cleanup: "+version+
+                print("Actual admin HTTP -> worker -> independent updater -> terminal cleanup: "+version+
                       (" without a new backup" if skip else " with verified Kopia backup")+" passed.",flush=True)
         finally:
             try:
@@ -237,6 +258,7 @@ def main(fixture):
                         assets.docker("rm","-f",cid)
                 run("down","-v",timeout=120)
             finally:
+                if assets.docker("image","ls","-q",updater_tag):assets.docker("image","rm",updater_tag)
                 for name,image in runner_images.items():
                     assets.docker("image","tag",image,"aftergrid-core-"+name)
 

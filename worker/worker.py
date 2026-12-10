@@ -4,6 +4,7 @@ import http.server
 import http.cookiejar
 import base64
 import hashlib
+import fcntl
 import hmac
 import ipaddress
 import json
@@ -56,7 +57,33 @@ READER_TRANSFER_LOCK = threading.Lock()
 READER_TRANSFER_ACTIONS={"portable-reader-export","portable-reader-import"}
 
 
-def core_update_request(operation, body=None):
+@contextmanager
+def core_update_selection_lock(update):
+    """The same host lock as the independent updater launcher."""
+    staging=update.browser_staging()
+    path=staging/"updater-selection.lock"
+    fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o600:
+            raise ValueError("Invalid updater selection lock")
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def locked_core_update_request(operation,body):
+    """Internal entry point in a short-lived worker helper, not an HTTP route."""
+    try:from . import core_update_tools as update
+    except ImportError:import core_update_tools as update
+    if operation not in {"discover","prepare","apply","cleanup"}:
+        raise ValueError("Invalid locked update operation")
+    with core_update_selection_lock(update):
+        return core_update_request(operation,body,_locked=True)
+
+
+def core_update_request(operation, body=None, *, _locked=False):
     """Only the installed worker may start a fixed reviewed helper."""
     try:
         from . import core_update_tools as update
@@ -88,6 +115,22 @@ def core_update_request(operation, body=None):
         common=["run","--pull","never","--read-only","--cap-drop","ALL","--cap-add","DAC_OVERRIDE",
                 "--security-opt","no-new-privileges","--mount","type=bind,src="+ROOT+",dst="+ROOT+",readonly",
                 "--mount","type=bind,src="+str(update.STAGING)+",dst="+str(update.STAGING)+(",readonly" if operation=="status" else "")]
+        if operation!="status" and not _locked:
+            # The resident worker has no host staging bind. Reuse its exact
+            # image in an on-demand, networkless dispatcher to take the same
+            # durable lock as updater handoff. No caller commands or image refs.
+            entry="import json,sys,worker; print(json.dumps(worker.locked_core_update_request(sys.argv[1],json.loads(sys.argv[2]))))"
+            return json.loads(update.assets.docker(*common,"--rm","--network","none",
+                "--mount","type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
+                "--env","AFTERGRID_ROOT="+ROOT,"--entrypoint","python3",image,
+                "-c",entry,operation,json.dumps(body),timeout=90))
+        if _locked:
+            image=update.selected_browser_executor() or image
+            if operation=="apply":
+                candidate,digest=update.browser_candidate()
+                if digest!=argument:raise ValueError("Confirmed candidate changed")
+                plan=update.read_json_private(candidate/"candidate.json")
+                update.require_prepared_executor(plan["commit"],image)
         if operation=="discover":
             return json.loads(update.assets.docker(*common,"--rm","--network","bridge","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-discover",timeout=60))
         if operation=="status":

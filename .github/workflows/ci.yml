@@ -116,7 +116,8 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="aftergrid-updater-selection-") as tmp:
               launcher.STAGING = Path(tmp)
               receipt = launcher.STAGING / "updater-selection.json"
-              expected = {"format": 1, "version": "1.0.0", "image_id": sys.argv[1]}
+              version = launcher.docker("image", "inspect", "--format", '{{index .Config.Labels "org.aftergrid.updater.version"}}', sys.argv[1])
+              expected = {"format": 1, "version": version, "image_id": sys.argv[1]}
               receipt.write_text(json.dumps(expected))
               receipt.chmod(0o600)
               assert launcher.identity() == expected
@@ -156,10 +157,12 @@ jobs:
               # This fixture is the only updater writer on the disposable runner.
               # Production handoff stays disabled until worker dispatch shares the lock.
               iid = root / "next-id"
+              major, minor, patch = map(int, first["version"].split("."))
+              next_version = f"{major}.{minor}.{patch+1}"
               launcher.docker("build", "--target", "updater", "--label",
-                              "org.aftergrid.updater.version=1.0.1", "--iidfile", str(iid),
+                              "org.aftergrid.updater.version="+next_version, "--iidfile", str(iid),
                               str(launcher.ROOT / "worker"), timeout=300)
-              next_row = {"format": 1, "version": "1.0.1", "image_id": iid.read_text().strip()}
+              next_row = {"format": 1, "version": next_version, "image_id": iid.read_text().strip()}
               assert next_row["image_id"] != first["image_id"]
               with launcher.selection_lock():
                   try:
@@ -168,7 +171,7 @@ jobs:
                   except BlockingIOError:
                       pass
               try:
-                  launcher.select_verified_replacement(first, {**next_row, "version": "1.0.2"})
+                  launcher.select_verified_replacement(first, {**next_row, "version": f"{major}.{minor}.{patch+2}"})
               except ValueError:
                   pass
               else:
