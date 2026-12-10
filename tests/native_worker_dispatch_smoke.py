@@ -4,6 +4,7 @@ Only the copied CI source enables the release gate and substitutes publisher
 transport. No real releases, live installation or production setting changes.
 """
 import hashlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -193,6 +194,18 @@ def main(fixture):
                 discovered=call(browser,API+"discover",{})
                 assert discovered["approved_version"]==version and discovered["approval_status"]=="checked"
                 assert record["commit"] in call(browser,API+"status")["releases"]
+                # Hold the host launcher lock and prove the real worker
+                # cannot dispatch a preparation under a competing selection.
+                lock=staging/"updater-selection.lock"
+                fd=os.open(lock,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+                try:
+                    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    if not skip:
+                        call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},409)
+                        assert not helper("prepare")
+                        assert not (staging/"browser-candidate.json").exists()
+                finally:
+                    os.close(fd)
                 call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},202)
                 prepared=wait_for("prepare",lambda x:x.get("prepare_state")=="finished" and x.get("candidate"))
                 digest=prepared["candidate"]["candidate_sha256"]
