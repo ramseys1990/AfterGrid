@@ -1322,6 +1322,23 @@ def restore_core_bind(root,checkpoint,report,suffix,seal_digest):
     return failed
 
 
+def require_idle_rollback_volume(rows):
+    """Allow one recheck for the known exited worker, never bypass the guard."""
+    args=("ps","-q","--filter","volume=aftergrid-core_worker_state")
+    listed=assets.docker(*args).splitlines()
+    if not listed:
+        return
+    worker=rows.get("worker",{}).get("container","")
+    # Docker ps normally returns the 12-character abbreviated ID. Only the
+    # already inspected worker is eligible, and its current state must be exited.
+    if (SHA.fullmatch(worker) and listed in ([worker],[worker[:12]])
+        and assets.docker("container","inspect","--format","{{.State.Status}}",worker)=="exited"):
+        time.sleep(0.25)
+        if not assets.docker(*args):
+            return
+    raise ValueError("Worker state still in use")
+
+
 def rollback_disposable_promotion(root,candidate,state,plan,retained,*,production=False):
     root,candidate=transaction_scope(root,candidate,production)
     if state.get("phase") not in {"starting_candidate","verifying","restoring_canonical_state","restoring_worker_state","restoring_source"} or not state.get("checkpoint"):
@@ -1350,8 +1367,7 @@ def rollback_disposable_promotion(root,candidate,state,plan,retained,*,productio
         if row["state"] in {"running","restarting"}:
             assets.docker("stop",row["container"],timeout=90)
     volume="aftergrid-core_worker_state"
-    if assets.docker("ps","-q","--filter","volume="+volume):
-        raise ValueError("Worker state still in use")
+    require_idle_rollback_volume(rows)
     # Scope was checked before mutation; real installs require explicit release policy.
     # Keep the failed core directory and worker quarantine for investigation.
     if state.get("container_mutations") is True:
