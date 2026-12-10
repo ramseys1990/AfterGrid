@@ -1932,7 +1932,8 @@ def browser_status():
             "candidate":None,"outcome":None}
     if PRODUCTION_EXECUTION_ENABLED is not True:return result
     result["notifications"]=browser_completed_notices()
-    log=read_browser_log(browser_staging()/"browser-update-log.json")
+    try:log=read_browser_log(browser_staging()/"browser-update-log.json")
+    except (OSError,ValueError):log=None
     if log:result["update_log"]=log
     try:candidate,digest=browser_candidate()
     except FileNotFoundError:return result

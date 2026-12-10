@@ -2336,7 +2336,7 @@ def create_app(data_dir=None):
                                 "approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
                                 "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
                                 item["reason"]=reason
-                            if "log" in row:item["log"]=safe_core_update_log(row["log"])
+                            if isinstance(row.get("log"),list):item["log"]=safe_core_update_log(row["log"])
                             info["notifications"].append(item)
                     for operation in ("prepare","apply"):
                         reason=value.get(operation+"_failure_reason")

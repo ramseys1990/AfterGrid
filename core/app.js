@@ -851,7 +851,8 @@ function renderCoreLog(){
   $("core-update-log-title").textContent=selectedCoreLog===null?"Current update":selectedCoreLogTitle;
   $("core-update-log-copy").disabled=!lines.length;
   $("core-update-log-current").hidden=selectedCoreLog===null;
-  $("core-update-log-message").textContent=lines.length?"":"No recorded steps available. Older attempts may have incomplete logs.";
+  if(!lines.length)$("core-update-log-message").textContent="No recorded steps available. Older attempts may have incomplete logs.";
+  else if($("core-update-log-message").textContent==="No recorded steps available. Older attempts may have incomplete logs.")$("core-update-log-message").textContent="";
 }
 function readCoreLog(r){
   if(Array.isArray(r.update_log))currentCoreLog=r.update_log;
@@ -861,13 +862,14 @@ function readCoreLog(r){
 function showCoreLog(item){
   selectedCoreLog=Array.isArray(item.log)?item.log:[];
   selectedCoreLogTitle=item.title;
+  $("core-update-log-message").textContent="";
   selectSystem("core");
   $("core-update-log").open=true;
   renderCoreLog();
   $("core-update-log").scrollIntoView({block:"nearest"});
   $("core-update-log-text").focus({preventScroll:true});
 }
-$("core-update-log-current").addEventListener("click",()=>{selectedCoreLog=null;renderCoreLog();});
+$("core-update-log-current").addEventListener("click",()=>{selectedCoreLog=null;$("core-update-log-message").textContent="";renderCoreLog();});
 $("core-update-log-copy").addEventListener("click",async()=>{
   const field=$("core-update-log-text");
   if(!status?.admin||!field.value)return;
