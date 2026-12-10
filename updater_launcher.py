@@ -6,6 +6,8 @@ identity and status operations are read-only; no remote replacement or update
 activation is enabled here.
 """
 import argparse
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -43,14 +45,24 @@ def directory(path, *, private=False):
     return path
 
 
-def parse_selection(data):
-    row = json.loads(data, object_pairs_hook=unique)
-    if (not isinstance(row, dict) or set(row) != {"format", "version", "image_id"}
+def validate_selection(row, *, previous_allowed=True):
+    fields = {"format", "version", "image_id"}
+    if (not isinstance(row, dict) or set(row) not in (fields, fields | {"previous"})
             or type(row["format"]) is not int or row["format"] != PROTOCOL
             or not isinstance(row["version"], str) or not VERSION.fullmatch(row["version"])
             or not isinstance(row["image_id"], str) or not IMAGE.fullmatch(row["image_id"])):
         raise ValueError("Invalid updater selection")
+    if "previous" in row:
+        if not previous_allowed:
+            raise ValueError("Nested updater selection")
+        old = validate_selection(row["previous"], previous_allowed=False)
+        if old["image_id"] == row["image_id"] or old["version"] == row["version"]:
+            raise ValueError("Previous updater must be distinct")
     return row
+
+
+def parse_selection(data):
+    return validate_selection(json.loads(data, object_pairs_hook=unique))
 
 
 def read_selection():
@@ -126,6 +138,95 @@ def write_initial_selection(row):
         Path(name).unlink(missing_ok=True)
 
 
+@contextmanager
+def selection_lock():
+    """Serialize selection changes; future write dispatch must share this lock."""
+    path = directory(STAGING, private=True) / "updater-selection.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or stat.S_IMODE(info.st_mode) != 0o600):
+            raise ValueError("Invalid updater selection lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def replace_selection(expected, replacement):
+    """Atomically change one private receipt, under the selection lock."""
+    validate_selection(replacement)
+    fd, name = tempfile.mkstemp(prefix=".updater-selection-", dir=STAGING)
+    try:
+        with os.fdopen(fd, "w") as out:
+            os.fchmod(out.fileno(), 0o600)
+            json.dump(replacement, out)
+            out.flush()
+            os.fsync(out.fileno())
+        if read_selection() != expected:
+            raise ValueError("Updater selection changed")
+        os.replace(name, STAGING / "updater-selection.json")
+        sync_directory(STAGING)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def retain_exact(row):
+    """Retain by immutable image ID; never overwrite a conflicting tag."""
+    verify_image(row)
+    tag = "aftergrid-updater:retained-" + row["image_id"].split(":")[1]
+    ids = docker("image", "ls", "--no-trunc", "--filter", "reference=" + tag,
+                 "--format", "{{.ID}}").splitlines()
+    if ids and ids != [row["image_id"]]:
+        raise ValueError("Conflicting updater retention tag")
+    if not ids:
+        docker("image", "tag", row["image_id"], tag)
+    if docker("image", "inspect", "--format", "{{.Id}}", tag) != row["image_id"]:
+        raise ValueError("Updater retention not confirmed")
+
+
+def plain_selection(row):
+    return {key: row[key] for key in ("format", "version", "image_id")}
+
+
+def idle_selection():
+    """Refuse a known or ambiguous transaction before changing updater identity."""
+    if os.path.lexists(STAGING / "browser-candidate.json"):
+        raise ValueError("Existing update candidate requires inspection")
+    for name in ("aftergrid-reviewed-prepare", "aftergrid-reviewed-apply"):
+        if docker("ps", "-a", "--filter", "name=^/" + name + "$", "--format", "{{.ID}}"):
+            raise ValueError("Existing update executor requires inspection")
+    if os.path.lexists(ROOT / "data/core/recovery-maintenance.json"):
+        raise ValueError("Existing maintenance requires inspection")
+
+
+def select_verified_replacement(expected, replacement):
+    """Internal handoff primitive, not a CLI or browser action.
+
+    The future caller must independently authenticate and load the published
+    artifact, and exclude legacy worker dispatch before entering this function.
+    Labels and a runnable image alone do not establish publisher approval.
+    No download or write-dispatch path calls this yet.
+    """
+    validate_selection(expected)
+    validate_selection(replacement, previous_allowed=False)
+    if tuple(map(int, replacement["version"].split("."))) <= tuple(map(int, expected["version"].split("."))):
+        raise ValueError("Updater replacement must be newer")
+    with selection_lock():
+        idle_selection()
+        if read_selection() != expected:
+            raise ValueError("Updater selection changed")
+        # Verify and probe before modifying the durable selection.
+        verify_image(replacement)
+        docker(*OFFLINE, replacement["image_id"], "--help")
+        retain_exact(plain_selection(expected))
+        retain_exact(replacement)
+        selected = {**replacement, "previous": plain_selection(expected)}
+        replace_selection(expected, selected)
+        return selected
+
+
 def pinned_image():
     rows = docker("image", "ls", "--no-trunc", "--filter", "reference=" + PIN,
                   "--format", "{{.ID}}").splitlines()
@@ -150,6 +251,11 @@ def pin_selection(row):
 
 def bootstrap():
     """Initial install/resume only; no upgrade, pull-by-tag or reset."""
+    with selection_lock():
+        return _bootstrap_locked()
+
+
+def _bootstrap_locked():
     directory(ROOT)
     directory(STAGING, private=True)
     marker = (ROOT / ".install-pending").lstat()
