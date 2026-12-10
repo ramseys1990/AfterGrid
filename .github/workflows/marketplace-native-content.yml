@@ -16,7 +16,7 @@ jobs:
       matrix:
         # A content-only review runs new archives, not earlier verified packs.
         # Manual dispatch retains the complete native smoke matrix.
-        group: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["starter","education","preparedness-small","preparedness-garden-repair","preparedness-ready","preparedness-ifixit","preparedness-expansion-food-wood","preparedness-expansion-repair","preparedness-expansion-tech"]' || '["preparedness-expansion-food-wood","preparedness-expansion-repair","preparedness-expansion-tech"]') }}
+        group: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["starter","education","preparedness-small","preparedness-garden-repair","preparedness-ready","preparedness-ifixit","preparedness-expansion-food-wood","preparedness-expansion-repair","preparedness-expansion-tech","preparedness-nhs-review"]' || '["preparedness-ifixit","preparedness-nhs-review"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
