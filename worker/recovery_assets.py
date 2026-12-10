@@ -177,6 +177,25 @@ def verify_updater_image(row):
         raise ValueError("Recovery updater image identity mismatch")
 
 
+def check_updater_capture_idle(root,staging):
+    # Recovery packaging may already hold a verified sealed maintenance
+    # marker. Read-only capture is allowed under that hold, but never during
+    # an update or with retained ambiguous executor/candidate evidence.
+    if os.path.lexists(root/".install-pending") or os.path.lexists(staging/"browser-candidate.json"):
+        raise ValueError("Finish the pending operation before capturing updater assets")
+    for name in ("handoff","prepare","apply"):
+        if docker("ps","-a","-q","--filter","name=^/aftergrid-reviewed-"+name+"$"):
+            raise ValueError("Existing update executor requires inspection")
+    marker=root/"data/core/recovery-maintenance.json"
+    if os.path.lexists(marker):
+        info=marker.lstat()
+        if not stat.S_ISREG(info.st_mode) or not 0<info.st_size<=8192 or info.st_mode&0o077:
+            raise ValueError("Invalid recovery maintenance marker")
+        state=json.loads(marker.read_text())
+        if not isinstance(state,dict) or state.get("format")!=1 or state.get("phase")!="sealed":
+            raise ValueError("Updater capture requires idle or sealed recovery maintenance")
+
+
 @contextmanager
 def capture_updater(root,stage,*,updater_staging=None):
     """Retain the local launcher and exact selected image(s), not a live job.
@@ -203,7 +222,7 @@ def capture_updater(root,stage,*,updater_staging=None):
     launcher.ROOT,launcher.STAGING=root,staging
     try:
         with launcher.selection_lock():
-            launcher.idle_selection()
+            check_updater_capture_idle(root,staging)
             selected=validate_updater_selection(launcher.read_selection())
             info=launcher_path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o700:
@@ -214,6 +233,7 @@ def capture_updater(root,stage,*,updater_staging=None):
             copy_file(launcher_path,folder/"updater_launcher.py",65536)
             copy_file(selection_path,folder/"updater-selection.json",4096)
             yield selected
+            check_updater_capture_idle(root,staging)
             if launcher.read_selection()!=selected:
                 raise ValueError("Updater selection changed during capture")
             for name,path in (("updater_launcher.py",launcher_path),("updater-selection.json",selection_path)):
