@@ -294,3 +294,65 @@ def test_core_handoff_rejects_non_commit_before_host_access(monkeypatch, commit)
     monkeypatch.setattr(launcher, "directory", lambda *args, **kw: pytest.fail("unexpected host access"))
     with pytest.raises(ValueError, match="Exact approved"):
         launcher.handoff_for_core(commit)
+
+
+def test_detached_handoff_launches_selected_prepare_under_same_lock(monkeypatch):
+    from contextlib import contextmanager
+    commit = "c"*40
+    selected = {**NEW, "previous": ROW}
+    active = False
+    calls = []
+
+    @contextmanager
+    def lock(*, wait):
+        nonlocal active
+        assert wait is True and not active
+        active = True
+        try:
+            yield
+        finally:
+            active = False
+
+    def stage(value, *, allow_handoff):
+        assert active and value == commit and allow_handoff is True
+        calls.append("staged")
+        return selected
+
+    def docker(*args, **kwargs):
+        assert active
+        if args == ("container", "inspect", "aftergrid-reviewed-handoff"):
+            return json.dumps([{"Name":"/aftergrid-reviewed-handoff", "Image":IMAGE,
+                "State":{"Running":True}, "Config":{"Entrypoint":["python3"],
+                    "Cmd":["/app/core_update_tools.py","--browser-handoff",commit]}}])
+        assert calls == ["staged"]
+        assert args[-4:] == (NEW["image_id"],"/app/core_update_tools.py","--browser-prepare",commit)
+        assert "--detach" in args and "aftergrid-reviewed-prepare" in args
+        calls.append("launched")
+        return "a"*64
+
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    monkeypatch.setattr(launcher, "selection_lock", lock)
+    monkeypatch.setattr(launcher, "selected_image", lambda: ROW)
+    monkeypatch.setattr(launcher, "_stage_for_core_locked", stage)
+    monkeypatch.setattr(launcher, "docker", docker)
+    assert launcher.prepare_for_core(commit) == selected
+    assert calls == ["staged","launched"] and not active
+
+
+def test_failed_detached_staging_does_not_launch_prepare(monkeypatch):
+    from contextlib import nullcontext
+    commit = "c"*40
+    def stage(*args, **kwargs):
+        raise ValueError("fixture rejection")
+    def docker(*args, **kwargs):
+        assert args == ("container", "inspect", "aftergrid-reviewed-handoff")
+        return json.dumps([{"Name":"/aftergrid-reviewed-handoff", "Image":IMAGE,
+            "State":{"Running":True}, "Config":{"Entrypoint":["python3"],
+                "Cmd":["/app/core_update_tools.py","--browser-handoff",commit]}}])
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    monkeypatch.setattr(launcher, "selection_lock", lambda **kw: nullcontext())
+    monkeypatch.setattr(launcher, "selected_image", lambda: ROW)
+    monkeypatch.setattr(launcher, "_stage_for_core_locked", stage)
+    monkeypatch.setattr(launcher, "docker", docker)
+    with pytest.raises(ValueError, match="fixture rejection"):
+        launcher.prepare_for_core(commit)
