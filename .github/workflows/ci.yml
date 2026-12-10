@@ -126,7 +126,7 @@ jobs:
           # Test the real initial build, retention and resume without touching
           # the installed system paths or running the portal/worker.
           sudo python3 - <<'PY'
-          import tempfile, shutil
+          import tempfile, shutil, json
           from pathlib import Path
           import updater_launcher as launcher
           with tempfile.TemporaryDirectory(prefix="aftergrid-updater-bootstrap-") as tmp:
