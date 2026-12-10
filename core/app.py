@@ -120,7 +120,8 @@ def notification_records(rows, source):
     return result
 
 def safe_core_update_log(rows):
-    steps={"checking_release","downloading_release","checking_archive","building_images",
+    steps={"checking_updater","downloading_updater","verifying_updater",
+    "checking_release","downloading_release","checking_archive","building_images",
            "images_built","retaining_previous","prepared","checking_installation",
            "testing_candidate","candidate_tested","installing_candidate","checkpointing",
            "starting_candidate","verifying_candidate","restoring_previous","installed","rolled_back","failed"}
