@@ -5,6 +5,7 @@ No pulls, builds, tag changes, service restarts, or live data backup.
 Run in an exclusive administration window on the local Linux Docker host.
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -22,7 +23,7 @@ MODULES={"grocy","homebox","kiwix","kolibri","kopia","maps","media","meshmonitor
 STATELESS_IMAGES={} # No production community image approved; populated only by reviewed release.
 MODULES.update(STATELESS_IMAGES)
 
-TOP_FILES={"compose.yaml","install.sh","README.md","CHANGELOG.md","LICENSE","AGENTS.md","recovery_prepare.py","recovery_assets.py","recovery_install.py","recovery_data.py","recover.py","core_update.py"}
+TOP_FILES={"compose.yaml","install.sh","README.md","CHANGELOG.md","LICENSE","AGENTS.md","recovery_prepare.py","recovery_assets.py","recovery_install.py","recovery_data.py","recover.py","core_update.py","updater_launcher.py"}
 SOURCE_DIRS={"core","worker","modules","docs"}
 SOURCE_SUFFIXES={".py",".js",".css",".html",".txt",".md",".yaml",".json",".sh",".xml"}
 FILE_LIMIT=16*1024*1024
@@ -143,7 +144,87 @@ def save_images(rows,path):
     if not stat.S_ISREG(path.lstat().st_mode) or not path.stat().st_size:raise ValueError("Empty image archive")
     path.chmod(0o600)
 
-def capture(root,destination):
+def validate_updater_selection(row,*,previous_allowed=True):
+    fields={"format","version","image_id"}
+    version=r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}"
+    if (not isinstance(row,dict) or set(row) not in (fields,fields|{"previous"})
+        or type(row["format"]) is not int or row["format"]!=1
+        or not isinstance(row["version"],str) or not re.fullmatch(version,row["version"])
+        or not isinstance(row["image_id"],str) or not IMAGE_ID.fullmatch(row["image_id"])):
+        raise ValueError("Invalid recovery updater selection")
+    if "previous" in row:
+        if not previous_allowed:raise ValueError("Nested recovery updater selection")
+        prior=validate_updater_selection(row["previous"],previous_allowed=False)
+        if prior["image_id"]==row["image_id"] or prior["version"]==row["version"]:
+            raise ValueError("Invalid previous recovery updater")
+    return row
+
+
+def updater_image_rows(selection):
+    if selection is None:return []
+    validate_updater_selection(selection)
+    return [{"image_id":row["image_id"],"version":row["version"]}
+            for row in (selection,selection.get("previous")) if row is not None]
+
+
+def verify_updater_image(row):
+    actual,labels=json.loads(docker("image","inspect","--format",
+                                    "[{{json .Id}},{{json .Config.Labels}}]",row["image_id"]))
+    if (actual!=row["image_id"] or not isinstance(labels,dict)
+        or labels.get("org.aftergrid.component")!="updater"
+        or labels.get("org.aftergrid.updater.protocol")!="1"
+        or labels.get("org.aftergrid.updater.version")!=row["version"]):
+        raise ValueError("Recovery updater image identity mismatch")
+
+
+@contextmanager
+def capture_updater(root,stage,*,updater_staging=None):
+    """Retain the local launcher and exact selected image(s), not a live job.
+
+    The default independent installation uses a fixed external directory.
+    Other roots are legacy/recovered fixtures unless an internal caller
+    explicitly supplies isolated staging. No unrelated host paths are scanned.
+    """
+    if updater_staging is None and root!=Path("/opt/aftergrid"):
+        yield None
+        return
+    staging=Path(updater_staging) if updater_staging is not None else Path("/opt/aftergrid-updates")
+    selection_path=staging/"updater-selection.json"
+    launcher_path=staging/"updater_launcher.py"
+    if not os.path.lexists(selection_path) and not os.path.lexists(launcher_path):
+        if os.path.lexists(root/"updater_launcher.py") and not (root/"recovery-install-plan.json").is_file():
+            raise ValueError("Independent updater assets missing")
+        yield None
+        return
+    import updater_launcher as launcher
+    # Use the fixed installed path in normal operation, with an explicitly
+    # isolated override only for native acceptance. Never execute copied code.
+    old_root,old_staging=launcher.ROOT,launcher.STAGING
+    launcher.ROOT,launcher.STAGING=root,staging
+    try:
+        with launcher.selection_lock():
+            launcher.idle_selection()
+            selected=validate_updater_selection(launcher.read_selection())
+            info=launcher_path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o700:
+                raise ValueError("Invalid recovery launcher")
+            for row in updater_image_rows(selected):verify_updater_image(row)
+            folder=stage/"updater"
+            folder.mkdir(mode=0o700)
+            copy_file(launcher_path,folder/"updater_launcher.py",65536)
+            copy_file(selection_path,folder/"updater-selection.json",4096)
+            yield selected
+            if launcher.read_selection()!=selected:
+                raise ValueError("Updater selection changed during capture")
+            for name,path in (("updater_launcher.py",launcher_path),("updater-selection.json",selection_path)):
+                if sha256_file(folder/name)!=sha256_file(path):
+                    raise ValueError("Updater assets changed during capture")
+            for row in updater_image_rows(selected):verify_updater_image(row)
+    finally:
+        launcher.ROOT,launcher.STAGING=old_root,old_staging
+
+
+def capture(root,destination,*,updater_staging=None):
     root=real_directory(root)
     destination=Path(destination).absolute()
     parent=real_directory(destination.parent)
@@ -157,9 +238,10 @@ def capture(root,destination):
         release=stage/"release"
         release.mkdir(mode=0o700)
         copy_release(root,release)
-        save_images(before,stage/"images.tar")
-        if image_inventory()!=before or local_docker()!=platform:
-            raise ValueError("Container state changed during capture; retry during maintenance")
+        with capture_updater(root,stage,updater_staging=updater_staging) as updater:
+            save_images(before+updater_image_rows(updater),stage/"images.tar")
+            if image_inventory()!=before or local_docker()!=platform:
+                raise ValueError("Container state changed during capture; retry during maintenance")
         files={}
         for path in sorted(stage.rglob("*")):
             if path.is_file():
@@ -167,6 +249,7 @@ def capture(root,destination):
         metadata={"format":1,"captured_at":int(time.time()),"platform":platform,"images":before,"files":files,
                   "scope":"installation assets only; no application data or repository",
                   "complete_recovery":False}
+        if updater is not None:metadata["updater"]=updater
         with (stage/"assets-manifest.json").open("x") as out:json.dump(metadata,out,indent=2)
         (stage/"assets-manifest.json").chmod(0o600)
         # Publish only into a destination created exclusively by this call.
@@ -208,6 +291,16 @@ def verify(directory):
     images=value["images"]
     if not isinstance(images,list) or not images or any(not isinstance(x,dict) or not isinstance(x.get("image_id"),str) or not IMAGE_ID.fullmatch(x["image_id"]) for x in images):
         raise ValueError("Invalid image inventory")
+    updater_paths={"updater/updater_launcher.py","updater/updater-selection.json"}
+    if "updater" in value:
+        selected=validate_updater_selection(value["updater"])
+        if not updater_paths<=actual:
+            raise ValueError("Recovery updater assets missing")
+        receipt=directory/"updater/updater-selection.json"
+        if not 0<receipt.stat().st_size<=4096 or validate_updater_selection(json.loads(receipt.read_text()))!=selected:
+            raise ValueError("Recovery updater selection differs from manifest")
+    elif updater_paths&actual:
+        raise ValueError("Unexpected recovery updater assets")
     return value
 
 def recovery_image_rows(value):
@@ -242,7 +335,8 @@ def import_images(directory,confirmed=False):
         raise ValueError("Replacement Docker daemon must be empty")
     subprocess.run(["docker","image","load","--input",str(directory/"images.tar")],check=True,
                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=6*60*60)
-    expected={r["image_id"] for r in rows}
+    updaters=updater_image_rows(value.get("updater"))
+    expected={r["image_id"] for r in rows+updaters}
     actual=set(docker("image","ls","--all","--no-trunc","--quiet").splitlines())
     if actual!=expected:raise ValueError("Imported image set differs from inventory")
     for row in rows:
@@ -252,6 +346,13 @@ def import_images(directory,confirmed=False):
         docker("image","tag",ident,row["recovery_tag"])
         if json.loads(docker("image","inspect","--format","{{json .Id}}",row["recovery_tag"]))!=ident:
             raise ValueError("Recovery image tag mismatch")
+    for row in updaters:
+        verify_updater_image(row)
+        ident=row["image_id"]
+        tag="aftergrid-updater:retained-"+ident.removeprefix("sha256:")
+        docker("image","tag",ident,tag)
+        if json.loads(docker("image","inspect","--format","{{json .Id}}",tag))!=ident:
+            raise ValueError("Recovery updater tag mismatch")
     return rows
 
 def write_overrides(value,destination):
