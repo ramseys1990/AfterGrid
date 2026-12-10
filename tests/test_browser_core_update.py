@@ -126,3 +126,36 @@ def test_browser_failure_marker_accepts_only_fixed_code():
     assert update.read_browser_failure_marker("private log\n"+prefix+"storage_full")=="storage_full"
     assert update.read_browser_failure_marker(prefix+"token=secret")=="unknown"
     assert update.read_browser_failure_marker("arbitrary private log")=="unknown"
+
+
+def test_shareable_update_log_uses_fixed_steps_and_is_retained(tmp_path,monkeypatch):
+    monkeypatch.setattr(update,"browser_staging",lambda:tmp_path)
+    monkeypatch.setattr(update,"_browser_log_path",None)
+    update.begin_browser_log("a"*40)
+    update.browser_log_step("downloading_release")
+    update.browser_log_step("private token")
+    update.browser_log_step("failed","storage_full")
+    path=tmp_path/"browser-update-log.json"
+    value=update.read_browser_log(path)
+    assert [row["step"] for row in value["steps"]]==["downloading_release","failed"]
+    assert value["steps"][-1]["reason"]=="storage_full"
+    assert path.stat().st_mode & 0o777==0o600
+    candidate=tmp_path/"candidate";candidate.mkdir()
+    update.retain_browser_log(tmp_path,candidate,"b"*40)
+    assert path.exists()
+    update.retain_browser_log(tmp_path,candidate,"a"*40)
+    assert not path.exists()
+    assert update.read_browser_log(candidate/path.name)==value
+
+
+def test_shareable_log_is_bounded_and_does_not_forward_secret_reason(tmp_path,monkeypatch):
+    monkeypatch.setattr(update,"browser_staging",lambda:tmp_path)
+    monkeypatch.setattr(update,"_browser_log_path",None)
+    update.begin_browser_log("a"*40)
+    for _ in range(update.BROWSER_LOG_LIMIT+2):update.browser_log_step("building_images")
+    update.browser_log_step("failed","token=private")
+    value=update.read_browser_log(tmp_path/"browser-update-log.json")
+    assert len(value["steps"])==update.BROWSER_LOG_LIMIT
+    assert "reason" not in value["steps"][-1]
+    update.begin_browser_log("b"*40)
+    assert update._browser_log_path is None

@@ -217,6 +217,7 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
     stage=Path(tempfile.mkdtemp(prefix=".prepare-",dir=staging))
     try:
         source=stage/"source"
+        browser_log_step("checking_archive")
         extract_candidate(archive,source,commit,checksum)
         if expected_version is not None and source_version(source)!=expected_version:
             raise ValueError("Candidate source version differs from reviewed release")
@@ -224,7 +225,9 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
         source_digest=candidate_source_digest(source)
         if future_approval is not None and source_digest!=future_approval["source_sha256"]:
             raise ValueError("Candidate source digest differs from approved release")
+        browser_log_step("building_images")
         candidate=build_candidate(source,commit,suffix)
+        browser_log_step("images_built")
         if candidate_source_digest(source)!=source_digest:
             raise ValueError("Candidate source changed during build")
         if live_core(root)!=prior or check_scope(root,source)!=before or assets.local_docker()!=platform:
@@ -270,6 +273,7 @@ def prepare_published_release(commit,expected_record=None):
     if record is None or record["commit"]!=commit or (expected_record is not None and record!=expected_record):
         raise ValueError("Selected release is no longer approved; check again")
     with tempfile.TemporaryDirectory(prefix=".published-release-",dir=staging) as temp:
+        browser_log_step("downloading_release")
         archive=release_approval.download_archive(record,Path(temp)/"aftergrid-source.tar.gz")
         # Re-resolve before any Docker build; withdrawn or changed approvals
         # must not become executable candidates.
@@ -1437,6 +1441,7 @@ def promote_disposable(root,candidate,probe,*,container_mutations=False,producti
         scoped_compose(root,"stop","core","worker")
         state["phase"]="checkpointing"
         journal(path,state)
+        browser_log_step("checkpointing")
         state["checkpoint"]=capture_stopped_checkpoint(root,candidate/"promotion-checkpoint",current)["archives"]
         state["phase"]="promoting_source"
         journal(path,state)
@@ -1446,9 +1451,11 @@ def promote_disposable(root,candidate,probe,*,container_mutations=False,producti
             source_transition(root,stage,True)
         state["phase"]="starting_candidate"
         journal(path,state)
+        browser_log_step("starting_candidate")
         state["active"]=replace_core(root,plan["candidate"])
         state["phase"]="verifying"
         journal(path,state)
+        browser_log_step("verifying_candidate")
         probe()
         if candidate_source_digest(root)!=plan["source_sha256"]:
             raise ValueError("Installed source differs from candidate")
@@ -1456,6 +1463,7 @@ def promote_disposable(root,candidate,probe,*,container_mutations=False,producti
         journal(path,state)
     except Exception:
         if state["phase"] in {"starting_candidate","verifying"} and state.get("checkpoint"):
+            browser_log_step("restoring_previous")
             try:rollback_disposable_promotion(root,candidate,state,plan,retained,production=production)
             except Exception:
                 state["resume_phase"]=state["phase"]
@@ -1637,6 +1645,7 @@ def execute_reviewed_update(root,candidate,expected_digest,*,detached=False):
         path=candidate/name
         if path.exists() or path.is_symlink():
             raise ValueError("Update already attempted; inspect its outcome")
+    browser_log_step("checking_installation")
     check_activation(root,candidate)
     dispatch=candidate/"production-dispatch.json"
     state={"format":1,"phase":"starting","candidate_sha256":expected_digest}
@@ -1647,10 +1656,13 @@ def execute_reviewed_update(root,candidate,expected_digest,*,detached=False):
     try:
         state["phase"]="trial"
         journal(dispatch,state)
+        browser_log_step("testing_candidate")
         candidate_trial(root,candidate,lambda:probe_reviewed_update(
             root,candidate,plan["candidate"],candidate/"trial-compose.json"),production=True)
+        browser_log_step("candidate_tested")
         state["phase"]="promotion"
         journal(dispatch,state)
+        browser_log_step("installing_candidate")
         try:
             promote_disposable(root,candidate,lambda:probe_reviewed_update(
                 root,candidate,plan["candidate"]),production=True,**({"container_mutations":True} if detached else {}))
@@ -1750,6 +1762,78 @@ def browser_candidate(receipt_path=None):
     return candidate,digest
 
 
+# A small shareable log, separate from authorization and rollback evidence.
+# Only the browser executor enables recording. No raw command output is stored.
+BROWSER_LOG_STEPS=frozenset({
+    "checking_release","downloading_release","checking_archive","building_images",
+    "images_built","retaining_previous","prepared","checking_installation",
+    "testing_candidate","candidate_tested","installing_candidate","checkpointing",
+    "starting_candidate","verifying_candidate","restoring_previous",
+    "installed","rolled_back","failed"})
+BROWSER_LOG_LIMIT=48
+_browser_log_path=None
+
+def read_browser_log(path):
+    try:
+        value=read_json_private(path,16384)
+        if not isinstance(value,dict) or not isinstance(value.get("commit"),str) or not COMMIT.fullmatch(value["commit"]):return None
+        rows=value.get("steps")
+        if not isinstance(rows,list) or len(rows)>BROWSER_LOG_LIMIT:return None
+        result=[]
+        for row in rows:
+            if not isinstance(row,dict):return None
+            stamp,step=row.get("time"),row.get("step")
+            if type(stamp) is not int or not 0<stamp<4102444800 or not isinstance(step,str) or step not in BROWSER_LOG_STEPS:return None
+            item={"time":stamp,"step":step}
+            reason=row.get("reason")
+            if step=="failed" and isinstance(reason,str) and reason in BROWSER_FAILURE_CODES:item["reason"]=reason
+            result.append(item)
+        return {"commit":value["commit"],"steps":result}
+    except (OSError,ValueError,TypeError,KeyError):return None
+
+
+def begin_browser_log(commit):
+    global _browser_log_path
+    _browser_log_path=None
+    try:
+        if not isinstance(commit,str) or not COMMIT.fullmatch(commit):return
+        path=browser_staging()/"browser-update-log.json"
+        if path.exists() or path.is_symlink():
+            value=read_browser_log(path)
+            if not value or value["commit"]!=commit:return
+        else:
+            write_private_json(path,{"commit":commit,"steps":[]})
+            sync_directory(path.parent)
+        _browser_log_path=path
+    except (OSError,ValueError,TypeError):pass
+
+
+def browser_log_step(step,reason=None):
+    if _browser_log_path is None or step not in BROWSER_LOG_STEPS:return
+    try:
+        value=read_browser_log(_browser_log_path)
+        if not value:return
+        row={"time":int(time.time()),"step":step}
+        if step=="failed" and reason in BROWSER_FAILURE_CODES:row["reason"]=reason
+        value["steps"]=(value["steps"]+[row])[-BROWSER_LOG_LIMIT:]
+        journal(_browser_log_path,value)
+    except (OSError,ValueError,TypeError):pass  # Logging cannot authorize or abort an update.
+
+
+def retain_browser_log(staging,candidate,commit):
+    """Keep the safe log before the active receipt is retired."""
+    path=staging/"browser-update-log.json"
+    value=read_browser_log(path)
+    if value and value["commit"]==commit:
+        # Atomic same-filesystem move into the existing retained candidate.
+        # Never overwrite an already retained log.
+        target=candidate/"browser-update-log.json"
+        if not target.exists() and not target.is_symlink():
+            os.rename(path,target)
+            sync_directory(candidate)
+            sync_directory(staging)
+
+
 def browser_prepare(commit):
     offers=browser_offer_records()
     if commit not in offers:
@@ -1761,6 +1845,7 @@ def browser_prepare(commit):
     if "approval_commit" in offers[commit]:
         candidate=prepare_published_release(commit,offers[commit])
         production_scope(ROOT,candidate)
+        browser_log_step("retaining_previous")
         retain_previous(ROOT,candidate)
         digest=assets.sha256_file(candidate/"candidate.json")
         write_private_json(receipt,{"candidate":candidate.name,"candidate_sha256":digest})
@@ -1773,6 +1858,7 @@ def browser_prepare(commit):
     fd,path=tempfile.mkstemp(prefix=".reviewed-archive-",dir=staging)
     archive=Path(path)
     try:
+        browser_log_step("downloading_release")
         client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
         url="https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/"+commit
         deadline=time.monotonic()+120
@@ -1788,6 +1874,7 @@ def browser_prepare(commit):
         record=approved_release(commit)
         candidate=prepare(ROOT,staging,archive,commit,record["archive_sha256"],expected_version=record["version"])
         production_scope(ROOT,candidate)
+        browser_log_step("retaining_previous")
         retain_previous(ROOT,candidate)
         digest=assets.sha256_file(candidate/"candidate.json")
         write_private_json(receipt,{"candidate":candidate.name,"candidate_sha256":digest})
@@ -1880,9 +1967,13 @@ def browser_cleanup(digest):
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
         raise ValueError("Running images differ from terminal outcome")
     if read_json_private(marker,8192)!=seal:raise ValueError("Maintenance changed")
+    # Retain the shareable step log before removing the temporary executors.
+    # Older attempts may have no log; the original journals remain authoritative.
     # Use the original worker image, even after the new worker has started.
     for operation,argument in (("prepare",plan["commit"]),("apply",digest)):
         retire_executor(operation,argument,plan["previous"]["worker"]["image"])
+    try:retain_browser_log(staging,candidate,plan["commit"])
+    except OSError:pass
     if read_json_private(marker,8192)!=seal or live_core(ROOT)!=actual:
         raise ValueError("Maintenance or running core changed during cleanup")
     # Require an explicit new online check after either terminal outcome.
@@ -1962,9 +2053,18 @@ def main():
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):parser.error("Browser operation takes no other arguments")
             if args.browser_status:print(json.dumps(browser_status()))
             elif args.browser_discover:print(json.dumps(browser_discover()))
-            elif args.browser_prepare is not None:browser_prepare(args.browser_prepare)
+            elif args.browser_prepare is not None:
+                begin_browser_log(args.browser_prepare)
+                browser_log_step("checking_release")
+                browser_prepare(args.browser_prepare)
+                browser_log_step("prepared")
             elif args.browser_cleanup is not None:print(json.dumps(browser_cleanup(args.browser_cleanup)))
-            else:print(json.dumps(browser_apply(args.browser_apply)))
+            else:
+                candidate,digest=browser_candidate()
+                if digest==args.browser_apply:begin_browser_log(candidate.name.split("-")[0])
+                result=browser_apply(args.browser_apply)
+                browser_log_step("installed" if result["outcome"]=="promoted" else "rolled_back")
+                print(json.dumps(result))
             return
         if args.apply_reviewed is not None:
             if any((args.archive,args.commit,args.sha256)) or not args.candidate_sha256:
@@ -1993,7 +2093,9 @@ def main():
         destination=prepare(ROOT,STAGING,args.archive,args.commit,args.sha256)
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError,tarfile.TarError) as exc:
         if args.browser_prepare is not None or args.browser_apply is not None:
-            print(BROWSER_FAILURE_PREFIX+browser_failure_code(exc),flush=True)
+            reason=browser_failure_code(exc)
+            browser_log_step("failed",reason)
+            print(BROWSER_FAILURE_PREFIX+reason,flush=True)
         parser.exit(1,"Core update preparation failed: "+str(exc)+"\n")
     print("Candidate prepared:",destination)
     print("No live containers replaced. Production activation requires a separately approved release.")
