@@ -241,6 +241,61 @@ jobs:
                       print("Packaged offline startup passed:", len(catalog["rows"]), "regions and", len(boundaries["geometry"]), "boundaries")
           asyncio.run(main())
           PY
+      - name: Native updater archive admission
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          docker build --target updater --label org.aftergrid.updater.version=1.0.1 --label org.aftergrid.updater.protocol=1 -t aftergrid-ci-updater-archive worker
+          image=$(docker image inspect aftergrid-ci-updater-archive --format '{{.Id}}')
+          docker image save -o "$tmp/native.tar" aftergrid-ci-updater-archive
+          gzip -n "$tmp/native.tar"
+          python - "$tmp" <<'PY'
+          import gzip, hashlib, json, sys, tarfile
+          from pathlib import Path
+          from worker import core_release_approval as approval
+          root=Path(sys.argv[1])
+          source=root/"native.tar.gz"
+          with tarfile.open(source,"r:gz") as tar:
+              rows=json.load(tar.extractfile("manifest.json"))
+              assert len(rows)==1
+              config=tar.extractfile(rows[0]["Config"]).read()
+          value=json.loads(config)
+          platform=value["os"]+"/"+value["architecture"]
+          image_id="sha256:"+hashlib.sha256(config).hexdigest()
+          record={"version":"1.0.1","protocol":1,"platform":platform,
+                  "commit":"a"*40,"approval_commit":"b"*40,"asset_id":1,
+                  "size":source.stat().st_size,"image_id":image_id,
+                  "archive_sha256":hashlib.file_digest(source.open("rb"),"sha256").hexdigest()}
+          with source.open("rb") as inp,(root/"normalized.tar").open("xb") as out:
+              assert approval.normalize_updater_download(record,inp,out)["image_id"]==image_id
+          with tarfile.open(root/"normalized.tar","r:") as tar:
+              rows=json.load(tar.extractfile("manifest.json"))
+              assert len(rows)==1 and rows[0]["RepoTags"] is None
+          (root/"config-id").write_text(image_id)
+          PY
+          docker image rm aftergrid-ci-updater-archive
+          if docker image inspect "$image" >/dev/null 2>&1; then docker image rm "$image"; fi
+          docker image load -i "$tmp/normalized.tar" | tee "$tmp/load"
+          loaded=$(sed -n 's/^Loaded image ID: //p' "$tmp/load")
+          [[ "$loaded" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test "$(docker image inspect "$loaded" --format '{{index .Config.Labels "org.aftergrid.component"}}')" = updater
+          docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$loaded" --help
+          docker image save -o "$tmp/reloaded.tar" "$loaded"
+          python - "$tmp" <<'PY'
+          import hashlib,json,sys,tarfile
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          with tarfile.open(root/"reloaded.tar","r:") as tar:
+              row,=json.load(tar.extractfile("manifest.json"))
+              actual="sha256:"+hashlib.sha256(tar.extractfile(row["Config"]).read()).hexdigest()
+          assert actual==(root/"config-id").read_text()
+          print("Loaded image matches approved configuration and carries no input tags.")
+          PY
+          printf 'Approved config ID: %s\nLocal Docker image ID: %s\n' "$(cat "$tmp/config-id")" "$loaded"
+          docker image rm "$loaded"
       - name: Bundled core update tool entry points
         run: |
           docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python3 aftergrid-core-worker /app/core_update_tools.py --help
