@@ -832,7 +832,8 @@ function coreFailureMessage(r){
   return Object.hasOwn(coreFailureMessages,code)?coreFailureMessages[code]:"";
 }
 const coreLogLabels={
-  checking_release:"Checking release approval",downloading_release:"Downloading release archive",
+  checking_updater:"Checking updater compatibility",downloading_updater:"Downloading required updater",
+  verifying_updater:"Verifying replacement updater",checking_release:"Checking release approval",downloading_release:"Downloading release archive",
   checking_archive:"Checking archive and source",building_images:"Building candidate images",
   images_built:"Candidate images built",retaining_previous:"Retaining previous images",
   prepared:"Update prepared",checking_installation:"Checking installation prerequisites",

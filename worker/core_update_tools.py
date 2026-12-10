@@ -509,11 +509,11 @@ def load_verified_updater(record,source,staging):
         return {"format":1,"version":record["version"],"image_id":image}
 
 
-def stage_approved_updater(installed,required_version,staging):
+def stage_approved_updater(installed,required_version,staging,*,expected=None):
     """Prepare only the explicitly required newer updater; no activation."""
     platform=assets.local_docker()
     record=release_approval.resolve_updater(installed,platform)
-    if record is None or record["version"]!=required_version:
+    if record is None or record["version"]!=required_version or (expected is not None and record!=expected):
         raise ValueError("Required updater is not approved")
     staging=assets.real_directory(staging)
     info=staging.stat()
@@ -521,10 +521,58 @@ def stage_approved_updater(installed,required_version,staging):
         raise ValueError("Private updater download staging required")
     with tempfile.TemporaryDirectory(prefix=".updater-download-",dir=staging) as tmp:
         tmp=Path(tmp)
+        browser_log_step("downloading_updater")
         source=release_approval.download_updater_archive(record,tmp/"updater.tar.gz")
         if release_approval.resolve_updater(installed,platform)!=record:
             raise ValueError("Updater approval changed during download")
+        browser_log_step("verifying_updater")
         return load_verified_updater(record,source,tmp)
+
+
+def browser_handoff(commit):
+    """Use the installed root-owned launcher, not candidate source."""
+    import importlib.util
+    path=browser_staging()/"updater_launcher.py"
+    info=path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o700:
+        raise ValueError("Invalid installed updater launcher")
+    spec=importlib.util.spec_from_file_location("installed_updater_launcher",path)
+    launcher=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    launcher.ROOT=ROOT
+    launcher.STAGING=STAGING
+    return launcher.prepare_for_core(commit)
+
+
+def stage_updater_for_core(commit):
+    """Resolve the exact selected core offer and stage its required updater.
+
+    The installed launcher holds the shared selection lock. This command
+    never changes the selected updater, installed source or running services.
+    """
+    if not isinstance(commit,str) or not COMMIT.fullmatch(commit):
+        raise ValueError("Exact approved core release required")
+    staging=browser_staging()
+    installed=installed_release_version(ROOT)
+    offered=browser_approval()
+    if offered is None or offered["commit"]!=commit or release_approval.resolve(installed)!=offered:
+        raise ValueError("Selected release is no longer approved; check again")
+    image=selected_browser_executor()
+    if image is None:raise ValueError("Independent updater selection required")
+    version=assets.docker("image","inspect","--format",
+        '{{index .Config.Labels "org.aftergrid.updater.version"}}',image)
+    platform=assets.local_docker()
+    plan=release_approval.compatible_update(offered,installed,version,platform)
+    required=plan["updater"]
+    if required is None:return None
+    replacement=stage_approved_updater(version,required["version"],staging,expected=required)
+    # A withdrawal or changed core requirement during loading must not
+    # authorize switching the installed launcher selection.
+    if (installed_release_version(ROOT)!=installed or release_approval.resolve(installed)!=offered
+        or release_approval.compatible_update(offered,installed,version,platform)!=plan
+        or selected_browser_executor()!=image):
+        raise ValueError("Release compatibility changed during staging")
+    return replacement
 
 
 def image_ref_matches(tag,expected):
@@ -1801,18 +1849,21 @@ def selected_browser_executor():
     return image
 
 
-def require_prepared_executor(commit,image):
+def require_prepared_executor(commit,image,*,operation="prepare"):
     """Bind apply to the exact successfully completed prepare container."""
-    name="aftergrid-reviewed-prepare"
+    if operation not in {"prepare","handoff"}:raise ValueError("Invalid preparation phase")
+    name="aftergrid-reviewed-"+operation
+    allowed=tuple(value for value in (image if isinstance(image,tuple) else (image,))
+                  if isinstance(value,str) and IMAGE.fullmatch(value))
     ids=assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/"+name+"$").splitlines()
     if len(ids)!=1 or not SHA.fullmatch(ids[0]):
         raise ValueError("Exact preparation executor required")
     rows=json.loads(assets.docker("container","inspect",ids[0]))
     if not isinstance(rows,list) or len(rows)!=1:raise ValueError("Invalid preparation executor")
     item=rows[0];state=item.get("State",{});config=item.get("Config",{})
-    if (item.get("Id")!=ids[0] or item.get("Name")!="/"+name or item.get("Image")!=image
+    if (item.get("Id")!=ids[0] or item.get("Name")!="/"+name or item.get("Image") not in allowed
         or config.get("Entrypoint")!=["python3"]
-        or config.get("Cmd")!=["/app/core_update_tools.py","--browser-prepare",commit]
+        or config.get("Cmd")!=["/app/core_update_tools.py","--browser-"+operation,commit]
         or state.get("Status")!="exited" or state.get("Running") is not False
         or type(state.get("ExitCode")) is not int or state["ExitCode"]!=0):
         raise ValueError("Preparation executor does not match selected updater")
@@ -1884,6 +1935,7 @@ def browser_candidate(receipt_path=None):
 # A small shareable log, separate from authorization and rollback evidence.
 # Only the browser executor enables recording. No raw command output is stored.
 BROWSER_LOG_STEPS=frozenset({
+    "checking_updater","downloading_updater","verifying_updater",
     "checking_release","downloading_release","checking_archive","building_images",
     "images_built","retaining_previous","prepared","checking_installation",
     "testing_candidate","candidate_tested","installing_candidate","checkpointing",
@@ -2086,7 +2138,9 @@ def retire_executor(operation,argument,worker_image):
     row=json.loads(assets.docker("container","inspect",cid))
     if not isinstance(row,list) or len(row)!=1:raise ValueError("Unexpected executor inspection")
     item=row[0];state=item.get("State",{});config=item.get("Config",{})
-    if (item.get("Id")!=cid or item.get("Name")!="/"+name or item.get("Image")!=worker_image or
+    expected_images=tuple(value for value in (worker_image if isinstance(worker_image,tuple) else (worker_image,))
+                          if isinstance(value,str) and IMAGE.fullmatch(value))
+    if (item.get("Id")!=cid or item.get("Name")!="/"+name or item.get("Image") not in expected_images or
         config.get("Entrypoint")!=["python3"] or
         config.get("Cmd")!=["/app/core_update_tools.py","--browser-"+operation,argument] or
         state.get("Status")!="exited" or state.get("Running") is not False or
@@ -2145,6 +2199,10 @@ def browser_cleanup(digest):
     executor=selected_browser_executor() or plan["previous"]["worker"]["image"]
     for operation,argument in (("prepare",plan["commit"]),("apply",digest)):
         retire_executor(operation,argument,executor)
+    if selected_browser_executor() is not None:
+        selection=read_json_private(staging/"updater-selection.json",4096)
+        allowed=(executor,selection.get("previous",{}).get("image_id"))
+        retire_executor("handoff",plan["commit"],allowed)
     # Keep the log after the executors have exited, before retiring the receipt.
     try:retain_browser_log(staging,candidate,plan["commit"])
     except OSError:pass
@@ -2220,10 +2278,25 @@ def main():
     modes.add_argument("--browser-status",action="store_true")
     modes.add_argument("--browser-discover",action="store_true")
     modes.add_argument("--browser-cleanup",metavar="DIGEST")
+    modes.add_argument("--stage-updater-for-core",metavar="COMMIT")
+    modes.add_argument("--browser-handoff",metavar="COMMIT")
     args=parser.parse_args()
     if os.geteuid()!=0:parser.error("Run as root on the installed Linux guest")
     if Path("/etc/pve").exists() or shutil.which("pveversion"):parser.error("Do not run on the Proxmox hypervisor")
     try:
+        if args.browser_handoff is not None:
+            if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
+                parser.error("Handoff takes only an approved core commit")
+            begin_browser_log(args.browser_handoff)
+            browser_log_step("checking_updater")
+            browser_handoff(args.browser_handoff)
+            return
+        if args.stage_updater_for_core is not None:
+            if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):
+                parser.error("Updater staging takes only an approved core commit")
+            begin_browser_log(args.stage_updater_for_core)
+            print(json.dumps(stage_updater_for_core(args.stage_updater_for_core)))
+            return
         if args.browser_status or args.browser_discover or args.browser_prepare is not None or args.browser_apply is not None or args.browser_cleanup is not None:
             if any((args.archive,args.commit,args.sha256,args.candidate_sha256)):parser.error("Browser operation takes no other arguments")
             if args.browser_status:print(json.dumps(browser_status()))
@@ -2267,7 +2340,7 @@ def main():
         if not all((args.archive,args.commit,args.sha256)):parser.error("Archive, exact commit and checksum required")
         destination=prepare(ROOT,STAGING,args.archive,args.commit,args.sha256)
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError,tarfile.TarError) as exc:
-        if args.browser_prepare is not None or args.browser_apply is not None:
+        if args.browser_prepare is not None or args.browser_apply is not None or args.browser_handoff is not None:
             reason=browser_failure_code(exc)
             browser_log_step("failed",reason)
             print(BROWSER_FAILURE_PREFIX+reason,flush=True)

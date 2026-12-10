@@ -4,6 +4,7 @@ Only the copied CI source enables the release gate and substitutes publisher
 transport. No real releases, live installation or production setting changes.
 """
 import hashlib
+import gzip
 import fcntl
 import json
 import os
@@ -21,6 +22,7 @@ import urllib.request
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import core_update as update
+import updater_launcher as launcher
 import recovery_assets as assets
 from recovery_core_smoke import BASE,call,client
 from recovery_guided_smoke import post_job,reader_fixture
@@ -61,6 +63,15 @@ def download_archive(record,destination):
     _fixture_shutil.copyfile(source,destination)
     return destination
 """)
+    with approval.open("a") as out:
+        out.write("""
+def download_updater_archive(record,destination):
+    validate_resolved_updater(record)
+    source=_FIXTURE_STAGING/"fixture-updater.tar.gz"
+    if source.stat().st_size!=record["size"]:raise ValueError("Fixture updater size changed")
+    _fixture_shutil.copyfile(source,destination)
+    return destination
+""")
     # Only advisory online metadata is substituted on the portal. The
     # actual HTTP handler still calls the installed worker discovery helper.
     with (root/"core/core_releases.py").open("a") as out:
@@ -77,7 +88,7 @@ def discover(installed):
 """)
 
 
-def publish(root,staging,version):
+def publish(root,staging,version,minimum_source,updater_offer):
     commit=hashlib.sha1(("native-worker-dispatch:"+version).encode()).hexdigest()
     approval_commit=hashlib.sha1(("fixture-publisher:"+version).encode()).hexdigest()
     with tempfile.TemporaryDirectory(prefix="source-",dir=staging) as tmp:
@@ -101,6 +112,21 @@ def publish(root,staging,version):
         a.API+"/releases/tags/"+tag:{"tag_name":tag,"draft":False,"prerelease":False,
             "published_at":"2026-01-01T00:00:00Z","assets":[{"name":"aftergrid-source.tar.gz","id":1,
                 "size":archive.stat().st_size,"state":"uploaded","digest":"sha256:"+record["archive_sha256"]}]}}
+    replacement=updater_offer["release"]
+    updater_tag="updater-v"+replacement["version"]
+    rows.update({
+        a.RAW+"/"+approval_commit+"/releases/core-compatibility.json":{"format":1,"release":{
+            "target":record,"minimum_source":minimum_source,
+            "minimum_updater":replacement["version"],"protocol":1}},
+        a.RAW+"/"+approval_commit+"/releases/updater.json":updater_offer,
+        a.API+"/git/ref/tags/"+updater_tag:{"ref":"refs/tags/"+updater_tag,
+            "object":{"type":"commit","sha":replacement["commit"]}},
+        a.API+"/releases/tags/"+updater_tag:{"tag_name":updater_tag,"draft":False,"prerelease":False,
+            "published_at":"2026-01-01T00:00:00Z","assets":[
+                {"name":"aftergrid-updater-"+platform.replace("/","-")+".tar.gz","id":2+i,
+                 "size":(staging/"fixture-updater.tar.gz").stat().st_size,
+                 "state":"uploaded","digest":"sha256:"+ident["archive_sha256"]}
+                for i,(platform,ident) in enumerate(replacement["images"].items())]}})
     (staging/"fixture-publisher.json").write_text(json.dumps(rows))
     return record
 
@@ -158,6 +184,39 @@ def main(fixture):
             updater_image=assets.docker("image","inspect","--format","{{.Id}}",updater_tag)
             updater_version=assets.docker("image","inspect","--format",'{{index .Config.Labels "org.aftergrid.updater.version"}}',updater_tag)
             update.write_private_json(staging/"updater-selection.json",{"format":1,"version":updater_version,"image_id":updater_image})
+            original_updater=updater_image
+            launcher.ROOT=root
+            launcher.STAGING=staging
+            shutil.copyfile(original/"updater_launcher.py",staging/"updater_launcher.py")
+            (staging/"updater_launcher.py").chmod(0o700)
+            next_version=".".join(str(n+(i==2)) for i,n in enumerate(map(int,updater_version.split("."))))
+            next_tag="aftergrid-ci-next-updater"
+            assets.docker("build","--target","updater","--label","org.aftergrid.updater.version="+next_version,
+                "-t",next_tag,str(root/"worker"),timeout=600)
+            next_local=assets.docker("image","inspect","--format","{{.Id}}",next_tag)
+            raw=staging/"fixture-updater.tar"
+            assets.docker("image","save","--output",str(raw),next_tag,timeout=300)
+            with tarfile.open(raw,"r:") as archive:
+                row,=json.load(archive.extractfile("manifest.json"))
+                config=archive.extractfile(row["Config"]).read()
+            value=json.loads(config)
+            platform=value["os"]+"/"+value["architecture"]
+            assert platform==assets.local_docker()
+            with raw.open("rb") as inp,gzip.open(staging/"fixture-updater.tar.gz","wb") as out:
+                shutil.copyfileobj(inp,out)
+            raw.unlink()
+            proof={"archive_sha256":assets.sha256_file(staging/"fixture-updater.tar.gz"),
+                   "image_id":"sha256:"+hashlib.sha256(config).hexdigest()}
+            # The other architecture is a non-executable fixture entry; only
+            # the runner's actual platform is selected or loaded.
+            images={name:proof if name==platform else {"archive_sha256":"0"*64,"image_id":"sha256:"+"0"*64}
+                    for name in ("linux/amd64","linux/arm64")}
+            updater_offer={"format":1,"release":{"version":next_version,"commit":"f"*40,
+                "protocol":1,"images":images}}
+            assets.docker("image","rm",next_tag)
+            if next_local in assets.docker("image","ls","-aq","--no-trunc").splitlines():
+                assets.docker("image","rm",next_local)
+
             run("build","core","worker",timeout=600)
             run("up","-d","--no-build","--pull","never","--wait","--wait-timeout","120")
             browser=client()
@@ -194,7 +253,7 @@ def main(fixture):
                     time.sleep(1)
                 raise RuntimeError(operation+" did not finish")
             for version,skip in ((first,False),(second,True)):
-                record=publish(root,staging,version)
+                record=publish(root,staging,version,initial,updater_offer)
                 prior=update.live_core(root)
                 discovered=call(browser,API+"discover",{})
                 assert discovered["approved_version"]==version and discovered["approval_status"]=="checked"
@@ -207,12 +266,26 @@ def main(fixture):
                     fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
                     if not skip:
                         call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},409)
-                        assert not helper("prepare")
+                        assert not helper("prepare") and not helper("handoff")
                         assert not (staging/"browser-candidate.json").exists()
                 finally:
                     os.close(fd)
+                assert not helper("handoff")
+                start=time.monotonic()
                 call(browser,API+"prepare",{"confirmed":True,"commit":record["commit"]},202)
+                assert time.monotonic()-start<30
+                assert helper("handoff")
                 prepared=wait_for("prepare",lambda x:x.get("prepare_state")=="finished" and x.get("candidate"))
+                # No manual launcher invocation: the same browser request
+                # stages and switches the required updater before preparation.
+                selected=launcher.read_selection()
+                assert selected["version"]==next_version
+                assert selected["previous"]["image_id"]==original_updater
+                assert launcher.identity()==selected
+                assert assets.docker("inspect","--format","{{.Image}}",helper("handoff"))==updater_image
+                if skip:assert selected["image_id"]==updater_image
+                updater_image=selected["image_id"]
+                observe()
                 assert assets.docker("inspect","--format","{{.Image}}",helper("prepare"))==updater_image
                 assert updater_image!=prior["worker"]["image"]
                 digest=prepared["candidate"]["candidate_sha256"]
@@ -240,7 +313,7 @@ def main(fixture):
                 assert all(update.live_core(root)[name]["image"]!=prior[name]["image"] for name in prior)
                 if skip:assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
                 call(browser,"/api/admin/recovery-maintenance/release",{"confirmed":True})
-                assert not helper("prepare") and not helper("apply")
+                assert not helper("handoff") and not helper("prepare") and not helper("apply")
                 assert (staging/("browser-completed-"+digest+".json")).is_file()
                 assert not (staging/"browser-candidate.json").exists()
                 assert call(browser,API+"status")["phase"]=="idle"
@@ -250,7 +323,7 @@ def main(fixture):
                       (" without a new backup" if skip else " with verified Kopia backup")+" passed.",flush=True)
         finally:
             try:
-                for operation in ("prepare","apply"):
+                for operation in ("handoff","prepare","apply"):
                     cid=helper(operation)
                     if cid:assets.docker("rm","-f",cid)
                 for ident in ("kiwix","kopia"):
@@ -258,6 +331,12 @@ def main(fixture):
                         assets.docker("rm","-f",cid)
                 run("down","-v",timeout=120)
             finally:
+                for ident in set([locals().get("original_updater"),locals().get("updater_image")]):
+                    if ident:
+                        retained="aftergrid-updater:retained-"+ident.split(":")[1]
+                        if assets.docker("image","ls","-q",retained):assets.docker("image","rm",retained)
+                if assets.docker("image","ls","-q","aftergrid-ci-next-updater"):
+                    assets.docker("image","rm","aftergrid-ci-next-updater")
                 if assets.docker("image","ls","-q",updater_tag):assets.docker("image","rm",updater_tag)
                 for name,image in runner_images.items():
                     assets.docker("image","tag",image,"aftergrid-core-"+name)

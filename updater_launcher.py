@@ -139,7 +139,7 @@ def write_initial_selection(row):
 
 
 @contextmanager
-def selection_lock():
+def selection_lock(*, wait=False):
     """Serialize selection changes; future write dispatch must share this lock."""
     path = directory(STAGING, private=True) / "updater-selection.lock"
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
@@ -148,7 +148,7 @@ def selection_lock():
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
                 or stat.S_IMODE(info.st_mode) != 0o600):
             raise ValueError("Invalid updater selection lock")
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         yield
     finally:
         os.close(fd)
@@ -190,42 +190,119 @@ def plain_selection(row):
     return {key: row[key] for key in ("format", "version", "image_id")}
 
 
-def idle_selection():
+def idle_selection(*, allow_handoff=False):
     """Refuse a known or ambiguous transaction before changing updater identity."""
     if any(os.path.lexists(ROOT / name) for name in (".install-pending", "recovery-install-plan.json")):
         raise ValueError("Finish installation or recovery before replacing updater")
     if os.path.lexists(STAGING / "browser-candidate.json"):
         raise ValueError("Existing update candidate requires inspection")
-    for name in ("aftergrid-reviewed-prepare", "aftergrid-reviewed-apply"):
+    names = ["aftergrid-reviewed-prepare", "aftergrid-reviewed-apply"]
+    if not allow_handoff:
+        names.append("aftergrid-reviewed-handoff")
+    for name in names:
         if docker("ps", "-a", "--filter", "name=^/" + name + "$", "--format", "{{.ID}}"):
             raise ValueError("Existing update executor requires inspection")
     if os.path.lexists(ROOT / "data/core/recovery-maintenance.json"):
         raise ValueError("Existing maintenance requires inspection")
 
 
-def select_verified_replacement(expected, replacement):
-    """Internal handoff primitive, not a CLI or browser action.
+def _select_verified_replacement_locked(expected, replacement, *, allow_handoff=False):
+    """Caller owns the selection lock and has authenticated the artifact."""
+    validate_selection(expected)
+    validate_selection(replacement, previous_allowed=False)
+    if tuple(map(int, replacement["version"].split("."))) <= tuple(map(int, expected["version"].split("."))):
+        raise ValueError("Updater replacement must be newer")
+    if allow_handoff:
+        idle_selection(allow_handoff=True)
+    else:
+        idle_selection()
+    if read_selection() != expected:
+        raise ValueError("Updater selection changed")
+    verify_image(replacement)
+    docker(*OFFLINE, replacement["image_id"], "--help")
+    retain_exact(plain_selection(expected))
+    retain_exact(replacement)
+    selected = {**replacement, "previous": plain_selection(expected)}
+    replace_selection(expected, selected)
+    return selected
 
-    The future caller must independently authenticate and load the published
-    artifact, and exclude legacy worker dispatch before entering this function.
-    Labels and a runnable image alone do not establish publisher approval.
-    No download or write-dispatch path calls this yet.
-    """
+
+def select_verified_replacement(expected, replacement):
+    """Internal handoff; the caller independently authenticates the artifact."""
+    # Validate before taking the lock, including the downgrade refusal.
     validate_selection(expected)
     validate_selection(replacement, previous_allowed=False)
     if tuple(map(int, replacement["version"].split("."))) <= tuple(map(int, expected["version"].split("."))):
         raise ValueError("Updater replacement must be newer")
     with selection_lock():
+        return _select_verified_replacement_locked(expected, replacement)
+
+
+def _stage_for_core_locked(commit, *, allow_handoff=False):
+    if allow_handoff:
+        idle_selection(allow_handoff=True)
+    else:
         idle_selection()
+    expected = selected_image()
+    result = json.loads(docker("run", "--rm", "--pull", "never", "--network", "bridge",
+        "--read-only", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE",
+        "--security-opt", "no-new-privileges",
+        "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m",
+        "--mount", f"type=bind,src={ROOT},dst={ROOT},readonly",
+        "--mount", f"type=bind,src={STAGING},dst={STAGING}",
+        "--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
+        expected["image_id"], "--stage-updater-for-core", commit, timeout=900))
+    if result is None:
         if read_selection() != expected:
             raise ValueError("Updater selection changed")
-        # Verify and probe before modifying the durable selection.
-        verify_image(replacement)
-        docker(*OFFLINE, replacement["image_id"], "--help")
-        retain_exact(plain_selection(expected))
-        retain_exact(replacement)
-        selected = {**replacement, "previous": plain_selection(expected)}
-        replace_selection(expected, selected)
+        return expected
+    return _select_verified_replacement_locked(expected, result, allow_handoff=allow_handoff)
+
+
+def handoff_for_core(commit):
+    """Internal handoff for an exact approved offer."""
+    if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+        raise ValueError("Exact approved core commit required")
+    directory(ROOT)
+    with selection_lock():
+        return _stage_for_core_locked(commit)
+
+
+def prepare_for_core(commit):
+    """Run only inside the fixed detached handoff helper.
+
+    Wait for the short dispatcher to release the host lock, then retain that
+    lock from approval checking through launch of the real prepare executor.
+    A retained handoff container blocks other selection changes even between
+    the dispatcher and this process.
+    """
+    if not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit):
+        raise ValueError("Exact approved core commit required")
+    directory(ROOT)
+    with selection_lock(wait=True):
+        expected = selected_image()
+        name = "aftergrid-reviewed-handoff"
+        rows = json.loads(docker("container", "inspect", name))
+        if not isinstance(rows, list) or len(rows) != 1:
+            raise ValueError("Expected one handoff executor")
+        row = rows[0]
+        if (row.get("Name") != "/"+name or row.get("Image") != expected["image_id"]
+                or row.get("State", {}).get("Running") is not True
+                or row.get("Config", {}).get("Entrypoint") != ["python3"]
+                or row.get("Config", {}).get("Cmd") != ["/app/core_update_tools.py", "--browser-handoff", commit]):
+            raise ValueError("Unexpected handoff executor identity")
+        selected = _stage_for_core_locked(commit, allow_handoff=True)
+        cid = docker("run", "--pull", "never", "--read-only", "--cap-drop", "ALL",
+            "--cap-add", "DAC_OVERRIDE", "--security-opt", "no-new-privileges",
+            "--mount", f"type=bind,src={ROOT},dst={ROOT},readonly",
+            "--mount", f"type=bind,src={STAGING},dst={STAGING}",
+            "--detach", "--name", "aftergrid-reviewed-prepare", "--network", "bridge",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m",
+            "--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
+            "--entrypoint", "python3", selected["image_id"], "/app/core_update_tools.py",
+            "--browser-prepare", commit)
+        if not re.fullmatch(r"[a-f0-9]{64}", cid):
+            raise ValueError("Executor start not confirmed")
         return selected
 
 
