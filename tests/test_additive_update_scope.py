@@ -108,3 +108,82 @@ def test_existing_scope_gate_remains_strict(trees,tmp_path):
     assert update.classify_module_scope(left/"modules",right/"modules")["kind"]=="additive"
     with pytest.raises(ValueError,match="Module changes"):
         update.check_scope(left,right)
+
+
+@pytest.fixture
+def staged(trees,tmp_path):
+    installed,candidate=trees
+    module(candidate,"tailscale")
+    (candidate/"maps/README.md").write_text("Updated documentation\n")
+    (installed/"kiwix/README.md").unlink()
+    (candidate/"kiwix/README.md").write_text("New documentation\n")
+    stage=tmp_path/"stage";stage.mkdir()
+    record=update.stage_additive_modules(installed,candidate,stage)
+    return installed,candidate,stage,record
+
+
+def test_in_place_promotion_and_rollback(staged):
+    installed,candidate,stage,record=staged
+    runtime=installed/"maps/compose.yaml"
+    original_inode=runtime.stat().st_ino
+    module_inode=(installed/"maps").stat().st_ino
+    original=update.tree_hashes(installed)
+    assert not (installed/"tailscale").exists()
+    assert update.transition_additive_modules(installed,stage,record,True)==record
+    assert update.tree_hashes(installed)==update.tree_hashes(candidate)
+    assert runtime.stat().st_ino==original_inode
+    assert (installed/"maps").stat().st_ino==module_inode
+    assert update.transition_additive_modules(installed,stage,record,True)==record
+    assert update.transition_additive_modules(installed,stage,record,False)==record
+    assert update.tree_hashes(installed)==original
+    assert runtime.stat().st_ino==original_inode
+    assert (installed/"maps").stat().st_ino==module_inode
+    assert update.transition_additive_modules(installed,stage,record,False)==record
+
+
+@pytest.mark.parametrize("forward",[True,False])
+def test_interrupted_readme_rename_reconciles(staged,forward):
+    installed,candidate,stage,record=staged
+    original=update.tree_hashes(installed)
+    # Crash after parking the old README, before moving the new file.
+    live=installed/"maps/README.md"
+    old=stage/"old/modules/maps/README.md"
+    live.rename(old)
+    assert update.transition_additive_modules(installed,stage,record,forward)==record
+    assert update.tree_hashes(installed)==(update.tree_hashes(candidate) if forward else original)
+
+
+def test_drift_refused_before_any_move(staged):
+    installed,candidate,stage,record=staged
+    (installed/"kiwix/compose.yaml").write_text("unexpected local edit")
+    before=update.tree_hashes(installed)
+    with pytest.raises(ValueError,match="Unrelated module source changed"):
+        update.transition_additive_modules(installed,stage,record,True)
+    assert update.tree_hashes(installed)==before
+    assert not (installed/"tailscale").exists()
+
+
+def test_unknown_destination_not_overwritten(staged):
+    installed,candidate,stage,record=staged
+    module(installed,"tailscale")
+    (installed/"tailscale/README.md").write_text("unrelated")
+    before=update.tree_hashes(installed)
+    with pytest.raises(ValueError,match="Unknown module source arrangement"):
+        update.transition_additive_modules(installed,stage,record,True)
+    assert update.tree_hashes(installed)==before
+
+
+def test_staged_content_tamper_refused(staged):
+    installed,candidate,stage,record=staged
+    (stage/"new/modules/maps/README.md").write_text("unexpected staged edit")
+    before=update.tree_hashes(installed)
+    with pytest.raises(ValueError,match="Unknown module source arrangement"):
+        update.transition_additive_modules(installed,stage,record,True)
+    assert update.tree_hashes(installed)==before
+
+
+def test_path_escape_refused(staged):
+    installed,candidate,stage,record=staged
+    record["entries"][0]["path"]="../unrelated"
+    with pytest.raises(ValueError,match="Invalid additive module identity"):
+        update.transition_additive_modules(installed,stage,record,True)
