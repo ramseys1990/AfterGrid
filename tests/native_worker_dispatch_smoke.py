@@ -105,7 +105,7 @@ def publish(root,staging,version,minimum_source,updater_offer):
             (optional/"module.yaml").write_text(json.dumps({"id":"fixture-optional",
                 "name":"Optional fixture","category":"Knowledge","description":"Disposable acceptance only",
                 "port":None,"dependencies":[]}))
-            (optional/"compose.yaml").write_text("services: {}\n")
+            (optional/"compose.yaml").write_text("services:\n  fixture-optional:\n    image: aftergrid-core-worker\n")
         (source/"modules/maps/README.md").write_text("Disposable documentation "+version+"\n")
         archive=staging/"fixture-release.tar.gz"
         with tarfile.open(archive,"w:gz") as tar:
