@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Local, read-only entry point for the separately packaged system updater.
+"""Fixed local entry point for the separately packaged system updater.
 
-The initial selection is a root-owned receipt written by a trusted installer
-(future integration). Never resolve mutable image tags or accept an image,
-URL, Docker argument or command from the caller. This first slice deliberately
-does not install, replace or activate an updater.
+Only the initial installer may build and select its bundled updater. Routine
+identity and status operations are read-only; no remote replacement or update
+activation is enabled here.
 """
 import argparse
 import json
@@ -14,10 +13,12 @@ import re
 import shutil
 import stat
 import subprocess
+import tempfile
 
 ROOT = Path("/opt/aftergrid")
 STAGING = Path("/opt/aftergrid-updates")
 PROTOCOL = 1
+PIN = "aftergrid-updater:installed"
 VERSION = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
 IMAGE = re.compile(r"sha256:[a-f0-9]{64}")
 OFFLINE = ("run", "--rm", "--pull", "never", "--network", "none", "--read-only",
@@ -76,8 +77,7 @@ def docker(*args, timeout=20):
     ).stdout.strip()
 
 
-def selected_image():
-    row = read_selection()
+def verify_image(row):
     image = row["image_id"]
     actual, labels = json.loads(docker("image", "inspect", "--format",
                                       "[{{json .Id}},{{json .Config.Labels}}]", image))
@@ -89,12 +89,100 @@ def selected_image():
     return row
 
 
+def selected_image():
+    return verify_image(read_selection())
+
+
 def identity():
     row = selected_image()
     # The exact selected image must actually start, without access to the
     # host or network. The image label is not publisher approval.
     docker(*OFFLINE, row["image_id"], "--help")
     return row
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_initial_selection(row):
+    """Publish once; an existing receipt is never overwritten."""
+    directory(STAGING, private=True)
+    row = parse_selection(json.dumps(row))
+    fd, name = tempfile.mkstemp(prefix=".updater-selection-", dir=STAGING)
+    try:
+        with os.fdopen(fd, "w") as out:
+            os.fchmod(out.fileno(), 0o600)
+            json.dump(row, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.link(name, STAGING / "updater-selection.json")
+        sync_directory(STAGING)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def pinned_image():
+    rows = docker("image", "ls", "--no-trunc", "--filter", "reference=" + PIN,
+                  "--format", "{{.ID}}").splitlines()
+    if not rows:
+        return None
+    if len(rows) != 1 or not IMAGE.fullmatch(rows[0]):
+        raise ValueError("Unexpected retained updater image")
+    return rows[0]
+
+
+def pin_selection(row):
+    # The tag retains the image against ordinary dangling-image cleanup;
+    # execution always uses the exact ID in the private receipt.
+    existing = pinned_image()
+    if existing is not None and existing != row["image_id"]:
+        raise ValueError("Conflicting retained updater image")
+    if existing is None:
+        docker("image", "tag", row["image_id"], PIN)
+    if pinned_image() != row["image_id"]:
+        raise ValueError("Updater retention not confirmed")
+
+
+def bootstrap():
+    """Initial install/resume only; no upgrade, pull-by-tag or reset."""
+    directory(ROOT)
+    directory(STAGING, private=True)
+    marker = (ROOT / ".install-pending").lstat()
+    if (not stat.S_ISREG(marker.st_mode) or marker.st_uid != 0
+            or stat.S_IMODE(marker.st_mode) != 0o600):
+        raise ValueError("An unfinished initial installation is required")
+    try:
+        row = identity()
+    except FileNotFoundError:
+        if pinned_image() is not None:
+            raise ValueError("Existing updater image without a selection")
+        # Build only the bundled, trusted initial installation source.
+        # The installer holds its exclusive lock. A failed build leaves
+        # no selected updater; retrying the unfinished install is safe.
+        source = directory(ROOT / "worker")
+        with tempfile.TemporaryDirectory(prefix=".updater-build-", dir=STAGING) as tmp:
+            iid = Path(tmp) / "image-id"
+            docker("build", "--target", "updater", "--iidfile", str(iid), str(source),
+                   timeout=600)
+            image = iid.read_text().strip()
+            if not IMAGE.fullmatch(image):
+                raise ValueError("Unexpected built updater image")
+        actual, labels = json.loads(docker("image", "inspect", "--format",
+                                          "[{{json .Id}},{{json .Config.Labels}}]", image))
+        if actual != image or not isinstance(labels, dict):
+            raise ValueError("Built updater identity differs")
+        row = parse_selection(json.dumps({"format": PROTOCOL,
+            "version": labels.get("org.aftergrid.updater.version"), "image_id": image}))
+        verify_image(row)
+        docker(*OFFLINE, image, "--help")
+        write_initial_selection(row)
+    pin_selection(row)
+    return identity()
 
 
 def status():
@@ -114,12 +202,12 @@ def status():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("identity", "status"))
+    parser.add_argument("operation", choices=("identity", "status", "bootstrap"))
     args = parser.parse_args()
     if os.geteuid() != 0 or Path("/etc/pve").exists() or shutil.which("pveversion"):
         parser.error("Run as root on the installed Linux guest, not the hypervisor")
     try:
-        result = identity() if args.operation == "identity" else status()
+        result = {"identity": identity, "status": status, "bootstrap": bootstrap}[args.operation]()
         print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         parser.exit(1, "Updater unavailable; inspect the local selection and retained update evidence.\n")
