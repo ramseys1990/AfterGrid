@@ -124,6 +124,13 @@ def core_update_request(operation, body=None, *, _locked=False):
                 "--mount","type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
                 "--env","AFTERGRID_ROOT="+ROOT,"--entrypoint","python3",image,
                 "-c",entry,operation,json.dumps(body),timeout=90))
+        if _locked:
+            image=update.selected_browser_executor() or image
+            if operation=="apply":
+                candidate,digest=update.browser_candidate()
+                if digest!=argument:raise ValueError("Confirmed candidate changed")
+                plan=update.read_json_private(candidate/"candidate.json")
+                update.require_prepared_executor(plan["commit"],image)
         if operation=="discover":
             return json.loads(update.assets.docker(*common,"--rm","--network","bridge","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-discover",timeout=60))
         if operation=="status":
