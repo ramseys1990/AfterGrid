@@ -990,3 +990,23 @@ Combined main and Tailscale checks passed on `d4bc363` ([native pilot](https://g
 - [x] Maintainer approved publication in #256 (3d8cb36); [publication workflow](https://github.com/ramseys1990/AfterGrid/actions/runs/48391992568) succeeded. [v1.3.0](https://github.com/ramseys1990/AfterGrid/releases/tag/v1.3.0) published 2026-12-09 19:57:42 UTC. Independently confirmed latest stable release, lightweight tag at exact tested commit, matching changelog notes, uploaded asset digests and approval record. No retag or appliance deployment.
 
 Release checklist closed for the tested scope. The earlier draft-stage notes above are historical; remaining physical phone/LAN, official multi-client Tailscale/WAN, offline transfer, shortcuts, community-app security/physical admission and bare-metal checks remain in [#245](https://github.com/ramseys1990/AfterGrid/issues/245) and its linked issues. Tailscale remains optional, requires explicit native route approval and appropriate tailnet grants, and does not replace local offline access. No claim of full physical acceptance or repeated recovery of every archive.
+
+
+## Post-v1.3.0 — update reliability and release compatibility
+
+The December 9 browser attempt from v1.2.1 on the test appliance reported
+that the update needs inspection. The actual first executor failure is
+not yet known. Source review independently found that the v1.2.1 updater
+rejects changes to the modules tree, while published v1.3.0 adds Tailscale
+and changes the Maps README. Keep the live appliance and retained
+executor evidence intact. No automatic retry or reinstall.
+
+- [x] Automatic local status monitoring and reconnection (#266); failure codes (#267); plain-language diagnostics (#268). Merged and validated on their exact PR heads, not yet released.
+- [ ] Persistent update notifications and one expandable, copyable update log (#269, #270, integrated #272). Finish integrated validation; reuse existing receipts and Activity. Older attempts may have incomplete logs.
+- [ ] Confirm the preceding-release source scope before generating an ordinary update draft (#274). Verify the exact published v1.2.1 and v1.3.0 archive checksums and run the released scope check in a disposable source fixture.
+- [ ] Inspect the failed live appliance and develop a separately reviewed, reversible one-time compatibility path (#273). Preserve all optional application containers and data; do not weaken the installed admission or rollback checks.
+- [ ] Verify an actual prior-release upgrade on disposable native infrastructure, then the affected physical appliance when available. Record both separately.
+- [ ] Prepare and separately approve v1.3.1 only after the required upgrade path is verified. No changes to published tags.
+
+Keep this work focused on making ordinary updates reliable and understandable.
+No new daemon, database, custom update service or feature expansion.

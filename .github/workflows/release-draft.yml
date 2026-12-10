@@ -76,6 +76,17 @@ jobs:
           [[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$COMMIT"
           test "$(cat core/VERSION)" = "$VERSION"
+          # The preceding published updater checks exact Compose/module scope
+          # before it can install a candidate. Do not offer an incompatible
+          # archive as an ordinary core update.
+          previous=$(jq -er '.release.commit' releases/core-update.json)
+          [[ "$previous" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$previous"
+          if ! git diff --quiet "$previous" "$COMMIT" -- compose.yaml modules/; then
+            git diff --name-status "$previous" "$COMMIT" -- compose.yaml modules/
+            echo "::error::The previous updater rejects Compose or module tree changes. Review and test the upgrade path before offering this release."
+            exit 1
+          fi
           # The same immutable commit archive is consumed by the current updater.
           curl --fail --silent --show-error --max-time 120 --max-filesize 134217728 \
             "https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/$COMMIT" \
