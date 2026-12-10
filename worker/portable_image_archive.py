@@ -69,7 +69,7 @@ def checked_layer(bundle,member,expected,limit,output):
     output.seek(0)
     return count
 
-def _normalize(source,output,review,limit=MAX_ARCHIVE):
+def _normalize(source,output,review,limit=MAX_ARCHIVE,temporary_dir=None):
     """Copy only the reviewed configuration and layers, never archive tags."""
     source.seek(0,2);length=source.tell();source.seek(0)
     if not 0<length<=limit:raise ValueError("Saved image archive exceeds transfer limit")
@@ -102,7 +102,7 @@ def _normalize(source,output,review,limit=MAX_ARCHIVE):
             with tarfile.open(fileobj=output,mode="w",format=tarfile.USTAR_FORMAT) as clean:
                 add_bytes(clean,config_name,config_bytes)
                 for name,original,expected in zip(names,layers,evidence["diff_ids"]):
-                    with tempfile.TemporaryFile() as layer:
+                    with tempfile.TemporaryFile(dir=temporary_dir) as layer:
                         size=checked_layer(incoming,members[original],expected,min(MAX_LAYER,limit-total),layer)
                         total+=size
                         add(clean,name,layer,size)
@@ -121,7 +121,7 @@ def normalize(source,output,*,pinned_digest,platform,root_bytes,manifest_bytes,c
     return _normalize(source,output,review,MAX_ARCHIVE)
 
 
-def normalize_updater(source,output,*,image_id,platform,version,protocol):
+def normalize_updater(source,output,*,image_id,platform,version,protocol,temporary_dir=None):
     """Rebuild an approved updater Docker save without importing any tags.
 
     image_id is the publisher-approved config digest, not a mutable local tag.
@@ -146,4 +146,4 @@ def normalize_updater(source,output,*,image_id,platform,version,protocol):
             not isinstance(x,str) or not identity.SHA.fullmatch(x) for x in diffs):
             raise ValueError("Invalid updater layer identities")
         return {"image_id":image_id,"platform":platform,"diff_ids":diffs}
-    return _normalize(source,output,review,1024**3)
+    return _normalize(source,output,review,1024**3,temporary_dir)
