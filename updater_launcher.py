@@ -157,7 +157,7 @@ def bootstrap():
             or stat.S_IMODE(marker.st_mode) != 0o600):
         raise ValueError("An unfinished initial installation is required")
     try:
-        row = identity()
+        row = read_selection()
     except FileNotFoundError:
         if pinned_image() is not None:
             raise ValueError("Existing updater image without a selection")
@@ -181,6 +181,9 @@ def bootstrap():
         verify_image(row)
         docker(*OFFLINE, image, "--help")
         write_initial_selection(row)
+    else:
+        verify_image(row)
+        docker(*OFFLINE, row["image_id"], "--help")
     pin_selection(row)
     return identity()
 
