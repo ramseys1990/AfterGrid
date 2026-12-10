@@ -253,6 +253,43 @@ def download_updater_archive(record,destination):
     return _download_verified_asset(record,destination,updater_asset_url(record))
 
 
+def normalize_updater_download(record,source,output):
+    """Recheck approved gzip bytes and rebuild a tag-free Docker archive.
+
+    source/output are seekable binary streams owned by private staging.
+    Never load the original download. Discard partial output on failure.
+    """
+    import gzip
+    import hashlib
+    import tempfile
+    try:from . import portable_image_archive
+    except ImportError:import portable_image_archive
+    validate_resolved_updater(record)
+    source.seek(0,2)
+    if source.tell()!=record["size"]:raise ValueError("Updater archive size differs from approval")
+    source.seek(0)
+    digest=hashlib.sha256()
+    while chunk:=source.read(1024*1024):digest.update(chunk)
+    if digest.hexdigest()!=record["archive_sha256"]:raise ValueError("Updater archive checksum differs from approval")
+    source.seek(0)
+    # The exact downloaded bytes are verified before expanding. Bound both
+    # gzip expansion and reconstructed layer bytes in private staging.
+    with tempfile.TemporaryFile() as raw:
+        size=0
+        try:
+            with gzip.GzipFile(fileobj=source) as decoded:
+                while chunk:=decoded.read(1024*1024):
+                    size+=len(chunk)
+                    if size>1024**3:raise ValueError("Expanded updater archive exceeds limit")
+                    raw.write(chunk)
+        except (OSError,EOFError) as exc:
+            raise ValueError("Invalid updater gzip archive") from exc
+        raw.seek(0)
+        return portable_image_archive.normalize_updater(raw,output,
+            image_id=record["image_id"],platform=record["platform"],
+            version=record["version"],protocol=record["protocol"])
+
+
 def _download_verified_asset(record,destination,origin):
     import hashlib
     from pathlib import Path
