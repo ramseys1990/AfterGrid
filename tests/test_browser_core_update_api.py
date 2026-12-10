@@ -173,7 +173,7 @@ def test_finish_terminal_maintenance_requires_cleanup(portal,cleanup_code):
     assert marker.exists()==(cleanup_code!=200)
 
 
-@pytest.mark.parametrize("reason,expected",[("storage_full","storage_full"),("memory_exhausted","memory_exhausted"),
+@pytest.mark.parametrize("reason,expected",[("storage_full","storage_full"),("memory_exhausted","memory_exhausted"),("scope_incompatible","scope_incompatible"),
     ("private token or error text",None),({"secret":"value"},None)])
 def test_core_status_only_returns_allowlisted_failure_codes(portal,reason,expected):
     client,calls,ready,_,_,_=portal

@@ -113,7 +113,7 @@ def core_update_request(operation, body=None):
                         if state.get("OOMKilled") is True:reason="memory_exhausted"
                         else:
                             try:
-                                reason=update.read_browser_failure_marker(update.assets.docker("logs","--tail","1",ids[0],timeout=3))
+                                reason=update.read_browser_failure_marker(update.assets.docker("logs","--tail","8",ids[0],timeout=3))
                             except (OSError,ValueError,subprocess.SubprocessError):pass
                         result[name+"_failure_reason"]=reason
                         try:

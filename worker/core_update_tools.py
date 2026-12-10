@@ -2049,7 +2049,7 @@ def browser_apply(digest):
 # Only fixed, non-sensitive reason codes leave the executor. Raw exceptions
 # remain in the local container logs for maintainers.
 BROWSER_FAILURE_CODES=frozenset({"approval_changed","approval_unavailable","archive_invalid","download_failed",
-    "storage_full","configuration_changed","staging_invalid","docker_failed","inspection_required","unknown"})
+    "storage_full","configuration_changed","scope_incompatible","staging_invalid","docker_failed","inspection_required","unknown"})
 BROWSER_FAILURE_PREFIX="AFTERGRID_UPDATE_FAILURE:"
 
 def browser_failure_code(exc):
@@ -2065,6 +2065,7 @@ def browser_failure_code(exc):
         if message in {"Selected release is no longer approved; check again","Release approval changed during download","Release is not approved","Approved tag no longer matches commit"}:return "approval_changed"
         if message in {"Release archive download timed out","Release download timed out","Unexpected archive response","Unexpected release archive redirect"}:return "download_failed"
         if message in {"Release archive integrity mismatch","Published archive size differs from approval","Release archive exceeds approved size","Source archive checksum mismatch","Candidate source digest differs from approved release","Invalid or oversized source archive","Prepared release identity differs from approval","Candidate source version differs from reviewed release"}:return "archive_invalid"
+        if message in {"Compose changes require a separately reviewed upgrade","Module changes require a separately reviewed upgrade"}:return "scope_incompatible"
         if message in {"Installed configuration or core identity changed","Installed configuration or platform changed","Installed configuration changed","Configuration changed","Candidate does not match installed release scope"}:return "configuration_changed"
         if message in {"Private update staging required","Private root-owned update staging required","Update staging must be privately owned","Private external staging required","Expected the normal installation and private update staging"}:return "staging_invalid"
         if message in {"Existing candidate requires inspection","Previous image retention already exists; inspect it","Worker state still in use"}:return "inspection_required"

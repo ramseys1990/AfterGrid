@@ -820,6 +820,7 @@ const coreFailureMessages={
   storage_full:"The appliance ran out of storage space.",
   memory_exhausted:"The update process ran out of memory.",
   configuration_changed:"The installed configuration differs from the reviewed update requirements.",
+  scope_incompatible:"This release changes files that the installed updater cannot upgrade. A reviewed upgrade path is needed.",
   staging_invalid:"The private update storage needs administrator inspection.",
   docker_failed:"A required container operation failed.",
   inspection_required:"Existing update or recovery state needs inspection."

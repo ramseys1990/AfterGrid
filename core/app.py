@@ -125,7 +125,7 @@ def safe_core_update_log(rows):
            "testing_candidate","candidate_tested","installing_candidate","checkpointing",
            "starting_candidate","verifying_candidate","restoring_previous","installed","rolled_back","failed"}
     reasons={"approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
-             "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}
+             "configuration_changed","scope_incompatible","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}
     result=[]
     if not isinstance(rows,list):return result
     for row in rows[:48]:
@@ -2334,7 +2334,7 @@ def create_app(data_dir=None):
                             reason=row.get("reason")
                             if outcome.endswith("_failed") and isinstance(reason,str) and reason in {
                                 "approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
-                                "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
+                                "configuration_changed","scope_incompatible","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
                                 item["reason"]=reason
                             if isinstance(row.get("log"),list):item["log"]=safe_core_update_log(row["log"])
                             info["notifications"].append(item)
@@ -2342,7 +2342,7 @@ def create_app(data_dir=None):
                         reason=value.get(operation+"_failure_reason")
                         if info.get(operation+"_state")=="failed" and isinstance(reason,str) and reason in {
                             "approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
-                            "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
+                            "configuration_changed","scope_incompatible","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
                             info[operation+"_failure_reason"]=reason
             except WorkerUnavailable:pass
         if phase=="sealed" and active.get("core_update_outcome") in {"promoted","rolled_back"}:
