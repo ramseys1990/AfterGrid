@@ -843,3 +843,23 @@ The administrator uses the existing Applications update dashboard: open
 Automatic updates, select Off or a weekly backup choice, and Save. No live appliance activation is implied; this feature is on main and not in published v1.1.0. Track #222.
 
 PR #223 merged as `929e98d536860d9f2ef6a41e110f1d9f0dcd21bb`. Exact-head Core PR run 47243983779 (job 144742216890) passed the full suite, including scheduled Grocy update with real Kopia backup, Compose pull/recreate, restart and unchanged unrelated containers. Core push retry 47243980666 (job 144755274275) passed the same scheduled native journey with explicit backup skip, then failed a later unrelated Jellyfin login selector timing assertion; earlier attempt stopped in existing recovery rollback protection. Both Production UI runs 47243980715 and 47243983702 passed; both Core runs reported 730 tests passed and 3 skipped. Scheduled native tests use deterministic official-release metadata fixtures and actual registry/image checks, worker jobs and application operations; unattended live publisher discovery and physical deployment are not claimed. Integrated-main validation remains separate.
+
+
+### Release upgrade compatibility (December 10, 2026)
+
+The published v1.2.1 updater requires identical base Compose and module
+trees. v1.3.0 added the Tailscale module and changed the Maps README in that
+tree, so a standard v1.2.1 to v1.3.0 preparation cannot pass the existing
+scope check even on a clean installation. The exact failure in the
+operator's appliance still needs the retained executor logs. Do not
+remove the failed executor, edit module files, or retry the update
+without review.
+
+Before generating another release draft, compare the candidate's Compose
+and module trees with the preceding approved release commit. The draft
+workflow now refuses changed scope and lists the changed paths. This is
+a guard for the existing strict updater, not a general migration mechanism.
+It does not repair already published incompatible upgrade paths. Track
+the one-time affected-version recovery and a real previous-release upgrade
+fixture in [#273](https://github.com/ramseys1990/AfterGrid/issues/273).
+Keep existing tags immutable and avoid restarting independent applications.
