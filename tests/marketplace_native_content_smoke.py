@@ -13,7 +13,9 @@ import subprocess
 import sys
 import time
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit, unquote
+from html.parser import HTMLParser
+import re
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0,"/app")
@@ -71,6 +73,10 @@ PREPAREDNESS={
          "8079b77ba40d830c31cdfa0e3f43a100e9d9488d856b10ffb3aca4e829594e6e"),
         ("/zim/stack_exchange/mechanics.stackexchange.com_en_all_2026-10.zim",341672133,
          "3b8790dcde480f466d0d55fae23941cdb1f06ff464a77168f27110f98d8eb923"),
+    ],
+    "preparedness-nhs-review":[
+        ("/zim/zimit/nhs.uk_en_medicines_2026-09b.zim",15322705,
+         "349f7bc833aa1cfedd1cdd10fbb9ae575aac63b22e17639bfaee6568b6668b62"),
     ],
     "preparedness-ifixit":[
         ("/zim/ifixit/ifixit_en_all_2025-12.zim",3570695757,
@@ -139,6 +145,73 @@ def prepare(root):
     export_content_metadata(state,export)
     print("Real reviewed ZIM bytes downloaded, SHA-256 verified, native index created; stable queue metadata exported.")
 
+# Review-only evidence, not an automatic rights clearance. Limit the crawl to
+# a few native HTML pages in the one already verified local archive.
+def sample_attribution(fetch,start,page):
+    class Page(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.links=[]
+            self.text=[]
+        def handle_starttag(self,tag,attrs):
+            if tag=="a":
+                href=dict(attrs).get("href")
+                if href:self.links.append(href)
+        def handle_data(self,data):
+            self.text.append(data)
+    base="http://127.0.0.1:18777"
+    # OPDS may point to the book root, which redirects to its main article.
+    # Use the actual local response URL as the base for relative links.
+    parts=urlsplit(start).path.split("/")
+    if len(parts)>=3 and parts[1]=="content" and parts[2]:
+        prefix="/".join(parts[:3])+"/"
+    elif len(parts)>=2 and parts[1] and parts[1] not in {"catalog","search","skin","viewer"}:
+        # Older kiwix-serve uses /<book>/<article>.
+        prefix="/"+parts[1]+"/"
+    else:
+        raise AssertionError("Unrecognized local reader path: "+start[:200])
+    pending=[(start,page)]
+    seen=set()
+    rows=[]
+    def priority(path):
+        value=unquote(path).lower()
+        return 0 if any(x in value for x in ("license","copyright","terms-and-conditions")) else 1 if any(x in value for x in ("/guide/","/medicines/")) else 2 if any(x in value for x in ("/device/","/category/","/wiki/")) else 3
+    while pending and len(seen)<12:
+        pending.sort(key=lambda x:priority(x[0]))
+        path,raw=pending.pop(0)
+        if path in seen:continue
+        seen.add(path)
+        try:
+            if raw is None:
+                path,raw=fetch(path,with_path=True)
+                if not (path==prefix.rstrip("/") or path.startswith(prefix)):
+                    continue
+        except OSError:
+            continue
+        parser=Page()
+        parser.feed(raw.decode("utf-8",errors="replace"))
+        body=" ".join(" ".join(parser.text).split())
+        lower=body.lower()
+        # Only retain bounded attribution indicators and URLs, never article
+        # bodies, unrelated remote URLs or an assertion of legal compliance.
+        license_links=[x for x in parser.links if any(t in x.lower() for t in ("creativecommons.org/licenses/","nationalarchives.gov.uk/doc/open-government-licence","/info/licensing","terms-and-conditions"))]
+        source_links=[x for x in parser.links if urlsplit(x).hostname in {"www.ifixit.com","ifixit.com","www.nhs.uk","nhs.uk"}]
+        credit=re.search(r"(?:written by|author:|created by|contributed by|last reviewed|page reviewed|next review due|copyright|open government licence|creative commons|cc by.nc.sa)[^<]{0,90}",body,re.I)
+        rows.append({"path":path[:240],"author_marker":any(x in lower for x in ("written by","author:","contributed by","created by")),
+            "license_marker":any(x in lower for x in ("creative commons","cc by-nc-sa","open government licence","all rights reserved")),
+            "review_date_marker":any(x in lower for x in ("last reviewed","page reviewed","next review due","last updated")),
+            "license_links":[x[:240] for x in license_links[:3]],"publisher_links":[x[:240] for x in source_links[:3]],
+            "notice_sample":credit.group(0)[:100] if credit else ""})
+        for href in parser.links:
+            target=urlsplit(urljoin(base+path,href))
+            local=target.path
+            if (target.scheme=="http" and target.netloc=="127.0.0.1:18777" and local.startswith(prefix)
+                and not target.query and local not in seen and not any(x[0]==local for x in pending)
+                and len(local)<=512 and not re.search(r"\\.(?:jpg|jpeg|png|gif|svg|css|js|webp|pdf|mp4|woff2?)$",local,re.I)):
+                pending.append((local,None))
+        pending=sorted(pending,key=lambda x:priority(x[0]))[:40]
+    print("Archive attribution sample:",json.dumps(rows),flush=True)
+
 def read_offline(content):
     books=assert_archives(content)
     assert {name for _,name in socket.if_nameindex()}=={"lo"}
@@ -146,10 +219,13 @@ def read_offline(content):
     proc=subprocess.Popen(["kiwix-serve","--port=18777","--library",str(content/"library.xml")],
                           cwd=content,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     try:
-        def fetch(path):
+        def fetch(path,with_path=False):
             with opener.open("http://127.0.0.1:18777"+path,timeout=5) as response:
                 assert response.status==200
-                return response.read(2*1024*1024)
+                final=urlsplit(response.geturl())
+                assert final.scheme=="http" and final.netloc=="127.0.0.1:18777"
+                raw=response.read(2*1024*1024)
+                return (final.path,raw) if with_path else raw
         for _ in range(60):
             if proc.poll() is not None:
                 raise RuntimeError("Offline Kiwix server exited: "+proc.stderr.read(2000).decode(errors="replace"))
@@ -173,9 +249,11 @@ def read_offline(content):
             assert len(links)==1, "Missing unique local reader link"
             target=urlsplit(links[0])
             assert not target.scheme and not target.netloc and target.path.startswith("/") and not target.path.startswith("//")
-            page=fetch(links[0])
+            final_path,page=fetch(links[0],with_path=True)
             assert len(page)>500 and b"<html" in page.lower(),"No article HTML from local archive"
             print("Offline article HTML served:",entry.findtext(ns+"title",""))
+            if GROUP in {"preparedness-ifixit","preparedness-nhs-review"}:
+                sample_attribution(fetch,final_path,page)
         assert observed_ids==expected_ids,"Reader archive IDs differ from native library"
     finally:
         proc.terminate()
