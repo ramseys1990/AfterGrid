@@ -123,6 +123,52 @@ def tree_hashes(root):
     return result
 
 
+def classify_module_scope(installed,candidate):
+    """Classify reviewed source changes without altering the installed tree.
+
+    Additions are new optional module directories or ordinary README changes.
+    Existing runtime files, removal, renaming, and executable documentation
+    changes remain structural changes. This is an admission classification,
+    not a substitute for module release review or live upgrade acceptance.
+    """
+    installed=assets.real_directory(installed)
+    candidate=assets.real_directory(candidate)
+    before=tree_hashes(installed)
+    after=tree_hashes(candidate)
+    old_dirs={p.name for p in installed.iterdir() if p.is_dir()}
+    new_dirs={p.name for p in candidate.iterdir() if p.is_dir()}
+    added=new_dirs-old_dirs
+    if old_dirs-new_dirs or set(before)-set(after):
+        raise ValueError("Module removal requires a separately reviewed upgrade")
+    docs=[]
+    for name,row in after.items():
+        if before.get(name)==row:continue
+        parts=Path(name).parts
+        if len(parts)>=2 and parts[0] in added:continue
+        if (len(parts)==2 and parts[0] in old_dirs and parts[1]=="README.md"
+            and not row["executable"] and not before.get(name,{}).get("executable")):
+            docs.append(name)
+            continue
+        raise ValueError("Existing module runtime changes require a separately reviewed upgrade")
+    for name in sorted(added):
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}",name) or name.startswith("community-"):
+            raise ValueError("Unexpected new optional module identity")
+        manifest=candidate/name/"module.yaml"
+        compose=candidate/name/"compose.yaml"
+        if not manifest.is_file() or not compose.is_file():
+            raise ValueError("Incomplete new optional module definition")
+        if manifest.stat().st_size>65536 or compose.stat().st_size>FILE_LIMIT:
+            raise ValueError("New optional module definition too large")
+        try:
+            row=json.loads(manifest.read_text(encoding="utf-8"),object_pairs_hook=release_approval.unique)
+        except (UnicodeError,ValueError) as exc:
+            raise ValueError("Invalid new optional module manifest") from exc
+        if not isinstance(row,dict) or row.get("id")!=name:
+            raise ValueError("New optional module identity does not match its directory")
+    return {"kind":"additive" if added or docs else "unchanged",
+            "added_modules":sorted(added),"documentation":sorted(docs)}
+
+
 def check_scope(root,candidate):
     # This pilot replaces only core/worker images; no changes to Compose
     # topology, modules, application versions, or existing bind mounts.
