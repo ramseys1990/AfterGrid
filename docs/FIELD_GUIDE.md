@@ -4,7 +4,7 @@ Household preparedness checklists · first edition, December 2026
 
 Prepare these pages before an outage. Print a copy and keep it with your household emergency supplies; keep another in native Notes or on a device that works offline. The blank fields below are for local use, not for publishing in the Marketplace. Keep private medical, contact and access information in appropriately protected storage.
 
-This is a planning aid, not an emergency response manual. Follow local emergency instructions, qualified advice and current publisher guidance. Call local emergency services when available. Do not delay evacuation or urgent care to use AfterGrid.
+A compact edition is included in AfterGrid's offline Help on builds containing this change; the printable worksheet below is maintained here. This is a planning aid, not an emergency response manual. Follow local emergency instructions, qualified advice and current publisher guidance. Call local emergency services when available. Do not delay evacuation or urgent care to use AfterGrid.
 
 ## 1. First 24 hours
 
