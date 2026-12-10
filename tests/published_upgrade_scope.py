@@ -33,6 +33,9 @@ def inspect(old_archive,new_archive):
         before,after=(update.tree_hashes(root/"modules") for root in (old,new))
         changes={name for name in before.keys()|after.keys() if before.get(name)!=after.get(name)}
         assert changes==EXPECTED,changes
+        if hasattr(update,"classify_module_scope"):
+            assert update.classify_module_scope(old/"modules",new/"modules")=={
+                "kind":"additive","added_modules":["tailscale"],"documentation":["maps/README.md"]}
         # Execute the released v1.2.1 scope check, not a reimplementation.
         # Disable pyc generation to avoid changing the reviewed source trees.
         check="""import sys
