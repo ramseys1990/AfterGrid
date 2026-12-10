@@ -1853,7 +1853,8 @@ def require_prepared_executor(commit,image,*,operation="prepare"):
     """Bind apply to the exact successfully completed prepare container."""
     if operation not in {"prepare","handoff"}:raise ValueError("Invalid preparation phase")
     name="aftergrid-reviewed-"+operation
-    allowed=image if isinstance(image,tuple) else (image,)
+    allowed=tuple(value for value in (image if isinstance(image,tuple) else (image,))
+                  if isinstance(value,str) and IMAGE.fullmatch(value))
     ids=assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/"+name+"$").splitlines()
     if len(ids)!=1 or not SHA.fullmatch(ids[0]):
         raise ValueError("Exact preparation executor required")
@@ -2137,7 +2138,8 @@ def retire_executor(operation,argument,worker_image):
     row=json.loads(assets.docker("container","inspect",cid))
     if not isinstance(row,list) or len(row)!=1:raise ValueError("Unexpected executor inspection")
     item=row[0];state=item.get("State",{});config=item.get("Config",{})
-    expected_images=worker_image if isinstance(worker_image,tuple) else (worker_image,)
+    expected_images=tuple(value for value in (worker_image if isinstance(worker_image,tuple) else (worker_image,))
+                          if isinstance(value,str) and IMAGE.fullmatch(value))
     if (item.get("Id")!=cid or item.get("Name")!="/"+name or item.get("Image") not in expected_images or
         config.get("Entrypoint")!=["python3"] or
         config.get("Cmd")!=["/app/core_update_tools.py","--browser-"+operation,argument] or
