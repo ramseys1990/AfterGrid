@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Recheck the worker volume once when Docker briefly lists the already-exited worker during rollback; still refuse restoration if any container is listed.
 - Give DokuWiki's first administrator login time to finish its native update check; handle incomplete native responses without replaying account changes.
 
 ## 1.3.0

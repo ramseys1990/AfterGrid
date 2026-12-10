@@ -485,3 +485,46 @@ def test_future_approval_source_mismatch_refused_before_build(tmp_path,monkeypat
                              expected_version="1.10.0",future_approval=record)
     plan=json.loads((candidate/"candidate.json").read_text())
     assert plan["future_approval"]==record and plan["activated"] is False
+
+
+@pytest.mark.parametrize("listed,state,second,allowed,recheck",[
+    ("",None,None,True,False),
+    ("known","exited","",True,True),
+    ("short","exited","",True,True),
+    ("known","exited","known",False,True),
+    ("known","exited","unknown",False,True),
+    ("known","running",None,False,False),
+    ("known","restarting",None,False,False),
+    ("unknown",None,None,False,False),
+    ("multiple",None,None,False,False),
+])
+def test_rollback_volume_guard_only_rechecks_known_exited_worker(monkeypatch,listed,state,second,allowed,recheck):
+    worker="a"*64
+    values={"known":worker,"short":worker[:12],"unknown":"b"*12,
+            "multiple":worker[:12]+"\n"+"b"*12,"":""}
+    calls=[]
+    reads=iter([listed,second])
+    sleeps=[]
+    def docker(*args):
+        calls.append(args)
+        if args==("ps","-q","--filter","volume=aftergrid-core_worker_state"):
+            return values[next(reads)]
+        assert args==("container","inspect","--format","{{.State.Status}}",worker)
+        assert state is not None
+        return state
+    monkeypatch.setattr(update.assets,"docker",docker)
+    monkeypatch.setattr(update.time,"sleep",sleeps.append)
+    if allowed:
+        update.require_idle_rollback_volume({"worker":{"container":worker}})
+    else:
+        with pytest.raises(ValueError,match="Worker state still in use"):
+            update.require_idle_rollback_volume({"worker":{"container":worker}})
+    assert sleeps==([0.25] if recheck else [])
+    assert sum(c[0]=="ps" for c in calls)==(2 if recheck else 1)
+
+
+def test_rollback_volume_guard_does_not_recheck_unknown_worker(monkeypatch):
+    monkeypatch.setattr(update.assets,"docker",lambda *args:"a"*12 if args[0]=="ps" else pytest.fail("Unexpected inspection"))
+    monkeypatch.setattr(update.time,"sleep",lambda *_:pytest.fail("Unexpected recheck"))
+    with pytest.raises(ValueError,match="Worker state still in use"):
+        update.require_idle_rollback_volume({})
