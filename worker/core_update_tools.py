@@ -1155,6 +1155,120 @@ def source_tree_digest(path):
     return hashlib.sha256(json.dumps(tree_hashes(path),sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
+def module_inventory_digest(rows):
+    return hashlib.sha256(json.dumps(rows,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def module_entry_inventory(path,relative,kind):
+    """Return exact file/mode evidence at one allowed move location."""
+    if not os.path.lexists(path):return None
+    if path.is_symlink():raise ValueError("Unexpected module source symlink")
+    if kind=="directory":
+        return {relative+"/"+key:value for key,value in tree_hashes(path).items()}
+    if not path.is_file() or path.stat().st_size>FILE_LIMIT:
+        raise ValueError("Invalid module documentation file")
+    return {relative:{"sha256":assets.sha256_file(path),"executable":bool(path.stat().st_mode&0o111)}}
+
+
+def stage_additive_modules(installed,candidate,stage):
+    """Stage only reviewed additions alongside existing source-transition trees.
+
+    Return the evidence for the existing source journal. No live file or
+    directory is moved here, and no application is started.
+    """
+    scope=classify_module_scope(installed,candidate)
+    entries=[]
+    for kind,paths in (("directory",scope["added_modules"]),("documentation",scope["documentation"])):
+        for relative in paths:
+            live=installed/relative
+            source=candidate/relative
+            new=stage/"new/modules"/relative
+            old=stage/"old/modules"/relative
+            new.parent.mkdir(parents=True,exist_ok=True)
+            old.parent.mkdir(parents=True,exist_ok=True)
+            before=module_entry_inventory(live,relative,kind)
+            after=module_entry_inventory(source,relative,kind)
+            if kind=="directory":shutil.copytree(source,new)
+            else:shutil.copy2(source,new)
+            if module_entry_inventory(new,relative,kind)!=after:
+                raise ValueError("Staged module source changed")
+            entries.append({"path":relative,"kind":kind,
+                "previous":None if before is None else module_inventory_digest(before),
+                "candidate":module_inventory_digest(after)})
+    return {"format":1,"before":source_tree_digest(installed),
+            "after":source_tree_digest(candidate),"entries":entries}
+
+
+def transition_additive_modules(installed,stage,record,forward):
+    """Reconcile exact module additions without renaming existing module roots.
+
+    The caller owns the existing source transaction and maintenance hold.
+    All path arrangements and both complete module inventories are checked
+    before any move. An interrupted rename remains reversible.
+    """
+    installed=assets.real_directory(installed)
+    stage=assets.real_directory(stage)
+    if (not isinstance(record,dict) or set(record)!={"format","before","after","entries"}
+        or type(record["format"]) is not int or record["format"]!=1
+        or any(not isinstance(record[k],str) or not SHA.fullmatch(record[k]) for k in ("before","after"))
+        or not isinstance(record["entries"],list) or len(record["entries"])>1024):
+        raise ValueError("Invalid additive module transition")
+    untouched=tree_hashes(installed)
+    before_parts={}
+    after_parts={}
+    seen=set()
+    moves=[]
+    for row in record["entries"]:
+        if not isinstance(row,dict) or set(row)!={"path","kind","previous","candidate"}:
+            raise ValueError("Invalid additive module entry")
+        relative,kind=row["path"],row["kind"]
+        previous,candidate=row["previous"],row["candidate"]
+        if not isinstance(relative,str) or kind not in {"directory","documentation"}:
+            raise ValueError("Invalid additive module path")
+        pattern=r"[a-z][a-z0-9-]{0,63}" if kind=="directory" else r"[a-z][a-z0-9-]{0,63}/README\.md"
+        if (not re.fullmatch(pattern,relative) or relative.startswith("community-")
+            or any(relative==p or relative.startswith(p+"/") or p.startswith(relative+"/") for p in seen)
+            or not isinstance(candidate,str) or not SHA.fullmatch(candidate)
+            or previous is not None and (not isinstance(previous,str) or not SHA.fullmatch(previous))
+            or kind=="directory" and previous is not None
+            or previous==candidate):
+            raise ValueError("Invalid additive module identity")
+        seen.add(relative)
+        live=installed/relative
+        new=stage/"new/modules"/relative
+        old=stage/"old/modules"/relative
+        for path in (live,new,old):assets.real_directory(path.parent)
+        inventories=[module_entry_inventory(p,relative,kind) for p in (live,new,old)]
+        identities=tuple(None if inv is None else module_inventory_digest(inv) for inv in inventories)
+        if identities not in {(previous,candidate,None),(None,candidate,previous),(candidate,None,previous)}:
+            raise ValueError("Unknown module source arrangement; inspect manually")
+        for key in list(untouched):
+            if key==relative or key.startswith(relative+"/"):untouched.pop(key)
+        for ident,inv in zip(identities,inventories):
+            if ident is None:continue
+            if ident==previous:before_parts.update(inv)
+            if ident==candidate:after_parts.update(inv)
+        moves.append((live,new,old,previous,candidate))
+    if (module_inventory_digest({**untouched,**before_parts})!=record["before"]
+        or module_inventory_digest({**untouched,**after_parts})!=record["after"]):
+        raise ValueError("Unrelated module source changed; inspect manually")
+    def move(src,dst):
+        if os.path.lexists(dst):raise ValueError("Unexpected module source destination")
+        src.rename(dst)
+        sync_directory(src.parent)
+        sync_directory(dst.parent)
+    for live,new,old,previous,candidate in moves:
+        if forward:
+            if previous is not None and not old.exists():move(live,old)
+            if not live.exists():move(new,live)
+        else:
+            if live.exists() and not new.exists():move(live,new)
+            if old.exists():move(old,live)
+    if source_tree_digest(installed)!=record["after" if forward else "before"]:
+        raise ValueError("Additive module transition verification failed")
+    return record
+
+
 def stage_source_transition(root,candidate):
     """Prepare same-filesystem source moves. Never stage runtime data."""
     plan=read_json_private(candidate/"candidate.json")
