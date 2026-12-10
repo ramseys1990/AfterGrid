@@ -1814,7 +1814,7 @@ def browser_completed_notices():
     except (OSError,ValueError):return rows
     receipts=[]
     for path in staging.glob("browser-completed-*.json"):
-        if not re.fullmatch(r"browser-completed-[a-f0-9]{64}\\.json",path.name):continue
+        if not re.fullmatch(r"browser-completed-[a-f0-9]{64}\.json",path.name):continue
         try:
             info=path.lstat()
             if stat.S_ISREG(info.st_mode):receipts.append((info.st_mtime_ns,path))
