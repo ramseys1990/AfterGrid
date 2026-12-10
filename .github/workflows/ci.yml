@@ -180,8 +180,23 @@ jobs:
               for row in (first, next_row):
                   tag = "aftergrid-updater:retained-" + row["image_id"].split(":")[1]
                   assert launcher.docker("image", "inspect", "--format", "{{.Id}}", tag) == row["image_id"]
-                  launcher.docker("image", "rm", tag)
-              print("Native handoff, concurrent lock refusal and previous-image retention passed.")
+              # Simulate loss of only the newly selected disposable image.
+              next_tag = "aftergrid-updater:retained-" + next_row["image_id"].split(":")[1]
+              launcher.docker("image", "rm", next_tag)
+              assert not launcher.docker("image", "ls", "--no-trunc", "--filter",
+                                        "reference=" + next_tag, "--format", "{{.ID}}")
+              from subprocess import CalledProcessError
+              try:
+                  launcher.identity()
+              except CalledProcessError:
+                  pass
+              else:
+                  raise AssertionError("Removed fixture image still available")
+              assert launcher.restore_previous_selection(selected) == first
+              assert launcher.identity() == first
+              assert launcher.status()["updater"] == first
+              launcher.docker("image", "rm", "aftergrid-updater:retained-" + first["image_id"].split(":")[1])
+              print("Native handoff, concurrent lock refusal, retention and missing-image fallback passed.")
               launcher.docker("image", "rm", launcher.PIN)
               print("Initial selection, retention, resume and completed-install refusal passed.")
           PY
