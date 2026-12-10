@@ -1028,6 +1028,8 @@ AfterGrid is still under active development with no known production installatio
 
 ### Implementation and acceptance
 
+Current development: #281 merged after all five validation workflows passed ([Core PR](https://github.com/ramseys1990/AfterGrid/actions/runs/48634646914)). #283 carries the automatic handoff from #282 onto that merged baseline; its integrated native acceptance remains pending. #284 classifies additive changes (new optional module directories and non-executable README changes) separately from existing runtime modifications, removals and ambiguous definitions. Classification is read-only; the existing strict scope and publication guards remain active until journaled additive promotion and rollback are verified with running independent applications.
+
 - [ ] Establish the supported upgrade baseline and document the early-version limitation. Inspect #273 evidence when available; do not spend effort on a one-off production bridge unless a real preservation need is identified. Keep any reset separate and explicitly approved.
 - [ ] Extract an on-demand updater and small launcher with no behavior expansion. Verify fresh core-only install, no additional resident container, existing update/rollback, and unchanged independent application containers/data.
 - [ ] Verify independent updater replacement, failed replacement retaining the old version, concurrent request refusal, interruption recovery and a core/worker-unavailable local recovery path. Validate existing authenticated browser status/log flow; no new user interface.
