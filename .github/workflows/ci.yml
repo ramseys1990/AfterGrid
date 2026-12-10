@@ -88,6 +88,26 @@ jobs:
       - run: node --test tests/appearance.test.js
       - run: docker compose config -q
       - run: docker compose build core worker
+      - name: Standalone updater image packaging
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --target updater -t aftergrid-ci-updater worker
+          test "$(docker image inspect aftergrid-ci-updater --format '{{index .Config.Labels "org.aftergrid.component"}}')" = updater
+          opts=(--rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges)
+          docker run "${opts[@]}" aftergrid-ci-updater --help
+          docker run "${opts[@]}" --entrypoint python3 aftergrid-ci-updater -c 'from pathlib import Path; assert not Path("/app/worker.py").exists(); import core_update_tools, core_release_approval, recovery_assets'
+          # Prove that the independent image and transitional worker use the
+          # same engine, not a duplicated or divergent copy.
+          for file in core_update_tools.py core_release_approval.py recovery_assets.py; do
+            expected=$(sha256sum "worker/$file" | cut -d ' ' -f1)
+            for image in aftergrid-ci-updater aftergrid-core-worker; do
+              actual=$(docker run "${opts[@]}" --entrypoint sha256sum "$image" "/app/$file" | cut -d ' ' -f1)
+              test "$actual" = "$expected"
+            done
+          done
+          docker image rm aftergrid-ci-updater
       - name: Offline startup with the bundled geographic index
         timeout-minutes: 2
         run: |
