@@ -253,7 +253,7 @@ def download_updater_archive(record,destination):
     return _download_verified_asset(record,destination,updater_asset_url(record))
 
 
-def normalize_updater_download(record,source,output):
+def normalize_updater_download(record,source,output,*,temporary_dir=None):
     """Recheck approved gzip bytes and rebuild a tag-free Docker archive.
 
     source/output are seekable binary streams owned by private staging.
@@ -274,7 +274,7 @@ def normalize_updater_download(record,source,output):
     source.seek(0)
     # The exact downloaded bytes are verified before expanding. Bound both
     # gzip expansion and reconstructed layer bytes in private staging.
-    with tempfile.TemporaryFile() as raw:
+    with tempfile.TemporaryFile(dir=temporary_dir) as raw:
         size=0
         try:
             with gzip.GzipFile(fileobj=source) as decoded:
@@ -287,7 +287,7 @@ def normalize_updater_download(record,source,output):
         raw.seek(0)
         return portable_image_archive.normalize_updater(raw,output,
             image_id=record["image_id"],platform=record["platform"],
-            version=record["version"],protocol=record["protocol"])
+            version=record["version"],protocol=record["protocol"],temporary_dir=temporary_dir)
 
 
 def _download_verified_asset(record,destination,origin):
