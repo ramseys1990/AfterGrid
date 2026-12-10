@@ -1707,7 +1707,10 @@ def selected_browser_executor():
     """
     path=browser_staging()/"updater-selection.json"
     try:info=path.lstat()
-    except FileNotFoundError:return None
+    except FileNotFoundError:
+        if os.path.lexists(ROOT/"updater_launcher.py") or os.path.lexists(path.parent/"updater_launcher.py"):
+            raise ValueError("Installed updater selection missing")
+        return None
     if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o600:
         raise ValueError("Invalid updater selection ownership")
     row=read_json_private(path,4096)
