@@ -894,11 +894,20 @@ def main():
                     page.locator('[data-ag-section="activity"]').click()
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator("#ag-update-notice-core")).to_contain_text("Preparing reviewed update",timeout=15000)
-                    auto_state.update(prepare_state="failed",prepare_failure_reason="storage_full")
+                    failed_notice={"notification_id":"f"*64,"notification_time":1796160000,
+                                   "outcome":"prepare_failed","reason":"storage_full"}
+                    auto_state.update(prepare_state="failed",prepare_failure_reason="storage_full",
+                                      notifications=[failed_notice])
                     expect(page.locator("#ag-update-notice-core")).to_contain_text("ran out of storage space",timeout=20000)
                     expect(page.locator("#ag-update-notices")).to_have_attribute("open","")
                     expect(page.locator("#ag-update-notice-core")).to_contain_text("Update preparation failed")
-                    page.locator("#ag-update-notice-open").click()
+                    update_row=page.locator('[data-notification-id="'+"f"*64+'"]')
+                    expect(update_row).to_contain_text("AfterGrid update preparation failed")
+                    expect(update_row).to_contain_text("ran out of storage space")
+                    expect(update_row).to_have_attribute("data-unread","true")
+                    update_row.get_by_role("button",name="Mark read").click()
+                    expect(update_row).to_have_attribute("data-unread","false")
+                    update_row.get_by_role("button",name="View updates").click()
                     expect(page.locator("#core-update-result")).to_contain_text("Update preparation failed")
                     expect(install).to_be_hidden()
                     # A local read error is not an update failure. Reconnect without retrying a mutation.
@@ -911,10 +920,19 @@ def main():
                     page.route("**/api/admin/core-update/status",automatic_status)
                     expect(page.locator("#core-update-result")).to_contain_text("Reconnecting automatically")
                     page.unroute("**/api/admin/core-update/status")
-                    auto_state.update(status_available=True,prepare_state="finished",apply_state="finished",outcome="promoted",installed_version="1.1.0",phase="sealed",maintenance_active=True)
+                    success_notice={"notification_id":"d"*64,"notification_time":1796160001,"outcome":"promoted"}
+                    auto_state.update(status_available=True,prepare_state="finished",apply_state="finished",outcome="promoted",installed_version="1.1.0",phase="sealed",maintenance_active=True,notifications=[success_notice])
                     page.route("**/api/admin/core-update/status",automatic_status)
                     expect(page.locator("#core-update-result")).to_contain_text("Reviewed update installed",timeout=20000)
                     expect(page.locator("#version")).to_have_text("1.1.0")
+                    # Retained receipts still populate the feed after cleanup.
+                    auto_state.update(prepare_state=None,apply_state=None,outcome=None,phase="idle",maintenance_active=False,
+                                      notifications=[success_notice,{"notification_id":"c"*64,"notification_time":1796160000,"outcome":"rolled_back"}])
+                    page.locator('[data-ag-section="activity"]').click()
+                    page.locator('[data-ag-activity-tab="notifications"]').click()
+                    expect(page.locator('[data-notification-id="'+"d"*64+'"]')).to_contain_text("AfterGrid update installed")
+                    expect(page.locator('[data-notification-id="'+"c"*64+'"]')).to_contain_text("The update was not installed",timeout=20000)
+                    page.locator('[data-ag-section="system"]').click()
                     page.unroute("**/api/admin/core-update/prepare")
                     page.unroute("**/api/admin/core-update/apply")
                     page.unroute("**/api/admin/core-update/status")
