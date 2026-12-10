@@ -159,3 +159,68 @@ def test_invalid_download_identity_refused_before_network(publisher, tmp_path, m
     with pytest.raises(ValueError, match="Invalid resolved updater"):
         approval.download_updater_archive({**record, **change}, tmp_path / "updater.tar.gz")
     assert not (tmp_path / "updater.tar.gz").exists()
+
+
+def updater_archive_fixture(*, bad_layer=False, bad_labels=False, extra_image=False):
+    import gzip
+    import hashlib
+    import io
+    import json
+    import tarfile
+    from worker import portable_image_archive as archive
+    layer = b"fixture layer"
+    layer_name = "a" * 64 + "/layer.tar"
+    config = json.dumps({"os": "linux", "architecture": "amd64",
+        "config": {"Labels": {"org.aftergrid.component": "worker" if bad_labels else "updater",
+            "org.aftergrid.updater.version": "1.1.0", "org.aftergrid.updater.protocol": "1"}},
+        "rootfs": {"type": "layers", "diff_ids": ["sha256:" + hashlib.sha256(layer).hexdigest()]}}).encode()
+    image = hashlib.sha256(config).hexdigest()
+    manifest = {"Config": image + ".json", "RepoTags": ["unrelated:latest"], "Layers": [layer_name]}
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        archive.add_bytes(tar, "manifest.json", json.dumps([manifest, manifest] if extra_image else [manifest]).encode())
+        archive.add_bytes(tar, image + ".json", config)
+        archive.add_bytes(tar, layer_name, layer + b"x" if bad_layer else layer)
+        archive.add_bytes(tar, "repositories", b"unrelated tag metadata")
+    data = gzip.compress(raw.getvalue())
+    record = {"version": "1.1.0", "protocol": 1, "commit": COMMIT,
+              "platform": PLATFORM, "image_id": "sha256:" + image,
+              "archive_sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
+              "asset_id": 1, "approval_commit": MAIN}
+    return record, data, config, layer
+
+
+def test_approved_updater_archive_is_normalized_without_tags():
+    import io
+    import json
+    import tarfile
+    record, data, config, layer = updater_archive_fixture()
+    output = io.BytesIO()
+    result = approval.normalize_updater_download(record, io.BytesIO(data), output)
+    assert result["image_id"] == record["image_id"]
+    assert result["platform"] == PLATFORM
+    output.seek(0)
+    name = record["image_id"].split(":")[1] + ".json"
+    with tarfile.open(fileobj=output, mode="r:") as tar:
+        assert set(tar.getnames()) == {"manifest.json", name, "layers/0.tar"}
+        assert tar.extractfile(name).read() == config
+        assert tar.extractfile("layers/0.tar").read() == layer
+        assert json.load(tar.extractfile("manifest.json")) == [
+            {"Config": name, "RepoTags": None, "Layers": ["layers/0.tar"]}]
+
+
+@pytest.mark.parametrize("attack", ["bad_layer", "bad_labels", "extra_image"])
+def test_approved_bytes_still_require_valid_image_structure(attack):
+    import io
+    record, data, _, _ = updater_archive_fixture(**{attack: True})
+    with pytest.raises(ValueError):
+        approval.normalize_updater_download(record, io.BytesIO(data), io.BytesIO())
+
+
+@pytest.mark.parametrize("change", [{"archive_sha256": "0"*64}, {"image_id": "sha256:"+"0"*64},
+    {"version": "1.2.0"}, {"platform": "linux/arm64"}])
+def test_normalization_requires_exact_approval(change):
+    import io
+    record, data, _, _ = updater_archive_fixture()
+    with pytest.raises(ValueError):
+        approval.normalize_updater_download({**record, **change}, io.BytesIO(data), io.BytesIO())
