@@ -1699,6 +1699,57 @@ def browser_staging():
     return staging
 
 
+def selected_browser_executor():
+    """Exact independent executor from private installer/launcher evidence.
+
+    Absence is the transitional legacy installation path; malformed or
+    incompatible selections never fall back to the worker image.
+    """
+    path=browser_staging()/"updater-selection.json"
+    try:info=path.lstat()
+    except FileNotFoundError:return None
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o600:
+        raise ValueError("Invalid updater selection ownership")
+    row=read_json_private(path,4096)
+    fields={"format","version","image_id"}
+    def valid(value):
+        return (isinstance(value,dict) and type(value.get("format")) is int and value["format"]==1
+            and isinstance(value.get("version"),str) and STABLE_VERSION.fullmatch(value["version"])
+            and isinstance(value.get("image_id"),str) and IMAGE.fullmatch(value["image_id"]))
+    if not valid(row) or set(row) not in (fields,fields|{"previous"}):
+        raise ValueError("Invalid updater selection")
+    if "previous" in row:
+        previous=row["previous"]
+        if not valid(previous) or set(previous)!=fields or previous["image_id"]==row["image_id"] or previous["version"]==row["version"]:
+            raise ValueError("Invalid previous updater selection")
+    image,labels=json.loads(assets.docker("image","inspect","--format",
+        "[{{json .Id}},{{json .Config.Labels}}]",row["image_id"]))
+    if (image!=row["image_id"] or not isinstance(labels,dict) or
+        labels.get("org.aftergrid.component")!="updater" or
+        labels.get("org.aftergrid.updater.protocol")!="1" or
+        labels.get("org.aftergrid.updater.version")!=row["version"] or
+        labels.get("org.aftergrid.updater.dispatch")!="1"):
+        raise ValueError("Selected updater does not support independent browser dispatch")
+    return image
+
+
+def require_prepared_executor(commit,image):
+    """Bind apply to the exact successfully completed prepare container."""
+    name="aftergrid-reviewed-prepare"
+    ids=assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/"+name+"$").splitlines()
+    if len(ids)!=1 or not SHA.fullmatch(ids[0]):
+        raise ValueError("Exact preparation executor required")
+    rows=json.loads(assets.docker("container","inspect",ids[0]))
+    if not isinstance(rows,list) or len(rows)!=1:raise ValueError("Invalid preparation executor")
+    item=rows[0];state=item.get("State",{});config=item.get("Config",{})
+    if (item.get("Id")!=ids[0] or item.get("Name")!="/"+name or item.get("Image")!=image
+        or config.get("Entrypoint")!=["python3"]
+        or config.get("Cmd")!=["/app/core_update_tools.py","--browser-prepare",commit]
+        or state.get("Status")!="exited" or state.get("Running") is not False
+        or type(state.get("ExitCode")) is not int or state["ExitCode"]!=0):
+        raise ValueError("Preparation executor does not match selected updater")
+
+
 def browser_approval():
     """Read the most recently checked offer, never contact the network."""
     try:record=read_json_private(browser_staging()/"browser-approval.json",4096)
@@ -2021,9 +2072,11 @@ def browser_cleanup(digest):
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
         raise ValueError("Running images differ from terminal outcome")
     if read_json_private(marker,8192)!=seal:raise ValueError("Maintenance changed")
-    # Use the original worker image, even after the new worker has started.
+    # Selection is frozen by the shared lock, executor names, active receipt
+    # and maintenance hold. Older installations have no selection receipt.
+    executor=selected_browser_executor() or plan["previous"]["worker"]["image"]
     for operation,argument in (("prepare",plan["commit"]),("apply",digest)):
-        retire_executor(operation,argument,plan["previous"]["worker"]["image"])
+        retire_executor(operation,argument,executor)
     # Keep the log after the executors have exited, before retiring the receipt.
     try:retain_browser_log(staging,candidate,plan["commit"])
     except OSError:pass
