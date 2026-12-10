@@ -106,3 +106,56 @@ def test_mismatch_never_admitted(publisher, change):
         document["format"] = True
     with pytest.raises(ValueError, match="approval unavailable"):
         approval.resolve_updater("1.0.0", PLATFORM)
+
+
+@pytest.mark.parametrize("platform", ["linux/amd64", "linux/arm64"])
+def test_download_exact_approved_updater(publisher, platform, tmp_path, monkeypatch):
+    import hashlib
+    import io
+    raw = b"reviewed updater image bytes"
+    record = approval.resolve_updater("1.0.0", platform)
+    record.update(size=len(raw), archive_sha256=hashlib.sha256(raw).hexdigest())
+    expected_url = ("https://github.com/ramseys1990/AfterGrid/releases/download/"
+                    "updater-v1.1.0/aftergrid-updater-" + platform.replace("/", "-") + ".tar.gz")
+    calls = []
+
+    class Response(io.BytesIO):
+        status = 200
+        headers = {"Content-Length": str(len(raw))}
+
+        def geturl(self):
+            return "https://release-assets.githubusercontent.com/fixture?token=example"
+
+    class Opener:
+        def open(self, request, timeout):
+            calls.append(request.full_url)
+            return Response(raw)
+
+    monkeypatch.setattr(approval, "build_opener", lambda *args: Opener())
+    dest = tmp_path / "updater.tar.gz"
+    assert approval.download_updater_archive(record, dest) == dest
+    assert dest.read_bytes() == raw
+    assert dest.stat().st_mode & 0o777 == 0o600
+    assert calls == [expected_url]
+    with pytest.raises(FileExistsError):
+        approval.download_updater_archive(record, dest)
+    assert dest.read_bytes() == raw
+    dest.unlink()
+    with pytest.raises(ValueError, match="integrity"):
+        approval.download_updater_archive({**record, "archive_sha256": "0" * 64}, dest)
+    assert not dest.exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"platform": "linux/../../other"}, {"version": "latest"},
+    {"protocol": 2}, {"size": 0}, {"size": True},
+    {"size": approval.UPDATER_ARCHIVE_LIMIT + 1},
+    {"image_id": "aftergrid:latest"}, {"approval_commit": "main"},
+    {"url": "https://example.invalid"},
+])
+def test_invalid_download_identity_refused_before_network(publisher, tmp_path, monkeypatch, change):
+    record = approval.resolve_updater("1.0.0", PLATFORM)
+    monkeypatch.setattr(approval, "build_opener", lambda *args: pytest.fail("unexpected network access"))
+    with pytest.raises(ValueError, match="Invalid resolved updater"):
+        approval.download_updater_archive({**record, **change}, tmp_path / "updater.tar.gz")
+    assert not (tmp_path / "updater.tar.gz").exists()
