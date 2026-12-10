@@ -1847,18 +1847,20 @@ def selected_browser_executor():
     return image
 
 
-def require_prepared_executor(commit,image):
+def require_prepared_executor(commit,image,*,operation="prepare"):
     """Bind apply to the exact successfully completed prepare container."""
-    name="aftergrid-reviewed-prepare"
+    if operation not in {"prepare","handoff"}:raise ValueError("Invalid preparation phase")
+    name="aftergrid-reviewed-"+operation
+    allowed=image if isinstance(image,tuple) else (image,)
     ids=assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/"+name+"$").splitlines()
     if len(ids)!=1 or not SHA.fullmatch(ids[0]):
         raise ValueError("Exact preparation executor required")
     rows=json.loads(assets.docker("container","inspect",ids[0]))
     if not isinstance(rows,list) or len(rows)!=1:raise ValueError("Invalid preparation executor")
     item=rows[0];state=item.get("State",{});config=item.get("Config",{})
-    if (item.get("Id")!=ids[0] or item.get("Name")!="/"+name or item.get("Image")!=image
+    if (item.get("Id")!=ids[0] or item.get("Name")!="/"+name or item.get("Image") not in allowed
         or config.get("Entrypoint")!=["python3"]
-        or config.get("Cmd")!=["/app/core_update_tools.py","--browser-prepare",commit]
+        or config.get("Cmd")!=["/app/core_update_tools.py","--browser-"+operation,commit]
         or state.get("Status")!="exited" or state.get("Running") is not False
         or type(state.get("ExitCode")) is not int or state["ExitCode"]!=0):
         raise ValueError("Preparation executor does not match selected updater")
