@@ -187,3 +187,39 @@ def test_path_escape_refused(staged):
     record["entries"][0]["path"]="../unrelated"
     with pytest.raises(ValueError,match="Invalid additive module identity"):
         update.transition_additive_modules(installed,stage,record,True)
+
+
+def test_existing_source_journal_covers_additive_modules(tmp_path,trees):
+    installed,proposed=trees
+    root=tmp_path/"root";root.mkdir()
+    candidate=tmp_path/"candidate-update";candidate.mkdir()
+    source=candidate/"source";source.mkdir()
+    shutil.copytree(installed,root/"modules")
+    module(proposed,"tailscale")
+    (proposed/"maps/README.md").write_text("Updated documentation")
+    shutil.copytree(proposed,source/"modules")
+    for directory in (root,source):
+        (directory/"compose.yaml").write_text("services: {}")
+        for name in ("core","worker"):
+            (directory/name).mkdir()
+            (directory/name/"fixture.txt").write_text(str(directory))
+    (root/".env").write_text("FIXTURE=1")
+    runtime=root/"modules/maps/compose.yaml"
+    inode=runtime.stat().st_ino
+    configuration=update.check_scope(root,source,allow_additive=True)
+    assert configuration["additive"]["added_modules"]==["tailscale"]
+    plan={"root":str(root),"configuration":configuration,
+          "source_sha256":update.candidate_source_digest(source)}
+    update.write_private_json(candidate/"candidate.json",plan)
+    assert update.check_plan_scope(root,candidate,plan)
+    stage=update.stage_source_transition(root,candidate)
+    record=update.read_json_private(stage/"source-transition.json")
+    assert record["modules"]["entries"]
+    assert update.source_transition(root,stage,True)["phase"]=="promoted"
+    assert update.check_plan_scope(root,candidate,plan,promoted=True)
+    assert update.candidate_source_digest(root)==plan["source_sha256"]
+    assert runtime.stat().st_ino==inode
+    assert update.source_transition(root,stage,False)["phase"]=="restored"
+    assert update.check_plan_scope(root,candidate,plan)
+    assert not (root/"modules/tailscale").exists()
+    assert runtime.stat().st_ino==inode
