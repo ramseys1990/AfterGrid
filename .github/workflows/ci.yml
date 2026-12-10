@@ -183,6 +183,24 @@ jobs:
               for row in (first, next_row):
                   tag = "aftergrid-updater:retained-" + row["image_id"].split(":")[1]
                   assert launcher.docker("image", "inspect", "--format", "{{.Id}}", tag) == row["image_id"]
+              # Capture the exact independent launcher and both updater
+              # images in the existing private recovery asset format.
+              import recovery_assets as assets
+              import core_update as update
+              script = launcher.STAGING / "updater_launcher.py"
+              shutil.copyfile("updater_launcher.py", script)
+              script.chmod(0o700)
+              bundle = root / "updater-assets"
+              bundle.mkdir(mode=0o700)
+              with assets.capture_updater(launcher.ROOT, bundle, updater_staging=launcher.STAGING) as captured:
+                  assert captured == selected
+                  rows = assets.updater_image_rows(captured)
+                  assets.save_images(rows, bundle / "images.tar")
+                  expected_ids = {row["image_id"] for row in rows}
+                  assert update.image_archive_identities(bundle / "images.tar", expected_ids) == expected_ids
+              assert (bundle / "updater/updater_launcher.py").read_bytes() == script.read_bytes()
+              assert json.loads((bundle / "updater/updater-selection.json").read_text()) == selected
+              print("Exact selected and retained updater recovery assets captured.")
               # Simulate loss of only the newly selected disposable image.
               next_tag = "aftergrid-updater:retained-" + next_row["image_id"].split(":")[1]
               launcher.docker("image", "rm", next_tag)
