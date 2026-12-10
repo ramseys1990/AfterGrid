@@ -1,0 +1,242 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+import updater_launcher as launcher
+
+
+IMAGE = "sha256:" + "a" * 64
+ROW = {"format": 1, "version": "1.0.0", "image_id": IMAGE}
+LABELS = {"org.aftergrid.component": "updater",
+          "org.aftergrid.updater.version": "1.0.0",
+          "org.aftergrid.updater.protocol": "1"}
+
+
+@pytest.mark.parametrize("row", [
+    {**ROW, "format": True}, {**ROW, "format": 2},
+    {**ROW, "version": "latest"}, {**ROW, "version": "01.0.0"},
+    {**ROW, "image_id": "aftergrid-updater:latest"},
+    {**ROW, "image_id": "--privileged"},
+    {**ROW, "command": "sh"}, None,
+])
+def test_selection_rejects_unapproved_shape(row):
+    with pytest.raises(ValueError):
+        launcher.parse_selection(json.dumps(row))
+
+
+def test_selection_rejects_duplicate_fields():
+    with pytest.raises(ValueError):
+        launcher.parse_selection(json.dumps(ROW)[:-1] + ', "format": 1}')
+
+
+def test_selection_requires_exact_id_and_protocol(monkeypatch):
+    monkeypatch.setattr(launcher, "read_selection", lambda: ROW)
+    for image, labels in [
+        ("sha256:" + "b" * 64, LABELS),
+        (IMAGE, {**LABELS, "org.aftergrid.component": "worker"}),
+        (IMAGE, {**LABELS, "org.aftergrid.updater.protocol": "2"}),
+        (IMAGE, {**LABELS, "org.aftergrid.updater.version": "1.0.1"}),
+        (IMAGE, None),
+    ]:
+        monkeypatch.setattr(launcher, "docker", lambda *a: json.dumps([image, labels]))
+        with pytest.raises(ValueError):
+            launcher.selected_image()
+
+
+def test_identity_and_status_use_fixed_offline_arguments(monkeypatch):
+    calls = []
+    monkeypatch.setattr(launcher, "read_selection", lambda: ROW)
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+
+    def docker(*args):
+        calls.append(args)
+        if args[:2] == ("image", "inspect"):
+            return json.dumps([IMAGE, LABELS])
+        return "{}"
+
+    monkeypatch.setattr(launcher, "docker", docker)
+    assert launcher.identity() == ROW
+    assert calls[-1] == (*launcher.OFFLINE, IMAGE, "--help")
+    assert launcher.status() == {"updater": ROW, "persisted_status": {}}
+    assert calls[-1] == (*launcher.OFFLINE, "--cap-add", "DAC_OVERRIDE",
+        "--mount", "type=bind,src=/opt/aftergrid,dst=/opt/aftergrid,readonly",
+        "--mount", "type=bind,src=/opt/aftergrid-updates,dst=/opt/aftergrid-updates,readonly",
+        IMAGE, "--browser-status")
+    assert all("/var/run/docker.sock" not in item for item in calls[-1])
+
+
+def test_missing_image_does_not_fall_back_to_tag(monkeypatch):
+    monkeypatch.setattr(launcher, "read_selection", lambda: ROW)
+    calls = []
+
+    def missing(*args):
+        calls.append(args)
+        raise subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(launcher, "docker", missing)
+    with pytest.raises(subprocess.CalledProcessError):
+        launcher.identity()
+    assert len(calls) == 1
+    assert calls[0][-1] == IMAGE
+
+
+def test_read_selection_rejects_symlink_and_nonprivate_file(tmp_path, monkeypatch):
+    # Simulate the private staging directory without requiring root in unit tests.
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    real = tmp_path / "other.json"
+    real.write_text(json.dumps(ROW))
+    selection = tmp_path / "updater-selection.json"
+    selection.symlink_to(real)
+    with pytest.raises(OSError):
+        launcher.read_selection()
+    selection.unlink()
+    selection.write_text(json.dumps(ROW))
+    selection.chmod(0o644)
+    with pytest.raises(ValueError):
+        launcher.read_selection()
+
+
+@pytest.mark.parametrize("variable", ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"])
+def test_remote_context_refused(monkeypatch, variable):
+    monkeypatch.setenv(variable, "untrusted")
+    with pytest.raises(ValueError):
+        launcher.docker("version")
+
+
+def test_initial_selection_never_overwrites(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    launcher.write_initial_selection(ROW)
+    receipt = tmp_path / "updater-selection.json"
+    assert json.loads(receipt.read_text()) == ROW
+    assert receipt.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        launcher.write_initial_selection({**ROW, "image_id": "sha256:" + "b" * 64})
+    assert json.loads(receipt.read_text()) == ROW
+
+
+def test_conflicting_pin_not_overwritten(monkeypatch):
+    monkeypatch.setattr(launcher, "pinned_image", lambda: "sha256:" + "b" * 64)
+    monkeypatch.setattr(launcher, "docker", lambda *args: pytest.fail("must not retag"))
+    with pytest.raises(ValueError, match="Conflicting"):
+        launcher.pin_selection(ROW)
+
+
+def test_pin_repaired_from_exact_receipt(monkeypatch):
+    calls = []
+    pins = iter([None, IMAGE])
+    monkeypatch.setattr(launcher, "pinned_image", lambda: next(pins))
+    monkeypatch.setattr(launcher, "docker", lambda *args: calls.append(args))
+    launcher.pin_selection(ROW)
+    assert calls == [("image", "tag", IMAGE, launcher.PIN)]
+
+
+NEW = {"format": 1, "version": "1.1.0", "image_id": "sha256:" + "b" * 64}
+
+
+def test_previous_selection_is_bounded():
+    selected = {**NEW, "previous": ROW}
+    assert launcher.parse_selection(json.dumps(selected)) == selected
+    for previous in ({**ROW, "previous": NEW}, NEW, {**ROW, "image_id": NEW["image_id"]}):
+        with pytest.raises(ValueError):
+            launcher.parse_selection(json.dumps({**NEW, "previous": previous}))
+
+
+def test_atomic_selection_checks_expected(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    launcher.write_initial_selection(ROW)
+    receipt = tmp_path / "updater-selection.json"
+    monkeypatch.setattr(launcher, "read_selection", lambda: launcher.parse_selection(receipt.read_bytes()))
+    with pytest.raises(ValueError, match="changed"):
+        launcher.replace_selection(NEW, ROW)
+    assert json.loads(receipt.read_text()) == ROW
+    selected = {**NEW, "previous": ROW}
+    launcher.replace_selection(ROW, selected)
+    assert json.loads(receipt.read_text()) == selected
+    assert receipt.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.fixture
+def handoff(monkeypatch):
+    from contextlib import nullcontext
+    calls = []
+    monkeypatch.setattr(launcher, "selection_lock", nullcontext)
+    monkeypatch.setattr(launcher, "idle_selection", lambda: calls.append("idle"))
+    monkeypatch.setattr(launcher, "read_selection", lambda: ROW)
+    monkeypatch.setattr(launcher, "verify_image", lambda row: calls.append(("verify", row)))
+    monkeypatch.setattr(launcher, "docker", lambda *args: calls.append(("probe", args)))
+    monkeypatch.setattr(launcher, "retain_exact", lambda row: calls.append(("retain", row)))
+    monkeypatch.setattr(launcher, "replace_selection", lambda a, b: calls.append(("replace", a, b)))
+    return calls
+
+
+def test_replacement_probes_and_retains_before_switch(handoff):
+    selected = {**NEW, "previous": ROW}
+    assert launcher.select_verified_replacement(ROW, NEW) == selected
+    assert handoff == ["idle", ("verify", NEW),
+                       ("probe", (*launcher.OFFLINE, NEW["image_id"], "--help")),
+                       ("retain", ROW), ("retain", NEW), ("replace", ROW, selected)]
+
+
+@pytest.mark.parametrize("stage", ["idle_selection", "verify_image", "docker", "retain_exact"])
+def test_failed_replacement_never_switches(handoff, monkeypatch, stage):
+    def fail(*args):
+        raise ValueError("fixture failure")
+    monkeypatch.setattr(launcher, stage, fail)
+    with pytest.raises(ValueError, match="fixture failure"):
+        launcher.select_verified_replacement(ROW, NEW)
+    assert not any(isinstance(call, tuple) and call[0] == "replace" for call in handoff)
+
+
+def test_downgrade_refused(handoff):
+    with pytest.raises(ValueError, match="newer"):
+        launcher.select_verified_replacement(NEW, ROW)
+    assert not handoff
+
+
+def test_active_candidate_or_executor_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "ROOT", tmp_path / "install")
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    candidate = tmp_path / "browser-candidate.json"
+    candidate.touch()
+    monkeypatch.setattr(launcher, "docker", lambda *args: pytest.fail("should refuse before Docker"))
+    with pytest.raises(ValueError, match="candidate"):
+        launcher.idle_selection()
+    candidate.unlink()
+    monkeypatch.setattr(launcher, "docker", lambda *args: "existing")
+    with pytest.raises(ValueError, match="executor"):
+        launcher.idle_selection()
+
+
+def test_previous_recovery_does_not_need_current_image(handoff, monkeypatch):
+    selected = {**NEW, "previous": ROW}
+    monkeypatch.setattr(launcher, "read_selection", lambda: selected)
+    assert launcher.restore_previous_selection(selected) == ROW
+    assert handoff == ["idle", ("verify", ROW),
+                       ("probe", (*launcher.OFFLINE, ROW["image_id"], "--help")),
+                       ("retain", ROW), ("replace", selected, ROW)]
+
+
+def test_previous_recovery_refuses_missing_history(handoff):
+    with pytest.raises(ValueError, match="No previous"):
+        launcher.restore_previous_selection(ROW)
+    assert not handoff
+
+
+@pytest.mark.parametrize("stage", ["idle_selection", "verify_image", "docker", "retain_exact"])
+def test_failed_previous_recovery_leaves_receipt(handoff, monkeypatch, stage):
+    selected = {**NEW, "previous": ROW}
+    monkeypatch.setattr(launcher, "read_selection", lambda: selected)
+
+    def fail(*args):
+        raise ValueError("fixture failure")
+
+    monkeypatch.setattr(launcher, stage, fail)
+    with pytest.raises(ValueError, match="fixture failure"):
+        launcher.restore_previous_selection(selected)
+    assert not any(isinstance(call, tuple) and call[0] == "replace" for call in handoff)

@@ -107,6 +107,107 @@ jobs:
               test "$actual" = "$expected"
             done
           done
+          # Exercise the host launcher against a real exact-image receipt.
+          image=$(docker image inspect aftergrid-ci-updater --format '{{.Id}}')
+          sudo python3 - "$image" <<'PY'
+          import json, sys, tempfile
+          from pathlib import Path
+          import updater_launcher as launcher
+          with tempfile.TemporaryDirectory(prefix="aftergrid-updater-selection-") as tmp:
+              launcher.STAGING = Path(tmp)
+              receipt = launcher.STAGING / "updater-selection.json"
+              expected = {"format": 1, "version": "1.0.0", "image_id": sys.argv[1]}
+              receipt.write_text(json.dumps(expected))
+              receipt.chmod(0o600)
+              assert launcher.identity() == expected
+              print("Local launcher verified the standalone updater identity without host mounts or network.")
+          PY
+          # Test the real initial build, retention and resume without touching
+          # the installed system paths or running the portal/worker.
+          sudo python3 - <<'PY'
+          import tempfile, shutil
+          from pathlib import Path
+          import updater_launcher as launcher
+          with tempfile.TemporaryDirectory(prefix="aftergrid-updater-bootstrap-") as tmp:
+              root = Path(tmp)
+              launcher.ROOT = root / "install"
+              launcher.ROOT.mkdir(mode=0o755)
+              launcher.STAGING = root / "staging"
+              launcher.STAGING.mkdir(mode=0o700)
+              shutil.copytree("worker", launcher.ROOT / "worker")
+              marker = launcher.ROOT / ".install-pending"
+              marker.touch(mode=0o600)
+              first = launcher.bootstrap()
+              assert launcher.bootstrap() == first
+              assert launcher.pinned_image() == first["image_id"]
+              assert launcher.read_selection() == first
+              state = launcher.status()
+              assert state["updater"] == first
+              assert state["persisted_status"]["candidate"] is None
+              assert state["persisted_status"]["outcome"] is None
+              print("Independent offline status passed without a running core or worker.")
+              marker.unlink()
+              try:
+                  launcher.bootstrap()
+              except FileNotFoundError:
+                  pass
+              else:
+                  raise AssertionError("Bootstrap must refuse a completed installation")
+              # This fixture is the only updater writer on the disposable runner.
+              # Production handoff stays disabled until worker dispatch shares the lock.
+              iid = root / "next-id"
+              launcher.docker("build", "--target", "updater", "--label",
+                              "org.aftergrid.updater.version=1.0.1", "--iidfile", str(iid),
+                              str(launcher.ROOT / "worker"), timeout=300)
+              next_row = {"format": 1, "version": "1.0.1", "image_id": iid.read_text().strip()}
+              assert next_row["image_id"] != first["image_id"]
+              with launcher.selection_lock():
+                  try:
+                      with launcher.selection_lock():
+                          raise AssertionError("Concurrent selection lock admitted")
+                  except BlockingIOError:
+                      pass
+              try:
+                  launcher.select_verified_replacement(first, {**next_row, "version": "1.0.2"})
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Mismatched version admitted")
+              assert launcher.read_selection() == first
+              selected = launcher.select_verified_replacement(first, next_row)
+              assert selected == {**next_row, "previous": first}
+              assert launcher.identity() == selected
+              for row in (first, next_row):
+                  tag = "aftergrid-updater:retained-" + row["image_id"].split(":")[1]
+                  assert launcher.docker("image", "inspect", "--format", "{{.Id}}", tag) == row["image_id"]
+              # Simulate loss of only the newly selected disposable image.
+              next_tag = "aftergrid-updater:retained-" + next_row["image_id"].split(":")[1]
+              launcher.docker("image", "rm", next_tag)
+              assert not launcher.docker("image", "ls", "--no-trunc", "--filter",
+                                        "reference=" + next_tag, "--format", "{{.ID}}")
+              from subprocess import CalledProcessError
+              try:
+                  launcher.docker("image", "inspect", next_row["image_id"])
+              except CalledProcessError:
+                  pass
+              else:
+                  # Some engines retain the untagged image. Remove only its
+                  # exact disposable identity, never the previous image.
+                  launcher.docker("image", "rm", next_row["image_id"])
+              try:
+                  launcher.identity()
+              except CalledProcessError:
+                  pass
+              else:
+                  raise AssertionError("Removed fixture image still available")
+              assert launcher.restore_previous_selection(selected) == first
+              assert launcher.identity() == first
+              assert launcher.status()["updater"] == first
+              launcher.docker("image", "rm", "aftergrid-updater:retained-" + first["image_id"].split(":")[1])
+              print("Native handoff, concurrent lock refusal, retention and missing-image fallback passed.")
+              launcher.docker("image", "rm", launcher.PIN)
+              print("Initial selection, retention, resume and completed-install refusal passed.")
+          PY
           docker image rm aftergrid-ci-updater
       - name: Offline startup with the bundled geographic index
         timeout-minutes: 2
