@@ -192,6 +192,8 @@ def plain_selection(row):
 
 def idle_selection():
     """Refuse a known or ambiguous transaction before changing updater identity."""
+    if any(os.path.lexists(ROOT / name) for name in (".install-pending", "recovery-install-plan.json")):
+        raise ValueError("Finish installation or recovery before replacing updater")
     if os.path.lexists(STAGING / "browser-candidate.json"):
         raise ValueError("Existing update candidate requires inspection")
     for name in ("aftergrid-reviewed-prepare", "aftergrid-reviewed-apply"):
