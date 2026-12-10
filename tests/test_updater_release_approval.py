@@ -224,3 +224,58 @@ def test_normalization_requires_exact_approval(change):
     record, data, _, _ = updater_archive_fixture()
     with pytest.raises(ValueError):
         approval.normalize_updater_download({**record, **change}, io.BytesIO(data), io.BytesIO())
+
+
+def test_stage_requires_exact_approved_version(tmp_path, monkeypatch, publisher):
+    from worker import core_update_tools as tools
+    monkeypatch.setattr(tools.assets, "local_docker", lambda: PLATFORM)
+    monkeypatch.setattr(approval, "download_updater_archive",
+                        lambda *a: pytest.fail("unapproved download"))
+    with pytest.raises(ValueError, match="not approved"):
+        tools.stage_approved_updater("1.0.0", "1.2.0", tmp_path)
+
+
+def test_stage_rechecks_approval_before_load(tmp_path, monkeypatch, publisher):
+    from worker import core_update_tools as tools
+    tmp_path.chmod(0o700)
+    monkeypatch.setattr(tools.assets, "local_docker", lambda: PLATFORM)
+    record = approval.resolve_updater("1.0.0", PLATFORM)
+    records = iter([record, {**record, "approval_commit": "0"*40}])
+    monkeypatch.setattr(approval, "resolve_updater", lambda *args: next(records))
+
+    def download(approved, destination):
+        assert approved == record
+        destination.write_bytes(b"fixture")
+        return destination
+
+    monkeypatch.setattr(approval, "download_updater_archive", download)
+    monkeypatch.setattr(tools, "load_verified_updater",
+                        lambda *a: pytest.fail("withdrawn artifact must not load"))
+    with pytest.raises(ValueError, match="approval changed"):
+        tools.stage_approved_updater("1.0.0", "1.1.0", tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_stage_only_returns_local_verified_identity(tmp_path, monkeypatch, publisher):
+    from worker import core_update_tools as tools
+    tmp_path.chmod(0o700)
+    monkeypatch.setattr(tools.assets, "local_docker", lambda: PLATFORM)
+    record = approval.resolve_updater("1.0.0", PLATFORM)
+    monkeypatch.setattr(approval, "resolve_updater", lambda *a: record)
+
+    def download(approved, destination):
+        assert approved == record
+        destination.write_bytes(b"fixture")
+        return destination
+
+    monkeypatch.setattr(approval, "download_updater_archive", download)
+    local = {"format": 1, "version": "1.1.0", "image_id": "sha256:"+"9"*64}
+
+    def load(approved, source, stage):
+        assert approved == record and source.parent == stage
+        assert source.read_bytes() == b"fixture"
+        return local
+
+    monkeypatch.setattr(tools, "load_verified_updater", load)
+    assert tools.stage_approved_updater("1.0.0", "1.1.0", tmp_path) == local
+    assert not list(tmp_path.iterdir())
