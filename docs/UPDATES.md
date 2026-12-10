@@ -863,3 +863,8 @@ It does not repair already published incompatible upgrade paths. Track
 the one-time affected-version recovery and a real previous-release upgrade
 fixture in [#273](https://github.com/ramseys1990/AfterGrid/issues/273).
 Keep existing tags immutable and avoid restarting independent applications.
+
+The targeted source regression downloads both exact published source assets,
+checks their approved archive and build-context digests, and invokes the
+v1.2.1 implementation in a disposable directory. A passing result confirms
+the refusal, not a working migration or an actual live failure diagnosis.
