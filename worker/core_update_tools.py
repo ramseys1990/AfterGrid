@@ -1279,7 +1279,7 @@ def stage_additive_modules(installed,candidate,stage):
             "after":source_tree_digest(candidate),"entries":entries}
 
 
-def transition_additive_modules(installed,stage,record,forward):
+def transition_additive_modules(installed,stage,record,forward,*,verify_only=False):
     """Reconcile exact module additions without renaming existing module roots.
 
     The caller owns the existing source transaction and maintenance hold.
@@ -1332,6 +1332,7 @@ def transition_additive_modules(installed,stage,record,forward):
     if (module_inventory_digest({**untouched,**before_parts})!=record["before"]
         or module_inventory_digest({**untouched,**after_parts})!=record["after"]):
         raise ValueError("Unrelated module source changed; inspect manually")
+    if verify_only:return record
     def move(src,dst):
         if os.path.lexists(dst):raise ValueError("Unexpected module source destination")
         src.rename(dst)
@@ -1369,8 +1370,10 @@ def stage_source_transition(root,candidate):
         shutil.copytree(candidate/"source"/name,new/name)
         if source_tree_digest(new/name)!=expected:raise ValueError("Staged source changed")
         sources[name]={"previous":previous,"candidate":expected}
-    write_private_json(stage/"source-transition.json",{"format":1,"root":str(root),
-                       "candidate_sha256":digest,"sources":sources,"phase":"staged"})
+    record={"format":1,"root":str(root),"candidate_sha256":digest,"sources":sources,"phase":"staged"}
+    if "additive" in plan["configuration"]:
+        record["modules"]=stage_additive_modules(root/"modules",candidate/"source/modules",stage)
+    write_private_json(stage/"source-transition.json",record)
     return stage
 
 
@@ -1413,6 +1416,8 @@ def source_transition(root,stage,forward):
         middle=(None,row["candidate"],row["previous"])
         after=(row["candidate"],None,row["previous"])
         if (p,n,o) not in {before,middle,after}:raise ValueError("Unknown source arrangement; inspect manually")
+    if "modules" in record:
+        transition_additive_modules(root/"modules",stage,record["modules"],forward,verify_only=True)
     record["phase"]="promoting" if forward else "restoring"
     journal(stage/"source-transition.json",record)
     for name,row in record["sources"].items():
@@ -1427,6 +1432,8 @@ def source_transition(root,stage,forward):
             if old.exists():move(old,live)
         expected=row["candidate" if forward else "previous"]
         if identity(live)!=expected:raise ValueError("Source transition verification failed")
+    if "modules" in record:
+        transition_additive_modules(root/"modules",stage,record["modules"],forward)
     record["phase"]="promoted" if forward else "restored"
     journal(stage/"source-transition.json",record)
     return record
@@ -1494,6 +1501,13 @@ def container_mutation(root, candidate, image, operation):
     plan = read_json_private(candidate / "candidate.json")
     if plan["root"] != str(root) or plan["previous"]["worker"]["image"] != image:
         raise ValueError("Retained worker identity mismatch")
+    if "additive" in plan["configuration"] and operation!="restore-core":
+        # The previous worker may predate additive source support. Use only
+        # the independent updater frozen in this exact candidate instead.
+        selected=selected_browser_executor()
+        if selected is None or selected!=plan.get("updater_image"):
+            raise ValueError("Selected updater changed during additive transaction")
+        image=selected
     image_ref_matches(image, image)
     restore = operation == "restore-core"
     argv = ["run", "--rm", "--pull", "never", "--network", "none", "--read-only",
