@@ -145,7 +145,7 @@ def classify_module_scope(installed,candidate):
         if before.get(name)==row:continue
         parts=Path(name).parts
         if len(parts)>=2 and parts[0] in added:continue
-        if (len(parts)==2 and parts[0] in old_dirs and parts[1]=="README.md"
+        if (len(parts)==2 and parts[0] in old_dirs and re.fullmatch(r"[a-z][a-z0-9-]{0,63}",parts[0]) and parts[1]=="README.md"
             and not row["executable"] and not before.get(name,{}).get("executable")):
             docs.append(name)
             continue
@@ -1226,7 +1226,7 @@ def transition_additive_modules(installed,stage,record,forward):
         if not isinstance(relative,str) or kind not in {"directory","documentation"}:
             raise ValueError("Invalid additive module path")
         pattern=r"[a-z][a-z0-9-]{0,63}" if kind=="directory" else r"[a-z][a-z0-9-]{0,63}/README\.md"
-        if (not re.fullmatch(pattern,relative) or relative.startswith("community-")
+        if (not re.fullmatch(pattern,relative) or kind=="directory" and relative.startswith("community-")
             or any(relative==p or relative.startswith(p+"/") or p.startswith(relative+"/") for p in seen)
             or not isinstance(candidate,str) or not SHA.fullmatch(candidate)
             or previous is not None and (not isinstance(previous,str) or not SHA.fullmatch(previous))
