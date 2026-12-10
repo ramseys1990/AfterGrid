@@ -153,6 +153,35 @@ jobs:
                   pass
               else:
                   raise AssertionError("Bootstrap must refuse a completed installation")
+              # This fixture is the only updater writer on the disposable runner.
+              # Production handoff stays disabled until worker dispatch shares the lock.
+              iid = root / "next-id"
+              launcher.docker("build", "--target", "updater", "--label",
+                              "org.aftergrid.updater.version=1.0.1", "--iidfile", str(iid),
+                              str(launcher.ROOT / "worker"), timeout=300)
+              next_row = {"format": 1, "version": "1.0.1", "image_id": iid.read_text().strip()}
+              assert next_row["image_id"] != first["image_id"]
+              with launcher.selection_lock():
+                  try:
+                      with launcher.selection_lock():
+                          raise AssertionError("Concurrent selection lock admitted")
+                  except BlockingIOError:
+                      pass
+              try:
+                  launcher.select_verified_replacement(first, {**next_row, "version": "1.0.2"})
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Mismatched version admitted")
+              assert launcher.read_selection() == first
+              selected = launcher.select_verified_replacement(first, next_row)
+              assert selected == {**next_row, "previous": first}
+              assert launcher.identity() == selected
+              for row in (first, next_row):
+                  tag = "aftergrid-updater:retained-" + row["image_id"].split(":")[1]
+                  assert launcher.docker("image", "inspect", "--format", "{{.Id}}", tag) == row["image_id"]
+                  launcher.docker("image", "rm", tag)
+              print("Native handoff, concurrent lock refusal and previous-image retention passed.")
               launcher.docker("image", "rm", launcher.PIN)
               print("Initial selection, retention, resume and completed-install refusal passed.")
           PY
