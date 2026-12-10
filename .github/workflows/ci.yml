@@ -203,7 +203,18 @@ jobs:
                   pass
               else:
                   raise AssertionError("Removed fixture image still available")
-              assert launcher.restore_previous_selection(selected) == first
+              # Exercise the actual CLI entry point with private fixture paths,
+              # rather than invoke a different fallback implementation.
+              import contextlib, io, json, sys
+              before_argv = sys.argv
+              try:
+                  sys.argv = ["updater_launcher.py", "restore-previous"]
+                  output = io.StringIO()
+                  with contextlib.redirect_stdout(output):
+                      launcher.main()
+                  assert json.loads(output.getvalue()) == first
+              finally:
+                  sys.argv = before_argv
               assert launcher.identity() == first
               assert launcher.status()["updater"] == first
               launcher.docker("image", "rm", "aftergrid-updater:retained-" + first["image_id"].split(":")[1])
