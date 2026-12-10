@@ -14,6 +14,9 @@ SHA256=re.compile(r"[a-f0-9]{64}")
 APPROVAL_LIMIT=4096
 API_LIMIT=1024*1024
 ARCHIVE_LIMIT=128*1024*1024
+UPDATER_ARCHIVE_LIMIT=256*1024*1024
+UPDATER_PROTOCOL=1
+UPDATER_PLATFORMS={"linux/amd64","linux/arm64"}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -93,25 +96,71 @@ def approval_record(value):
     return record
 
 
-def approved_archive(row,record):
-    tag="v"+record["version"]
+def approved_asset(row,tag,name,digest,limit):
     if (not isinstance(row,dict) or row.get("tag_name")!=tag or row.get("draft") is not False or
         row.get("prerelease") is not False or not isinstance(row.get("published_at"),str) or
         not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",row["published_at"])):
         raise ValueError("Expected published stable approved release")
     rows=row.get("assets")
     if not isinstance(rows,list):raise ValueError("Missing release assets")
-    found=[asset for asset in rows if isinstance(asset,dict) and asset.get("name")=="aftergrid-source.tar.gz"]
+    found=[asset for asset in rows if isinstance(asset,dict) and asset.get("name")==name]
     if len(found)!=1:raise ValueError("Expected one reviewed source archive")
     asset=found[0]
     ident=asset.get("id")
     size=asset.get("size")
-    if (type(ident) is not int or not 0<ident<2**63 or type(size) is not int or not 0<size<=ARCHIVE_LIMIT or
-        asset.get("state")!="uploaded" or asset.get("digest")!="sha256:"+record["archive_sha256"]):
+    if (type(ident) is not int or not 0<ident<2**63 or type(size) is not int or not 0<size<=limit or
+        asset.get("state")!="uploaded" or asset.get("digest")!="sha256:"+digest):
         raise ValueError("Published archive identity differs from approval")
     # Ignore all supplied URLs; a later download must construct its own fixed
     # API asset endpoint and independently verify the complete archive bytes.
     return {"asset_id":ident,"size":size}
+
+
+def approved_archive(row,record):
+    return approved_asset(row,"v"+record["version"],"aftergrid-source.tar.gz",
+                          record["archive_sha256"],ARCHIVE_LIMIT)
+
+
+def updater_record(value):
+    """A separate approval document leaves existing core clients compatible."""
+    if (not isinstance(value,dict) or set(value)!={"format","release"} or
+        type(value["format"]) is not int or value["format"]!=1):
+        raise ValueError("Invalid updater approval document")
+    row=value["release"]
+    if row is None:return None
+    if (not isinstance(row,dict) or set(row)!={"version","commit","protocol","images"} or
+        not matches(row.get("version"),VERSION) or not matches(row.get("commit"),COMMIT) or
+        type(row.get("protocol")) is not int or row["protocol"]!=UPDATER_PROTOCOL or
+        not isinstance(row.get("images"),dict) or set(row["images"])!=UPDATER_PLATFORMS):
+        raise ValueError("Invalid approved updater identity")
+    for image in row["images"].values():
+        if (not isinstance(image,dict) or set(image)!={"archive_sha256","image_id"} or
+            not matches(image["archive_sha256"],SHA256) or
+            not matches(image["image_id"],re.compile(r"sha256:[a-f0-9]{64}"))):
+            raise ValueError("Invalid approved updater image")
+    return row
+
+
+def resolve_updater(installed,platform):
+    """Discover a newer approved updater, without downloading or activating it."""
+    current=version_key(installed)
+    if not isinstance(platform,str) or platform not in UPDATER_PLATFORMS:
+        raise ValueError("Unsupported updater platform")
+    try:
+        main=resolve_ref(fetch_json(API+"/git/ref/heads/main",APPROVAL_LIMIT),"refs/heads/main")
+        record=updater_record(fetch_json(RAW+"/"+main+"/releases/updater.json",APPROVAL_LIMIT))
+        if record is None or version_key(record["version"])<=current:return None
+        tag="updater-v"+record["version"]
+        commit=resolve_ref(fetch_json(API+"/git/ref/tags/"+tag,APPROVAL_LIMIT),"refs/tags/"+tag)
+        if commit!=record["commit"]:raise ValueError("Approved updater tag no longer matches commit")
+        image=record["images"][platform]
+        name="aftergrid-updater-"+platform.replace("/","-")+".tar.gz"
+        asset=approved_asset(fetch_json(API+"/releases/tags/"+tag,API_LIMIT),
+                             tag,name,image["archive_sha256"],UPDATER_ARCHIVE_LIMIT)
+        return {"version":record["version"],"commit":commit,"protocol":record["protocol"],
+                "platform":platform,**image,**asset,"approval_commit":main}
+    except (OSError,TransportError,UnicodeError,RecursionError,ValueError) as exc:
+        raise ValueError("Updater release approval unavailable: "+str(exc)) from exc
 
 
 def resolve(installed):
@@ -146,6 +195,27 @@ def validate_resolved(record):
     return record
 
 
+def validate_resolved_updater(record):
+    if (not isinstance(record,dict) or set(record)!={"version","commit","protocol","platform",
+        "archive_sha256","image_id","asset_id","size","approval_commit"} or
+        not matches(record.get("version"),VERSION) or not matches(record.get("commit"),COMMIT) or
+        type(record.get("protocol")) is not int or record["protocol"]!=UPDATER_PROTOCOL or
+        not isinstance(record.get("platform"),str) or record["platform"] not in UPDATER_PLATFORMS or
+        not matches(record.get("archive_sha256"),SHA256) or
+        not matches(record.get("image_id"),re.compile(r"sha256:[a-f0-9]{64}")) or
+        not matches(record.get("approval_commit"),COMMIT) or
+        type(record.get("asset_id")) is not int or not 0<record["asset_id"]<2**63 or
+        type(record.get("size")) is not int or not 0<record["size"]<=UPDATER_ARCHIVE_LIMIT):
+        raise ValueError("Invalid resolved updater identity")
+    return record
+
+
+def updater_asset_url(record):
+    validate_resolved_updater(record)
+    return ("https://github.com/"+REPOSITORY+"/releases/download/updater-v"+
+            record["version"]+"/aftergrid-updater-"+record["platform"].replace("/","-")+".tar.gz")
+
+
 def asset_url(record):
     validate_resolved(record)
     return "https://github.com/"+REPOSITORY+"/releases/download/v"+record["version"]+"/aftergrid-source.tar.gz"
@@ -174,10 +244,55 @@ class AssetRedirect(HTTPRedirectHandler):
 
 
 def download_archive(record,destination):
-    """Stream the actual published asset and reject any byte mismatch."""
+    """Stream the actual published core asset and reject any byte mismatch."""
+    return _download_verified_asset(record,destination,asset_url(record))
+
+
+def download_updater_archive(record,destination):
+    """Download only an exact resolved updater artifact; never load or execute it."""
+    return _download_verified_asset(record,destination,updater_asset_url(record))
+
+
+def normalize_updater_download(record,source,output):
+    """Recheck approved gzip bytes and rebuild a tag-free Docker archive.
+
+    source/output are seekable binary streams owned by private staging.
+    Never load the original download. Discard partial output on failure.
+    """
+    import gzip
+    import hashlib
+    import tempfile
+    try:from . import portable_image_archive
+    except ImportError:import portable_image_archive
+    validate_resolved_updater(record)
+    source.seek(0,2)
+    if source.tell()!=record["size"]:raise ValueError("Updater archive size differs from approval")
+    source.seek(0)
+    digest=hashlib.sha256()
+    while chunk:=source.read(1024*1024):digest.update(chunk)
+    if digest.hexdigest()!=record["archive_sha256"]:raise ValueError("Updater archive checksum differs from approval")
+    source.seek(0)
+    # The exact downloaded bytes are verified before expanding. Bound both
+    # gzip expansion and reconstructed layer bytes in private staging.
+    with tempfile.TemporaryFile() as raw:
+        size=0
+        try:
+            with gzip.GzipFile(fileobj=source) as decoded:
+                while chunk:=decoded.read(1024*1024):
+                    size+=len(chunk)
+                    if size>1024**3:raise ValueError("Expanded updater archive exceeds limit")
+                    raw.write(chunk)
+        except (OSError,EOFError) as exc:
+            raise ValueError("Invalid updater gzip archive") from exc
+        raw.seek(0)
+        return portable_image_archive.normalize_updater(raw,output,
+            image_id=record["image_id"],platform=record["platform"],
+            version=record["version"],protocol=record["protocol"])
+
+
+def _download_verified_asset(record,destination,origin):
     import hashlib
     from pathlib import Path
-    origin=asset_url(record)
     destination=Path(destination)
     client=build_opener(ProxyHandler({}),AssetRedirect(origin))
     req=Request(origin,headers={"Accept":"application/octet-stream","Accept-Encoding":"identity",
