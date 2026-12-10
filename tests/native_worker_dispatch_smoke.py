@@ -97,6 +97,16 @@ def publish(root,staging,version,minimum_source,updater_offer):
             shutil.copytree(root/name,source/name)
         shutil.copy2(root/"compose.yaml",source/"compose.yaml")
         (source/"core/VERSION").write_text(version+"\n")
+        # Add a reviewed optional definition without changing existing runtime
+        # files. It must be visible only after promotion, never auto-started.
+        if not (source/"modules/fixture-optional").exists():
+            optional=source/"modules/fixture-optional"
+            optional.mkdir()
+            (optional/"module.yaml").write_text(json.dumps({"id":"fixture-optional",
+                "name":"Optional fixture","category":"Knowledge","description":"Disposable acceptance only",
+                "port":None,"dependencies":[]}))
+            (optional/"compose.yaml").write_text("services: {}\n")
+        (source/"modules/maps/README.md").write_text("Disposable documentation "+version+"\n")
         archive=staging/"fixture-release.tar.gz"
         with tarfile.open(archive,"w:gz") as tar:
             for name in ("compose.yaml","core","worker","modules"):
@@ -233,7 +243,14 @@ def main(fixture):
             call(browser,"/api/admin/kopia/credentials",{})
             post_job(browser,"/api/admin/kopia/initialize",{"confirmed":True})
             apps={ident:app_identity(ident) for ident in ("kiwix","kopia")}
+            module_root_inode=(root/"modules/maps").stat().st_ino
+            config_inode=(root/"modules/maps/config.json").stat().st_ino
+            config_hash=assets.sha256_file(root/"modules/maps/config.json")
             def observe():
+                assert (root/"modules/maps").stat().st_ino==module_root_inode
+                assert (root/"modules/maps/config.json").stat().st_ino==config_inode
+                assert assets.sha256_file(root/"modules/maps/config.json")==config_hash
+                assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-fixture-optional")
                 assert apps=={ident:app_identity(ident) for ident in apps}
                 assert sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())==entries
                 assert assets.sha256_file(zim)==fixture_sha
@@ -290,6 +307,9 @@ def main(fixture):
                 assert updater_image!=prior["worker"]["image"]
                 digest=prepared["candidate"]["candidate_sha256"]
                 assert prepared["candidate"]["version"]==version
+                # The host module tree is unchanged until activation.
+                assert (root/"modules/fixture-optional").exists()==skip
+                assert (root/"modules/maps/README.md").read_text()!="Disposable documentation "+version+"\n"
                 if skip:
                     baseline=max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)
                     payload={"confirmed":True,"candidate_sha256":digest,"skip_backup":True}
@@ -309,6 +329,9 @@ def main(fixture):
                 assert assets.docker("inspect","--format","{{.Image}}",helper("apply"))==updater_image
                 assert call(browser,"/api/status")["version"]==version
                 assert update.source_version(root)==version
+                assert (root/"modules/fixture-optional/module.yaml").is_file()
+                assert (root/"modules/maps/README.md").read_text()=="Disposable documentation "+version+"\n"
+                assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-fixture-optional")
                 assert call(browser,"/api/households")["households"][0]["name"]=="Retained dispatch household"
                 assert all(update.live_core(root)[name]["image"]!=prior[name]["image"] for name in prior)
                 if skip:assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
