@@ -187,6 +187,14 @@ jobs:
                                         "reference=" + next_tag, "--format", "{{.ID}}")
               from subprocess import CalledProcessError
               try:
+                  launcher.docker("image", "inspect", next_row["image_id"])
+              except CalledProcessError:
+                  pass
+              else:
+                  # Some engines retain the untagged image. Remove only its
+                  # exact disposable identity, never the previous image.
+                  launcher.docker("image", "rm", next_row["image_id"])
+              try:
                   launcher.identity()
               except CalledProcessError:
                   pass
