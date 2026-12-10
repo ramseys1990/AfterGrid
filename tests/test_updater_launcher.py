@@ -133,3 +133,81 @@ def test_pin_repaired_from_exact_receipt(monkeypatch):
     monkeypatch.setattr(launcher, "docker", lambda *args: calls.append(args))
     launcher.pin_selection(ROW)
     assert calls == [("image", "tag", IMAGE, launcher.PIN)]
+
+
+NEW = {"format": 1, "version": "1.1.0", "image_id": "sha256:" + "b" * 64}
+
+
+def test_previous_selection_is_bounded():
+    selected = {**NEW, "previous": ROW}
+    assert launcher.parse_selection(json.dumps(selected)) == selected
+    for previous in ({**ROW, "previous": NEW}, NEW, {**ROW, "image_id": NEW["image_id"]}):
+        with pytest.raises(ValueError):
+            launcher.parse_selection(json.dumps({**NEW, "previous": previous}))
+
+
+def test_atomic_selection_checks_expected(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    launcher.write_initial_selection(ROW)
+    receipt = tmp_path / "updater-selection.json"
+    monkeypatch.setattr(launcher, "read_selection", lambda: launcher.parse_selection(receipt.read_bytes()))
+    with pytest.raises(ValueError, match="changed"):
+        launcher.replace_selection(NEW, ROW)
+    assert json.loads(receipt.read_text()) == ROW
+    selected = {**NEW, "previous": ROW}
+    launcher.replace_selection(ROW, selected)
+    assert json.loads(receipt.read_text()) == selected
+    assert receipt.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.fixture
+def handoff(monkeypatch):
+    from contextlib import nullcontext
+    calls = []
+    monkeypatch.setattr(launcher, "selection_lock", nullcontext)
+    monkeypatch.setattr(launcher, "idle_selection", lambda: calls.append("idle"))
+    monkeypatch.setattr(launcher, "read_selection", lambda: ROW)
+    monkeypatch.setattr(launcher, "verify_image", lambda row: calls.append(("verify", row)))
+    monkeypatch.setattr(launcher, "docker", lambda *args: calls.append(("probe", args)))
+    monkeypatch.setattr(launcher, "retain_exact", lambda row: calls.append(("retain", row)))
+    monkeypatch.setattr(launcher, "replace_selection", lambda a, b: calls.append(("replace", a, b)))
+    return calls
+
+
+def test_replacement_probes_and_retains_before_switch(handoff):
+    selected = {**NEW, "previous": ROW}
+    assert launcher.select_verified_replacement(ROW, NEW) == selected
+    assert handoff == ["idle", ("verify", NEW),
+                       ("probe", (*launcher.OFFLINE, NEW["image_id"], "--help")),
+                       ("retain", ROW), ("retain", NEW), ("replace", ROW, selected)]
+
+
+@pytest.mark.parametrize("stage", ["idle_selection", "verify_image", "docker", "retain_exact"])
+def test_failed_replacement_never_switches(handoff, monkeypatch, stage):
+    def fail(*args):
+        raise ValueError("fixture failure")
+    monkeypatch.setattr(launcher, stage, fail)
+    with pytest.raises(ValueError, match="fixture failure"):
+        launcher.select_verified_replacement(ROW, NEW)
+    assert not any(isinstance(call, tuple) and call[0] == "replace" for call in handoff)
+
+
+def test_downgrade_refused(handoff):
+    with pytest.raises(ValueError, match="newer"):
+        launcher.select_verified_replacement(NEW, ROW)
+    assert not handoff
+
+
+def test_active_candidate_or_executor_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "ROOT", tmp_path / "install")
+    monkeypatch.setattr(launcher, "STAGING", tmp_path)
+    candidate = tmp_path / "browser-candidate.json"
+    candidate.touch()
+    monkeypatch.setattr(launcher, "docker", lambda *args: pytest.fail("should refuse before Docker"))
+    with pytest.raises(ValueError, match="candidate"):
+        launcher.idle_selection()
+    candidate.unlink()
+    monkeypatch.setattr(launcher, "docker", lambda *args: "existing")
+    with pytest.raises(ValueError, match="executor"):
+        launcher.idle_selection()
