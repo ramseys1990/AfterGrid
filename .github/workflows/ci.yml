@@ -107,6 +107,21 @@ jobs:
               test "$actual" = "$expected"
             done
           done
+          # Exercise the host launcher against a real exact-image receipt.
+          image=$(docker image inspect aftergrid-ci-updater --format '{{.Id}}')
+          sudo python3 - "$image" <<'PY'
+          import json, sys, tempfile
+          from pathlib import Path
+          import updater_launcher as launcher
+          with tempfile.TemporaryDirectory(prefix="aftergrid-updater-selection-") as tmp:
+              launcher.STAGING = Path(tmp)
+              receipt = launcher.STAGING / "updater-selection.json"
+              expected = {"format": 1, "version": "1.0.0", "image_id": sys.argv[1]}
+              receipt.write_text(json.dumps(expected))
+              receipt.chmod(0o600)
+              assert launcher.identity() == expected
+              print("Local launcher verified the standalone updater identity without host mounts or network.")
+          PY
           docker image rm aftergrid-ci-updater
       - name: Offline startup with the bundled geographic index
         timeout-minutes: 2
