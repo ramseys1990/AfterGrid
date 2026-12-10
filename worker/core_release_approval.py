@@ -182,6 +182,52 @@ def resolve(installed):
     except (OSError,TransportError,UnicodeError,RecursionError,ValueError) as exc:
         raise ValueError("Core release approval unavailable: "+str(exc)) from exc
 
+def compatibility_record(value,core):
+    """One direct upgrade contract, bound to the exact approved core artifact."""
+    validate_resolved(core)
+    fields={"version","commit","archive_sha256","source_sha256"}
+    if (not isinstance(value,dict) or set(value)!={"format","release"}
+        or type(value["format"]) is not int or value["format"]!=1):
+        raise ValueError("Invalid core compatibility document")
+    row=value["release"]
+    if row is None:raise ValueError("No supported upgrade path published")
+    if (not isinstance(row,dict) or set(row)!={"target","minimum_source","minimum_updater","protocol"}
+        or row["target"]!={key:core[key] for key in fields}
+        or not matches(row["minimum_source"],VERSION)
+        or not matches(row["minimum_updater"],VERSION)
+        or type(row["protocol"]) is not int or row["protocol"]!=UPDATER_PROTOCOL
+        or version_key(row["minimum_source"])>=version_key(core["version"])):
+        raise ValueError("Compatibility does not match approved core release")
+    return row
+
+
+def compatible_update(core,installed,updater_version,platform):
+    """Determine the required first step without changing any local state.
+
+    The compatibility record comes from the same immutable approval commit as
+    the core offer. A newer updater is only needed when the minimum requires it.
+    No arbitrary migration graph, downgrade or alternate publisher is allowed.
+    """
+    validate_resolved(core)
+    if not isinstance(platform,str) or platform not in UPDATER_PLATFORMS:
+        raise ValueError("Unsupported updater platform")
+    current=version_key(installed)
+    selected=version_key(updater_version)
+    contract=compatibility_record(fetch_json(
+        RAW+"/"+core["approval_commit"]+"/releases/core-compatibility.json",APPROVAL_LIMIT),core)
+    if not version_key(contract["minimum_source"])<=current<version_key(core["version"]):
+        raise ValueError("Installed release is outside the supported upgrade path")
+    replacement=None
+    if selected<version_key(contract["minimum_updater"]):
+        replacement=resolve_updater(updater_version,platform)
+        if (replacement is None or replacement["approval_commit"]!=core["approval_commit"]
+            or version_key(replacement["version"])<version_key(contract["minimum_updater"])):
+            raise ValueError("Required compatible updater is not approved")
+        validate_resolved_updater(replacement)
+    return {"core":core,"minimum_source":contract["minimum_source"],
+            "minimum_updater":contract["minimum_updater"],"updater":replacement}
+
+
 def validate_resolved(record):
     if not isinstance(record,dict) or set(record)!={"version","commit","archive_sha256","source_sha256",
                                                      "asset_id","size","approval_commit"}:
