@@ -47,8 +47,9 @@ hold, missing history or mismatched image. A failed attempt remains for
 inspection; this command does not clear failed receipts. If the previous
 image is missing too, preserve the evidence and use reviewed recovery assets.
 The command is not available on old released installations and is not
-intended to repair the v1.2.1 failure. Portable package restoration of the
-independent updater still needs integrated acceptance.
+intended to repair the v1.2.1 failure. Independent updater capture and canonical replacement staging are implemented
+in the development recovery tools; full package import and disconnected
+replacement acceptance are still required.
 
 ---
 
