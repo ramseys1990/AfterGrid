@@ -2299,6 +2299,22 @@ def create_app(data_dir=None):
                     for key in ("activation_enabled","releases","release_versions","candidate","outcome","prepare_state","apply_state"):
                         if key in value:info[key]=value[key]
                     info["status_available"]=True
+                    info["notifications"]=[]
+                    rows=value.get("notifications")
+                    if isinstance(rows,list):
+                        for row in rows[:12]:
+                            if not isinstance(row,dict):continue
+                            ident,stamp,outcome=row.get("notification_id"),row.get("notification_time"),row.get("outcome")
+                            if (not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{64}",ident)
+                                or type(stamp) is not int or not 0<stamp<4102444800
+                                or not isinstance(outcome,str) or outcome not in {"promoted","rolled_back","prepare_failed","apply_failed"}):continue
+                            item={"notification_id":ident,"notification_time":stamp,"outcome":outcome}
+                            reason=row.get("reason")
+                            if outcome.endswith("_failed") and isinstance(reason,str) and reason in {
+                                "approval_changed","approval_unavailable","archive_invalid","download_failed","storage_full",
+                                "configuration_changed","staging_invalid","docker_failed","inspection_required","unknown","memory_exhausted"}:
+                                item["reason"]=reason
+                            info["notifications"].append(item)
                     for operation in ("prepare","apply"):
                         reason=value.get(operation+"_failure_reason")
                         if info.get(operation+"_state")=="failed" and isinstance(reason,str) and reason in {

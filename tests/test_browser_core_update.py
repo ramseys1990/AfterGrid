@@ -126,3 +126,28 @@ def test_browser_failure_marker_accepts_only_fixed_code():
     assert update.read_browser_failure_marker("private log\n"+prefix+"storage_full")=="storage_full"
     assert update.read_browser_failure_marker(prefix+"token=secret")=="unknown"
     assert update.read_browser_failure_marker("arbitrary private log")=="unknown"
+
+
+@pytest.mark.parametrize("outcome",["promoted","rolled_back"])
+def test_completed_update_notice_uses_retained_receipt(tmp_path,monkeypatch,outcome):
+    import hashlib
+    candidate=tmp_path/("a"*40+"-"+"b"*12)
+    candidate.mkdir()
+    update.write_private_json(candidate/"candidate.json",{"commit":"a"*40})
+    digest=hashlib.sha256((candidate/"candidate.json").read_bytes()).hexdigest()
+    update.write_private_json(candidate/"production-dispatch.json",{"format":1,"phase":outcome,"candidate_sha256":digest})
+    receipt=tmp_path/"browser-candidate.json"
+    update.write_private_json(receipt,{"candidate":candidate.name,"candidate_sha256":digest})
+    monkeypatch.setattr(update,"browser_staging",lambda:tmp_path)
+    active=update.browser_terminal_notice(candidate,digest)
+    receipt.rename(tmp_path/("browser-completed-"+digest+".json"))
+    assert update.browser_completed_notices()==[active]
+    assert active["outcome"]==outcome and active["notification_time"]>0
+    assert len(active["notification_id"])==64
+    (candidate/"candidate.json").write_text("{}")
+    assert update.browser_completed_notices()==[]
+
+
+def test_nonterminal_dispatch_is_not_a_completed_notice(tmp_path):
+    update.write_private_json(tmp_path/"production-dispatch.json",{"format":1,"phase":"starting","candidate_sha256":"a"*64})
+    assert update.browser_terminal_notice(tmp_path,"a"*64) is None

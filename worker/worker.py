@@ -1,4 +1,5 @@
 """Small, privileged Compose worker. Only reviewed manifests and fixed actions."""
+from datetime import datetime
 import http.server
 import http.cookiejar
 import base64
@@ -93,9 +94,9 @@ def core_update_request(operation, body=None):
             result=json.loads(update.assets.docker(*common,"--rm","--network","none","--entrypoint","python3",image,"/app/core_update_tools.py","--browser-status",timeout=15))
             # Inspect only our fixed executor names, never other workloads.
             for name in ("prepare","apply"):
-                ids=update.assets.docker("ps","-a","-q","--filter","name=^/aftergrid-reviewed-"+name+"$").splitlines()
+                ids=update.assets.docker("ps","-a","--no-trunc","-q","--filter","name=^/aftergrid-reviewed-"+name+"$").splitlines()
                 if ids:
-                    if len(ids)!=1 or not re.fullmatch(r"[a-f0-9]{12,64}",ids[0]):
+                    if len(ids)!=1 or not update.SHA.fullmatch(ids[0]):
                         raise ValueError("Unexpected reviewed update executor identity")
                     state=json.loads(update.assets.docker("inspect","--format","{{json .State}}",ids[0]))
                     result[name+"_state"]="running" if state.get("Running") else "failed" if state.get("ExitCode")!=0 else "finished"
@@ -107,6 +108,13 @@ def core_update_request(operation, body=None):
                                 reason=update.read_browser_failure_marker(update.assets.docker("logs","--tail","1",ids[0],timeout=3))
                             except (OSError,ValueError,subprocess.SubprocessError):pass
                         result[name+"_failure_reason"]=reason
+                        try:
+                            stamp=int(datetime.fromisoformat(state["FinishedAt"].replace("Z","+00:00")).timestamp())
+                            if stamp>0 and result.get("outcome") not in {"promoted","rolled_back"}:
+                                result.setdefault("notifications",[]).append({
+                                    "notification_id":hashlib.sha256(("core-update:"+ids[0]+":"+name+":failed").encode()).hexdigest(),
+                                    "notification_time":stamp,"outcome":name+"_failed","reason":reason})
+                        except (KeyError,ValueError,TypeError,AttributeError,OverflowError):pass
             return result
         if operation=="cleanup":
             return json.loads(update.assets.docker(*common,"--rm","--network","none",
