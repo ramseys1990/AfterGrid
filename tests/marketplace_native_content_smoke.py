@@ -160,9 +160,16 @@ def sample_attribution(fetch,start,page):
         def handle_data(self,data):
             self.text.append(data)
     base="http://127.0.0.1:18777"
+    # OPDS may point to the book root, which redirects to its main article.
+    # Use the actual local response URL as the base for relative links.
     parts=urlsplit(start).path.split("/")
-    assert len(parts)>=4 and parts[1]=="content"
-    prefix="/".join(parts[:3])+"/"
+    if len(parts)>=3 and parts[1]=="content" and parts[2]:
+        prefix="/".join(parts[:3])+"/"
+    elif len(parts)>=2 and parts[1] and parts[1] not in {"catalog","search","skin","viewer"}:
+        # Older kiwix-serve uses /<book>/<article>.
+        prefix="/"+parts[1]+"/"
+    else:
+        raise AssertionError("Unrecognized local reader path: "+start[:200])
     pending=[(start,page)]
     seen=set()
     rows=[]
@@ -175,7 +182,10 @@ def sample_attribution(fetch,start,page):
         if path in seen:continue
         seen.add(path)
         try:
-            raw=raw if raw is not None else fetch(path)
+            if raw is None:
+                path,raw=fetch(path,with_path=True)
+                if not (path==prefix.rstrip("/") or path.startswith(prefix)):
+                    continue
         except OSError:
             continue
         parser=Page()
@@ -209,10 +219,13 @@ def read_offline(content):
     proc=subprocess.Popen(["kiwix-serve","--port=18777","--library",str(content/"library.xml")],
                           cwd=content,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     try:
-        def fetch(path):
+        def fetch(path,with_path=False):
             with opener.open("http://127.0.0.1:18777"+path,timeout=5) as response:
                 assert response.status==200
-                return response.read(2*1024*1024)
+                final=urlsplit(response.geturl())
+                assert final.scheme=="http" and final.netloc=="127.0.0.1:18777"
+                raw=response.read(2*1024*1024)
+                return (final.path,raw) if with_path else raw
         for _ in range(60):
             if proc.poll() is not None:
                 raise RuntimeError("Offline Kiwix server exited: "+proc.stderr.read(2000).decode(errors="replace"))
@@ -236,11 +249,11 @@ def read_offline(content):
             assert len(links)==1, "Missing unique local reader link"
             target=urlsplit(links[0])
             assert not target.scheme and not target.netloc and target.path.startswith("/") and not target.path.startswith("//")
-            page=fetch(links[0])
+            final_path,page=fetch(links[0],with_path=True)
             assert len(page)>500 and b"<html" in page.lower(),"No article HTML from local archive"
             print("Offline article HTML served:",entry.findtext(ns+"title",""))
             if GROUP in {"preparedness-ifixit","preparedness-nhs-review"}:
-                sample_attribution(fetch,links[0],page)
+                sample_attribution(fetch,final_path,page)
         assert observed_ids==expected_ids,"Reader archive IDs differ from native library"
     finally:
         proc.terminate()
