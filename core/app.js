@@ -812,8 +812,26 @@ $("module-update-check-all").addEventListener("click",async()=>{
 let reviewedUpdate=null,coreUpdateBusy=false,coreUpdateChoice=null;
 let coreStatusRequest=null,coreStatusChecked=0,coreStatusWatch=false,coreStatusError=null;
 const coreStableVersion=/^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
+const coreFailureMessages={
+  approval_changed:"The reviewed release approval changed.",
+  approval_unavailable:"The release approval could not be verified.",
+  archive_invalid:"The release files failed integrity verification.",
+  download_failed:"The release could not be downloaded.",
+  storage_full:"The appliance ran out of storage space.",
+  memory_exhausted:"The update process ran out of memory.",
+  configuration_changed:"The installed configuration differs from the reviewed update requirements.",
+  staging_invalid:"The private update storage needs administrator inspection.",
+  docker_failed:"A required container operation failed.",
+  inspection_required:"Existing update or recovery state needs inspection."
+};
+function coreFailureMessage(r){
+  const operation=r.apply_state==="failed"?"apply":r.prepare_state==="failed"?"prepare":null;
+  if(!operation)return "";
+  const code=r[operation+"_failure_reason"];
+  return Object.hasOwn(coreFailureMessages,code)?coreFailureMessages[code]:"";
+}
 function coreUpdateStatusKey(r){
-  return JSON.stringify([r.installed_version,r.prepare_state,r.apply_state,r.outcome,r.phase,r.candidate?.candidate_sha256,r.host_reconciliation_required]);
+  return JSON.stringify([r.installed_version,r.prepare_state,r.apply_state,r.outcome,r.phase,r.candidate?.candidate_sha256,r.host_reconciliation_required,r.prepare_failure_reason,r.apply_failure_reason]);
 }
 function maybeRefreshCoreUpdate(force=false){
   if(!status?.admin||coreUpdateBusy||coreStatusRequest||$("dashboard").hidden)return;
@@ -834,6 +852,7 @@ async function readCoreUpdateStatus(automatic){
   try{
     const r=await api("/api/admin/core-update/status");
     if(!status?.admin)return;
+    if(r.status_available===false)throw Error("Local update status unavailable");
     reviewedUpdate=r;
     const key=coreUpdateStatusKey(r);
     if(coreStatusError&&automatic&&coreStatusError.key===null)coreStatusError.key=key;
@@ -889,10 +908,12 @@ async function readCoreUpdateStatus(automatic){
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
       :r.candidate?"Update ready. Select Install update to continue."
       :r.activation_enabled?(releases.length?"Choose a version to install.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
-    const shown=coreStatusError?.message||message;
+    const reason=coreFailureMessage(r);
+    const shown=reason?message+" "+reason:coreStatusError?.message||message;
     if(result.textContent!==shown)result.textContent=shown;
     setUpdateNotice("core",shown);
-  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){coreStatusWatch=true;result.textContent="Core update status unavailable. Reconnecting automatically; do not retry a possibly submitted update.";setUpdateNotice("core",result.textContent);}}
+    if(terminal||r.host_reconciliation_required||r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection")$("ag-update-notices").open=true;
+  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){coreStatusWatch=true;result.textContent="Core update status unavailable. Reconnecting automatically; do not retry a possibly submitted update.";if(!updateNotices.core)setUpdateNotice("core",result.textContent);}}
   finally{button.disabled=coreUpdateBusy;}
 }
 $("core-update-refresh").addEventListener("click",()=>refreshCoreUpdate());
