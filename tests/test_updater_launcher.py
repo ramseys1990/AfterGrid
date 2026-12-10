@@ -240,3 +240,57 @@ def test_failed_previous_recovery_leaves_receipt(handoff, monkeypatch, stage):
     with pytest.raises(ValueError, match="fixture failure"):
         launcher.restore_previous_selection(selected)
     assert not any(isinstance(call, tuple) and call[0] == "replace" for call in handoff)
+
+
+@pytest.mark.parametrize("replacement", [None, NEW])
+def test_core_handoff_uses_current_image_under_one_lock(handoff, monkeypatch, replacement):
+    from contextlib import contextmanager
+    active = False
+    commit = "c"*40
+
+    @contextmanager
+    def lock():
+        nonlocal active
+        assert not active
+        active = True
+        try:
+            yield
+        finally:
+            active = False
+
+    def docker(*args, **kwargs):
+        assert active
+        if args[-2:] == ("--stage-updater-for-core", commit):
+            assert args[-3] == IMAGE
+            assert kwargs == {"timeout": 900}
+            return json.dumps(replacement)
+        assert args == (*launcher.OFFLINE, NEW["image_id"], "--help")
+        return ""
+
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    monkeypatch.setattr(launcher, "selection_lock", lock)
+    monkeypatch.setattr(launcher, "selected_image", lambda: ROW)
+    monkeypatch.setattr(launcher, "docker", docker)
+    expected = ROW if replacement is None else {**NEW, "previous": ROW}
+    assert launcher.handoff_for_core(commit) == expected
+    changes = [call for call in handoff if isinstance(call, tuple) and call[0] == "replace"]
+    assert changes == ([] if replacement is None else [("replace", ROW, expected)])
+    assert not active
+
+
+def test_failed_core_staging_never_switches(handoff, monkeypatch):
+    monkeypatch.setattr(launcher, "directory", lambda path, **kw: path)
+    monkeypatch.setattr(launcher, "selected_image", lambda: ROW)
+    def fail(*args, **kw):
+        raise subprocess.CalledProcessError(1, args)
+    monkeypatch.setattr(launcher, "docker", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        launcher.handoff_for_core("a"*40)
+    assert handoff == ["idle"]
+
+
+@pytest.mark.parametrize("commit", ["latest", "../source", None, "a"*39])
+def test_core_handoff_rejects_non_commit_before_host_access(monkeypatch, commit):
+    monkeypatch.setattr(launcher, "directory", lambda *args, **kw: pytest.fail("unexpected host access"))
+    with pytest.raises(ValueError, match="Exact approved"):
+        launcher.handoff_for_core(commit)
