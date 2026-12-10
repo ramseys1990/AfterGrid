@@ -138,7 +138,7 @@ def test_capture_updater_selection_with_images(tmp_path,monkeypatch):
     if os.geteuid()!=0:
         pytest.skip("Root-owned launcher capture acceptance")
     monkeypatch.setattr(launcher,"selection_lock",nullcontext)
-    monkeypatch.setattr(launcher,"idle_selection",lambda:None)
+    monkeypatch.setattr(assets,"check_updater_capture_idle",lambda *args:None)
     checked=[]
     monkeypatch.setattr(assets,"verify_updater_image",lambda row:checked.append(row))
     with assets.capture_updater(root,stage,updater_staging=staging) as row:
@@ -195,3 +195,32 @@ def test_import_updater_images_not_added_to_compose_mapping(tmp_path,monkeypatch
     output=tmp_path/"overrides"
     assets.write_overrides(value,output)
     assert {p.name for p in output.iterdir()}=={"aftergrid-core.json"}
+
+
+def test_updater_capture_allows_sealed_not_active_maintenance(tmp_path,monkeypatch):
+    root=tmp_path/"root";root.mkdir()
+    staging=tmp_path/"staging";staging.mkdir()
+    marker=root/"data/core/recovery-maintenance.json"
+    marker.parent.mkdir(parents=True)
+    monkeypatch.setattr(assets,"docker",lambda *args:"")
+    marker.write_text(json.dumps({"format":1,"phase":"sealed"}));marker.chmod(0o600)
+    assets.check_updater_capture_idle(root,staging)
+    marker.write_text(json.dumps({"format":1,"phase":"updating"}))
+    with pytest.raises(ValueError,match="idle or sealed"):
+        assets.check_updater_capture_idle(root,staging)
+    marker.unlink()
+    (staging/"browser-candidate.json").touch()
+    with pytest.raises(ValueError,match="pending operation"):
+        assets.check_updater_capture_idle(root,staging)
+
+
+def test_restore_updater_never_overwrites_existing_staging(tmp_path,monkeypatch):
+    root=tmp_path/"install";root.mkdir()
+    staging=tmp_path/"staging";staging.mkdir()
+    existing=staging/"unrelated";existing.write_text("retain")
+    value={"updater":{"format":1,"version":"1.1.0","image_id":"sha256:"+"b"*64}}
+    monkeypatch.setattr(assets.os,"geteuid",lambda:0)
+    monkeypatch.setattr(assets,"local_docker",lambda:pytest.fail("must refuse before Docker"))
+    with pytest.raises(ValueError,match="Existing updater staging"):
+        assets.restore_updater_assets(tmp_path,value,root,updater_staging=staging)
+    assert existing.read_text()=="retain"
