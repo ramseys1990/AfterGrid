@@ -1,3 +1,57 @@
+# System update transition
+
+The independent updater is under development. The current published v1.3.0
+and earlier installations do not contain the complete independent launcher
+and compatibility contract. In particular, the actual published v1.2.1
+updater refuses the v1.3.0 archive because the module catalog changed.
+Do not bypass that check, edit the approval record, delete failed executor
+containers, or repeatedly attempt the same update. The specific failed
+appliance is still awaiting its own log inspection (#273).
+
+**Proposed baseline: AfterGrid v2.0.0, initially a fresh installation.**
+The major version makes the support boundary explicit. This is a proposal,
+not a published release or an authorization to reinstall an existing host.
+Before publishing, complete the independent updater, recovery package,
+native rollback and supported-release acceptance gates in ROADMAP.md.
+A fresh baseline does not prove an in-place upgrade from v1.x. Preserve
+verified backups, the existing recovery inventory and off-host copies of
+important data before considering a replacement. Use a separate installation
+for verification; keep the original intact until login, application data,
+offline content and recovery are confirmed. The matching v1.x recovery
+procedure remains available; importing a v1.x backup into v2 is not yet
+a supported cross-version migration. Do not reset the original appliance
+without explicit approval.
+
+## Local updater recovery (independent installation only)
+
+If the portal is unavailable, the root-owned launcher can inspect the
+selected image and persisted transaction receipts without the core or worker:
+
+```sh
+sudo python3 /opt/aftergrid-updates/updater_launcher.py identity
+sudo python3 /opt/aftergrid-updates/updater_launcher.py status
+```
+
+The exceptional fallback command selects only the exact retained previous
+updater already present on the local Docker engine. It does not contact the
+network, download or rebuild an image, restart applications, or roll back
+the core/database:
+
+```sh
+sudo python3 /opt/aftergrid-updates/updater_launcher.py restore-previous
+```
+
+Run this only on the installed Linux guest, not the Proxmox host. The
+command refuses an active or ambiguous candidate, executor or maintenance
+hold, missing history or mismatched image. A failed attempt remains for
+inspection; this command does not clear failed receipts. If the previous
+image is missing too, preserve the evidence and use reviewed recovery assets.
+The command is not available on old released installations and is not
+intended to repair the v1.2.1 failure. Portable package restoration of the
+independent updater still needs integrated acceptance.
+
+---
+
 # Application updates
 
 AfterGrid uses the reviewed image references in each module's Compose file. The local version report (administrator-only) displays that configured reference, the image IDs used by existing containers and the image ID currently associated with the configured reference in local Docker storage, if available. An image ID is not an application semantic version. Matching local IDs is not proof that a registry has no newer build. No registry requests are made by viewing versions.
