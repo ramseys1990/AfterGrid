@@ -201,6 +201,23 @@ jobs:
               assert (bundle / "updater/updater_launcher.py").read_bytes() == script.read_bytes()
               assert json.loads((bundle / "updater/updater-selection.json").read_text()) == selected
               print("Exact selected and retained updater recovery assets captured.")
+              # Reconstruct the launcher and selection from checksummed local
+              # assets without creating a core/worker or accessing a registry.
+              files={}
+              for path in (bundle / "updater").iterdir():
+                  files[path.relative_to(bundle).as_posix()]={"bytes":path.stat().st_size,
+                      "sha256":assets.sha256_file(path)}
+              restored=root/"restored-updater"
+              value={"updater":selected,"platform":assets.local_docker(),"files":files}
+              assert assets.restore_updater_assets(bundle,value,launcher.ROOT,updater_staging=restored)
+              original_staging=launcher.STAGING
+              try:
+                  launcher.STAGING=restored
+                  assert launcher.identity()==selected
+                  assert launcher.status()["updater"]==selected
+              finally:
+                  launcher.STAGING=original_staging
+              print("Verified local updater assets restored without core or worker.")
               # Simulate loss of only the newly selected disposable image.
               next_tag = "aftergrid-updater:retained-" + next_row["image_id"].split(":")[1]
               launcher.docker("image", "rm", next_tag)
