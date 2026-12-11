@@ -36,7 +36,10 @@ def main(folder):
     assets.local_docker()
     if assets.docker("ps","--all","--quiet") or assets.docker("image","ls","--all","--quiet"):
         raise RuntimeError("Replacement daemon must start empty; no pruning permitted")
-    root=Path("/tmp/aftergrid-disconnected-target")
+    value=assets.verify(package/"assets")
+    independent="updater" in value
+    root=Path("/opt/aftergrid") if independent else Path("/tmp/aftergrid-disconnected-target")
+    if independent:root.parent.mkdir(exist_ok=True)
     if root.exists():raise RuntimeError("Replacement root must not exist")
     packed=recover.verify_package(package)
     assert packed["selected"]==["kiwix"] and packed["omitted_captured"]==["tailscale"]
@@ -45,6 +48,20 @@ def main(folder):
     # Actual native Docker archive load; no patched import or preloaded images.
     report=recover.restore_package(root,package,fixture["repository_password"])
     assert report["guarded"] and report["repository_readonly"] and not report["complete_recovery"]
+    if independent:
+        import updater_launcher as launcher
+        expected=value["updater"]
+        assert launcher.identity()==expected
+        assert launcher.status()["updater"]==expected
+        assert (launcher.STAGING/"updater_launcher.py").read_bytes()==(package/"assets/updater/updater_launcher.py").read_bytes()
+        assert json.loads((launcher.STAGING/"updater-selection.json").read_text())==expected
+        for row in assets.updater_image_rows(expected):
+            assets.verify_updater_image(row)
+            tag="aftergrid-updater:retained-"+row["image_id"].split(":")[1]
+            assert json.loads(assets.docker("image","inspect","--format","{{json .Id}}",tag))==row["image_id"]
+        assert not assets.docker("ps","-aq","--filter","name=^/aftergrid-reviewed-handoff$")
+        print("Disconnected empty-daemon updater archive import, selection and offline status passed.",flush=True)
+
     fresh=client()
     status=call(fresh,"/api/status")
     assert status["recovery_core_only"] and not status["admin"] and not status["recovery_maintenance"]
