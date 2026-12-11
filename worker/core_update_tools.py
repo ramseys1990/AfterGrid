@@ -169,17 +169,79 @@ def classify_module_scope(installed,candidate):
             "added_modules":sorted(added),"documentation":sorted(docs)}
 
 
-def check_scope(root,candidate,*,allow_additive=False):
-    # Compose topology and installed runtime definitions remain strict.
+def classify_compose_scope(installed,candidate):
+    """First bounded structural slice: existing core/worker health timing.
+
+    Match only the reviewed Compose layout. All other bytes, including
+    service topology, commands, mounts, networks and environment, remain
+    identical. No YAML loader, interpolation, Docker or host mutation here.
+    """
+    paths=(Path(installed),Path(candidate))
+    for path in paths:
+        if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=FILE_LIMIT:
+            raise ValueError("Invalid structural Compose source")
+    before,after=(p.read_bytes() for p in paths)
+    if before==after:return {"kind":"unchanged","healthcheck":{}}
+    def scan(raw):
+        lines=raw.decode("utf-8").splitlines(keepends=True)
+        section=service=field=None
+        found={}
+        normalized=[]
+        for line in lines:
+            # The stable source uses plain LF and exact indentation. Refuse
+            # ambiguous syntax rather than approximate arbitrary YAML.
+            if not line.endswith("\n") or "\r" in line or "\t" in line:
+                raise ValueError("Unsupported structural Compose layout")
+            if re.fullmatch(r"[a-z_]+:\n",line):
+                section=line[:-2];service=field=None
+            elif line and not line[0].isspace():
+                section=service=field=None
+            elif section=="services":
+                m=re.fullmatch(r"  ([a-z][a-z0-9_-]*):\n",line)
+                if m:
+                    service=m[1];field=None
+                else:
+                    m=re.match(r"    ([a-z_]+):",line)
+                    if m:field=m[1]
+            m=re.fullmatch(r"      (interval|timeout|retries|start_period): (0|[1-9][0-9]{0,2})(s?)\n",line)
+            if section=="services" and service in {"core","worker"} and field=="healthcheck" and m:
+                key=(service,m[1])
+                n=int(m[2])
+                bounds={"interval":(2,30),"timeout":(1,15),"retries":(1,15),"start_period":(0,60)}
+                low,high=bounds[m[1]]
+                if key in found or not low<=n<=high or (m[3]=="" if m[1]!="retries" else m[3]!=""):
+                    raise ValueError("Unsupported healthcheck timing")
+                found[key]=m[2]+m[3]
+                normalized.append("      "+m[1]+": <reviewed-timing>\n")
+            else:normalized.append(line)
+        for name in ("core","worker"):
+            if not {(name,k) for k in ("interval","timeout","retries")}<=found.keys():
+                raise ValueError("Missing existing core healthcheck timing")
+        return "".join(normalized),found
+    left,old=scan(before)
+    right,new=scan(after)
+    if left!=right or old.keys()!=new.keys():
+        raise ValueError("Compose topology or runtime changes require a separately reviewed upgrade")
+    changes={}
+    for (name,key),value in new.items():
+        if old[(name,key)]!=value:
+            changes.setdefault(name,{})[key]={"previous":old[(name,key)],"candidate":value}
+    if not changes:raise ValueError("Unknown Compose change")
+    return {"kind":"healthcheck-timing","healthcheck":changes}
+
+
+def check_scope(root,candidate,*,allow_additive=False,allow_structural=False):
     for path in (root/"compose.yaml",root/".env"):
         if path.is_symlink() or not path.is_file():raise ValueError("Invalid installed configuration")
-    if (root/"compose.yaml").read_bytes()!=(candidate/"compose.yaml").read_bytes():
-        raise ValueError("Compose changes require a separately reviewed upgrade")
     installed=tree_hashes(root/"modules")
     proposed=tree_hashes(candidate/"modules")
     def digest(rows):return hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
     config={"compose_sha256":assets.sha256_file(root/"compose.yaml"),
             "env_sha256":assets.sha256_file(root/".env"),"modules_sha256":digest(installed)}
+    if (root/"compose.yaml").read_bytes()!=(candidate/"compose.yaml").read_bytes():
+        if not allow_structural:raise ValueError("Compose changes require a separately reviewed upgrade")
+        config["structural"]=classify_compose_scope(root/"compose.yaml",candidate/"compose.yaml")
+        config["candidate_compose_sha256"]=assets.sha256_file(candidate/"compose.yaml")
     if installed!=proposed:
         if not allow_additive:raise ValueError("Module changes require a separately reviewed upgrade")
         config["additive"]=classify_module_scope(root/"modules",candidate/"modules")
@@ -191,14 +253,15 @@ def check_plan_scope(root,candidate,plan,*,promoted=False):
     """Check the exact prepared before/after configuration, not just similarity."""
     expected=plan["configuration"]
     source=candidate/"source"
-    if "additive" not in expected:
+    if promoted and ("additive" in expected or "structural" in expected):
         actual=check_scope(root,source)
-    elif promoted:
-        actual=check_scope(root,source)
-        expected={key:expected[key] for key in ("compose_sha256","env_sha256","modules_sha256")}
-        expected["modules_sha256"]=plan["configuration"]["candidate_modules_sha256"]
+        expected={key:expected.get("candidate_"+key,expected[key])
+                  for key in ("compose_sha256","env_sha256","modules_sha256")}
+    elif "additive" in expected or "structural" in expected:
+        actual=check_scope(root,source,allow_additive="additive" in expected,
+                           allow_structural="structural" in expected)
     else:
-        actual=check_scope(root,source,allow_additive=True)
+        actual=check_scope(root,source)
     return actual==expected
 
 
@@ -288,9 +351,11 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
             raise ValueError("Candidate source version differs from reviewed release")
         allow_additive=False
         updater_image=None
-        if tree_hashes(root/"modules")!=tree_hashes(source/"modules") and future_approval is not None:
+        scope_changed=(tree_hashes(root/"modules")!=tree_hashes(source/"modules") or
+                       (root/"compose.yaml").read_bytes()!=(source/"compose.yaml").read_bytes())
+        if scope_changed and future_approval is not None:
             # Only the independent, compatibility-aware published path may
-            # admit additive source. A local archive or legacy client cannot.
+            # admit changed source scope. A local archive or legacy client cannot.
             updater_image=selected_browser_executor()
             if updater_image is not None:
                 version=assets.docker("image","inspect","--format",
@@ -298,7 +363,7 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
                 contract=release_approval.compatible_update(future_approval,installed_release_version(root),version,platform)
                 if contract["updater"] is not None:raise ValueError("Required updater must be selected first")
                 allow_additive=True
-        before=check_scope(root,source,allow_additive=True) if allow_additive else check_scope(root,source)
+        before=check_scope(root,source,allow_additive=True,allow_structural=True) if allow_additive else check_scope(root,source)
         source_digest=candidate_source_digest(source)
         if future_approval is not None and source_digest!=future_approval["source_sha256"]:
             raise ValueError("Candidate source digest differs from approved release")
@@ -307,13 +372,13 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
         browser_log_step("images_built")
         if candidate_source_digest(source)!=source_digest:
             raise ValueError("Candidate source changed during build")
-        if live_core(root)!=prior or (check_scope(root,source,allow_additive=True) if allow_additive else check_scope(root,source))!=before or assets.local_docker()!=platform:
+        if live_core(root)!=prior or (check_scope(root,source,allow_additive=True,allow_structural=True) if allow_additive else check_scope(root,source))!=before or assets.local_docker()!=platform:
             raise ValueError("Installed core changed during preparation")
         plan={"format":1,"commit":commit,"archive_sha256":checksum,"platform":platform,
               "root":str(root),"previous":prior,"candidate":candidate,"configuration":before,
               "source_sha256":source_digest,"prepared_at":int(time.time()),"activated":False,"rollback_ready":False}
         if future_approval is not None:plan["future_approval"]=future_approval
-        if "additive" in before:plan["updater_image"]=updater_image
+        if "additive" in before or "structural" in before:plan["updater_image"]=updater_image
         write_private_json(stage/"candidate.json",plan)
         stage.rename(destination)
         sync_directory(staging)
@@ -1034,11 +1099,18 @@ def trial_replacement(root,candidate,plan,retained,probe):
                                         ("worker","jobs.sqlite3",{"jobs","sharing","batches"})):
             unpack_checkpoint(candidate/"checkpoint"/(service+".tar"),candidate/(service+"-trial"),
                               checkpoint["archives"][service],database,tables)
-        write_private_json(override,{"services":{
+        trial_config={"services":{
             service:{"image":plan["candidate"][service]["tag"],"pull_policy":"never","volumes":[
                 {"type":"bind","source":str(candidate/(service+"-trial")),
                  "target":"/data" if service=="core" else "/worker-state","bind":{"create_host_path":False}}]}
-            for service in ("core","worker")}})
+            for service in ("core","worker")}}
+        # Merge only the reviewed timing keys into the existing isolated
+        # trial. Canonical Compose is not changed until promotion.
+        for service,changes in plan["configuration"].get("structural",{}).get("healthcheck",{}).items():
+            trial_config["services"][service]["healthcheck"]={
+                key:int(row["candidate"]) if key=="retries" else row["candidate"]
+                for key,row in changes.items()}
+        write_private_json(override,trial_config)
         config=json.loads(scoped_compose(root,"config","--format","json",override=override))
         if set(config["services"])!={"core","worker"}:raise ValueError("Unexpected trial configuration")
         for service,target in (("core","/data"),("worker","/worker-state")):
@@ -1350,6 +1422,43 @@ def transition_additive_modules(installed,stage,record,forward,*,verify_only=Fal
     return record
 
 
+def compose_transition(root,stage,record,forward,*,verify_only=False):
+    """Reconcile the exact reviewed Compose file in the existing journal."""
+    if (not isinstance(record,dict) or set(record)!={"previous","candidate"} or
+        any(not isinstance(v,str) or not SHA.fullmatch(v) for v in record.values()) or
+        record["previous"]==record["candidate"]):
+        raise ValueError("Invalid Compose transition identity")
+    live,new,old=(root/"compose.yaml",stage/"new/compose.yaml",stage/"old/compose.yaml")
+    def identity(path):
+        if not os.path.lexists(path):return None
+        if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=FILE_LIMIT:
+            raise ValueError("Invalid Compose transition file")
+        return assets.sha256_file(path)
+    p,n,o=map(identity,(live,new,old))
+    previous,candidate=record["previous"],record["candidate"]
+    if (p,n,o) not in {(previous,candidate,None),(None,candidate,previous),(candidate,None,previous)}:
+        raise ValueError("Unknown Compose arrangement; inspect manually")
+    # Reclassify the exact retained source files on every reconciliation.
+    left=old if o==previous else live
+    right=new if n==candidate else live
+    classify_compose_scope(left,right)
+    if verify_only:return record
+    def move(src,dst):
+        if os.path.lexists(dst):raise ValueError("Unexpected Compose destination")
+        src.rename(dst)
+        sync_directory(src.parent)
+        sync_directory(dst.parent)
+    if forward:
+        if not old.exists():move(live,old)
+        if not live.exists():move(new,live)
+    else:
+        if old.exists() and live.exists():move(live,new)
+        if old.exists():move(old,live)
+    if identity(live)!=(candidate if forward else previous):
+        raise ValueError("Compose transition verification failed")
+    return record
+
+
 def stage_source_transition(root,candidate):
     """Prepare same-filesystem source moves. Never stage runtime data."""
     plan=read_json_private(candidate/"candidate.json")
@@ -1373,6 +1482,11 @@ def stage_source_transition(root,candidate):
     record={"format":1,"root":str(root),"candidate_sha256":digest,"sources":sources,"phase":"staged"}
     if "additive" in plan["configuration"]:
         record["modules"]=stage_additive_modules(root/"modules",candidate/"source/modules",stage)
+    if "structural" in plan["configuration"]:
+        shutil.copy2(candidate/"source/compose.yaml",new/"compose.yaml")
+        record["compose"]={"previous":plan["configuration"]["compose_sha256"],
+                           "candidate":plan["configuration"]["candidate_compose_sha256"]}
+        compose_transition(root,stage,record["compose"],True,verify_only=True)
     write_private_json(stage/"source-transition.json",record)
     return stage
 
@@ -1418,6 +1532,8 @@ def source_transition(root,stage,forward):
         if (p,n,o) not in {before,middle,after}:raise ValueError("Unknown source arrangement; inspect manually")
     if "modules" in record:
         transition_additive_modules(root/"modules",stage,record["modules"],forward,verify_only=True)
+    if "compose" in record:
+        compose_transition(root,stage,record["compose"],forward,verify_only=True)
     record["phase"]="promoting" if forward else "restoring"
     journal(stage/"source-transition.json",record)
     for name,row in record["sources"].items():
@@ -1434,6 +1550,8 @@ def source_transition(root,stage,forward):
         if identity(live)!=expected:raise ValueError("Source transition verification failed")
     if "modules" in record:
         transition_additive_modules(root/"modules",stage,record["modules"],forward)
+    if "compose" in record:
+        compose_transition(root,stage,record["compose"],forward)
     record["phase"]="promoted" if forward else "restored"
     journal(stage/"source-transition.json",record)
     return record
@@ -1501,12 +1619,12 @@ def container_mutation(root, candidate, image, operation):
     plan = read_json_private(candidate / "candidate.json")
     if plan["root"] != str(root) or plan["previous"]["worker"]["image"] != image:
         raise ValueError("Retained worker identity mismatch")
-    if "additive" in plan["configuration"] and operation!="restore-core":
-        # The previous worker may predate additive source support. Use only
+    if ("additive" in plan["configuration"] or "structural" in plan["configuration"]) and operation!="restore-core":
+        # The previous worker may predate changed source-scope support. Use only
         # the independent updater frozen in this exact candidate instead.
         selected=selected_browser_executor()
         if selected is None or selected!=plan.get("updater_image"):
-            raise ValueError("Selected updater changed during additive transaction")
+            raise ValueError("Selected updater changed during source transaction")
         image=selected
     image_ref_matches(image, image)
     restore = operation == "restore-core"
@@ -1845,6 +1963,7 @@ def finish_disposable_promotion(root,candidate,*,production=False,detached=False
     expected=plan["candidate"] if promoted else retained["previous"]
     if any(actual[name]["image"]!=expected[name]["image"] for name in expected):
         raise ValueError("Running images do not match terminal outcome")
+    verify_structural_health(actual,plan,promoted=promoted)
     marker=root/"data/core/recovery-maintenance.json"
     seal=read_json_private(marker,8192)
     if seal.get("phase")!="updating" or seal.get("candidate_sha256")!=digest:
@@ -1935,6 +2054,23 @@ with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as con:
 """
 
 
+def verify_structural_health(actual,plan,*,promoted):
+    """Check actual Docker timing, not merely the Compose source."""
+    changes=plan["configuration"].get("structural",{}).get("healthcheck",{})
+    fields={"interval":"Interval","timeout":"Timeout","retries":"Retries","start_period":"StartPeriod"}
+    for service,timing in changes.items():
+        live=json.loads(assets.docker("container","inspect","--format","{{json .Config.Healthcheck}}",
+                                      actual[service]["container"]))
+        if not isinstance(live,dict):raise ValueError("Missing reviewed core healthcheck")
+        for key,row in timing.items():
+            value=row["candidate" if promoted else "previous"]
+            expected=int(value) if key=="retries" else int(value[:-1])*10**9
+            # Docker can omit a zero start period from its JSON response.
+            got=live.get(fields[key],0 if key=="start_period" else None)
+            if type(got) is not int or got!=expected:
+                raise ValueError("Running healthcheck differs from reviewed Compose timing")
+
+
 def probe_reviewed_update(root,candidate,images,override=None):
     actual=live_core(root,override)
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
@@ -1945,6 +2081,7 @@ def probe_reviewed_update(root,candidate,images,override=None):
                       PRODUCTION_PROBE,name,digest,timeout=45)
     if live_core(root,override)!=actual:
         raise ValueError("Candidate container identity changed")
+    verify_structural_health(actual,read_json_private(candidate/"candidate.json"),promoted=True)
 
 
 def execute_reviewed_update(root,candidate,expected_digest,*,detached=False):
@@ -2399,6 +2536,7 @@ def browser_cleanup(digest):
     images=plan["candidate"] if promoted else plan["previous"]
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
         raise ValueError("Running images differ from terminal outcome")
+    verify_structural_health(actual,plan,promoted=promoted)
     if read_json_private(marker,8192)!=seal:raise ValueError("Maintenance changed")
     # Selection is frozen by the shared lock, executor names, active receipt
     # and maintenance hold. Older installations have no selection receipt.
