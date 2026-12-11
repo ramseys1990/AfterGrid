@@ -391,3 +391,29 @@ def test_local_recovery_refuses_ambiguous_transaction(monkeypatch,capsys):
         launcher.main()
     assert exc.value.code==1
     assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("error,expected", [
+    (ValueError("Invalid local updater directory"), "Invalid local updater directory"),
+    (ValueError("private fixture text"), "ValueError"),
+    (subprocess.CalledProcessError(1, [
+        "docker", "--host", "unix:///var/run/docker.sock", "build", "private fixture text"
+    ], stderr="private fixture text"), "Docker updater build failed"),
+])
+def test_bootstrap_cli_reports_safe_failure(monkeypatch, capsys, error, expected):
+    import sys
+    monkeypatch.setattr(sys, "argv", ["updater_launcher.py", "bootstrap"])
+    monkeypatch.setattr(launcher.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)
+
+    def fail():
+        raise error
+
+    monkeypatch.setattr(launcher, "bootstrap", fail)
+    with pytest.raises(SystemExit) as result:
+        launcher.main()
+    assert result.value.code == 1
+    output = capsys.readouterr()
+    assert expected in output.err
+    assert "private fixture text" not in output.err
+    assert not output.out

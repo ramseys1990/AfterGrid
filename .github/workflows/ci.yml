@@ -3,6 +3,83 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  fresh-baseline:
+    # Use a separate hosted guest so the actual installer sees an empty
+    # canonical installation path and Docker engine, not a staged fixture.
+    if: >-
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/updates/baseline-'))) ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'updates/baseline-') && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install exact source and finish browser setup
+        env:
+          HOSTED: ${{ runner.environment }}
+          REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$HOSTED" = github-hosted
+          # Main needs fresh baseline evidence before its first v2 release.
+          # Do not repeat the extra install job for unrelated release versions.
+          if [[ "$REF" == refs/heads/main && "$(cat core/VERSION)" != 2.0.0 ]]; then
+            echo "Fresh independent baseline not selected"; exit 0
+          fi
+          test ! -e /opt/aftergrid
+          test ! -e /opt/aftergrid-updates
+          test -z "$(docker ps -aq)"
+          commit=$(git rev-parse HEAD)
+          umask 077
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          # Do not upload the one-time setup token printed by the installer.
+          if ! sudo env AFTERGRID_REF="$commit" AFTERGRID_BIND=127.0.0.1 AFTERGRID_PORT=8080 bash install.sh >"$log" 2>&1; then
+            grep -v -Ei 'setup token|password|secret' "$log" | tail -60 || true
+            # Only inspect fixed directory metadata; never print configuration or token contents.
+            for dir in /opt/aftergrid /opt/aftergrid-updates /opt/aftergrid/worker; do
+              sudo stat -c '%n: owner=%u mode=%a type=%F' "$dir" || true
+              if [[ "$(sudo realpath -e "$dir" 2>/dev/null || true)" == "$dir" ]]; then
+                echo "$dir: canonical path"
+              else
+                echo "$dir: noncanonical or missing"
+              fi
+            done
+            exit 1
+          fi
+          sudo env PYTHONDONTWRITEBYTECODE=1 python3 - "$PWD" <<'PY'
+          import json
+          from pathlib import Path
+          import secrets
+          import subprocess
+          import sys
+          source=Path(sys.argv[1])
+          sys.path.insert(0,str(source/"tests"))
+          from recovery_core_smoke import call, client
+          import core_update as update
+          root=Path("/opt/aftergrid")
+          staging=Path("/opt/aftergrid-updates")
+          assert update.candidate_source_digest(root)==update.candidate_source_digest(source)
+          assert (staging/"updater_launcher.py").read_bytes()==(source/"updater_launcher.py").read_bytes()
+          assert not (root/".install-pending").exists()
+          def docker(*args):
+              return subprocess.check_output(["docker",*args],text=True).strip()
+          identity=json.loads(subprocess.check_output(["python3",str(staging/"updater_launcher.py"),"identity"],text=True))
+          assert identity["image_id"]==docker("image","inspect","--format","{{.Id}}",identity["image_id"])
+          browser=client()
+          token=(root/"data/core/setup-token").read_text().strip()
+          creds={"username":"admin","password":secrets.token_hex(24)}
+          call(browser,"/api/setup",{**creds,"token":token,"server_name":"Fresh baseline acceptance"},201)
+          call(browser,"/api/admin/first-run",{"modules":[]},202)
+          assert call(browser,"/api/status")["version"]==(source/"core/VERSION").read_text().strip()
+          rows=docker("ps","-a","--format",'{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}').splitlines()
+          assert sorted(rows)==["aftergrid-core|core","aftergrid-core|worker"],rows
+          assert len(docker("ps","-q").splitlines())==2
+          print("Exact-source fresh install, independent updater identity and core-only browser setup passed.")
+          PY
   test:
     runs-on: ubuntu-24.04
     steps:
