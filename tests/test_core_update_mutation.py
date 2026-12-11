@@ -88,11 +88,12 @@ def test_helper_failure_reports_bounded_stderr(mutation_scope, monkeypatch):
 
 
 
+@pytest.mark.parametrize("scope", ["additive","structural"])
 @pytest.mark.parametrize("operation", ["stage","promote-source","restore-source","restore-core"])
-def test_additive_helpers_use_frozen_updater_for_source_only(mutation_scope,monkeypatch,operation):
+def test_changed_scope_helpers_use_frozen_updater_for_source_only(mutation_scope,monkeypatch,operation,scope):
     root,candidate,plan=mutation_scope
     selected="sha256:"+"b"*64
-    plan["configuration"]["additive"]={"kind":"additive","added_modules":["fixture"],"documentation":[]}
+    plan["configuration"][scope]={"kind":"additive","added_modules":["fixture"],"documentation":[]} if scope=="additive" else {"kind":"healthcheck-timing","healthcheck":{}}
     plan["updater_image"]=selected
     monkeypatch.setattr(update,"selected_browser_executor",lambda:selected)
     commands=[]
@@ -105,9 +106,10 @@ def test_additive_helpers_use_frozen_updater_for_source_only(mutation_scope,monk
     assert commands[-1][commands[-1].index("--entrypoint")+2]==expected
 
 
-def test_additive_helper_refuses_changed_updater(mutation_scope,monkeypatch):
+@pytest.mark.parametrize("scope", ["additive","structural"])
+def test_changed_scope_helper_refuses_changed_updater(mutation_scope,monkeypatch,scope):
     root,candidate,plan=mutation_scope
-    plan["configuration"]["additive"]={}
+    plan["configuration"][scope]={}
     plan["updater_image"]="sha256:"+"b"*64
     monkeypatch.setattr(update,"selected_browser_executor",lambda:"sha256:"+"c"*64)
     monkeypatch.setattr(update.assets,"docker",lambda *a,**kw:pytest.fail("Unexpected Docker mutation"))

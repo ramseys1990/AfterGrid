@@ -292,7 +292,8 @@ def test_trial_returns_to_previous_on_probe_failure(tmp_path,monkeypatch):
     monkeypatch.setattr(update,"replace_core",replace)
     def fail():raise RuntimeError("candidate probe failed")
     with pytest.raises(RuntimeError,match="probe failed"):
-        update.trial_replacement(root,candidate,{"previous":prior,"candidate":images},
+        update.trial_replacement(root,candidate,{"previous":prior,"candidate":images,
+                                 "configuration":{"compose_sha256":"1"*64,"env_sha256":"2"*64,"modules_sha256":"3"*64}},
                                  {"previous":prior,"candidate_sha256":"b"*64},fail)
     report=json.loads((candidate/"activation.json").read_text())
     assert report["phase"]=="returned_to_previous" and not report["trial_verified"]
