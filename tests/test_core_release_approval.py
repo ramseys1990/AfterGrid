@@ -20,6 +20,7 @@ def responses(monkeypatch):
     data={
         approval.API+"/git/ref/heads/main":ref("refs/heads/main",MAIN),
         approval.RAW+"/"+MAIN+"/releases/core-update.json":{"format":1,"release":dict(RECORD)},
+        approval.RAW+"/"+MAIN+"/releases/core-update-independent.json":{"format":1,"release":None},
         approval.API+"/git/ref/tags/"+TAG:ref("refs/tags/"+TAG,COMMIT),
         approval.API+"/releases/tags/"+TAG:release(),
     }
@@ -35,7 +36,7 @@ def test_exact_newer_release_and_fixed_origin(responses):
     data,calls=responses
     result=approval.resolve("1.9.0")
     assert result=={**RECORD,"asset_id":1234,"size":123456,"approval_commit":MAIN}
-    assert calls==list(data)
+    assert calls==[url for url in data if not url.endswith("core-update-independent.json")]
 
 @pytest.mark.parametrize("installed",["1.10.0","1.11.0-dev","2.0.0"])
 def test_no_downgrade_or_noop(responses,installed):
@@ -125,3 +126,42 @@ def test_archive_redirect_cannot_chain():
     assert handler.redirect_request(Request(origin),None,302,"Found",{},target).full_url==target
     with pytest.raises(ValueError,match="redirect"):
         handler.redirect_request(Request(target),None,302,"Found",{},target)
+
+
+@pytest.mark.parametrize("installed",["2.0.0","2.0.0-dev","2.5.0","3.0.0"])
+def test_independent_baseline_never_reads_legacy_offer(responses,installed):
+    _,calls=responses
+    assert approval.resolve(installed) is None
+    assert calls==[approval.API+"/git/ref/heads/main",
+                   approval.RAW+"/"+MAIN+"/releases/core-update-independent.json"]
+
+
+def test_legacy_clients_keep_existing_offer(responses):
+    data,calls=responses
+    data[approval.RAW+"/"+MAIN+"/releases/core-update-independent.json"]["release"]={**RECORD,"version":"2.1.0"}
+    assert approval.resolve("1.2.1")["version"]==RECORD["version"]
+    assert not any(url.endswith("core-update-independent.json") for url in calls)
+
+
+@pytest.mark.parametrize("installed,path,offered",[
+    ("1.3.0","core-update.json","2.0.0"),
+    ("2.0.0","core-update-independent.json","1.3.0"),
+])
+def test_cross_boundary_offer_refused_before_tag_lookup(responses,installed,path,offered):
+    data,calls=responses
+    data[approval.RAW+"/"+MAIN+"/releases/"+path]["release"]={**RECORD,"version":offered}
+    with pytest.raises(ValueError,match="crosses the independent"):
+        approval.resolve(installed)
+    assert len(calls)==2
+
+
+@pytest.mark.parametrize("installed",["2.0.0","2.0.1","2.1.0"])
+def test_direct_or_skipped_independent_release_offer(responses,installed):
+    data,calls=responses
+    record={**RECORD,"version":"2.2.0"}
+    tag="v"+record["version"]
+    data[approval.RAW+"/"+MAIN+"/releases/core-update-independent.json"]["release"]=record
+    data[approval.API+"/git/ref/tags/"+tag]=ref("refs/tags/"+tag,COMMIT)
+    data[approval.API+"/releases/tags/"+tag]={**release(),"tag_name":tag}
+    assert approval.resolve(installed)=={**record,"asset_id":1234,"size":123456,"approval_commit":MAIN}
+    assert not any(url.endswith("/core-update.json") for url in calls)
