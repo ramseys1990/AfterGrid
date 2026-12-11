@@ -210,6 +210,10 @@ mkdir "$tmp/source"
 # but never inherit group/other write access into the trusted source tree.
 # Keep the private staging directory and all later secret writes at umask 077.
 (umask 022; tar --no-same-owner --no-same-permissions -xzf "$tmp/source.tar.gz" --strip-components=1 -C "$tmp/source")
+# Some archive extraction environments still retain group-writable modes.
+# Normalize the newly downloaded source only, before creating any user data.
+# Preserve executable bits and do not relax the updater's ownership checks.
+chmod -R go-w -- "$tmp/source"
 [[ -f "$tmp/source/compose.yaml" && -f "$tmp/source/core/Dockerfile" && -f "$tmp/source/updater_launcher.py" ]] || die "Incomplete source archive."
 destination=$ROOT
 ROOT="$tmp/source"
