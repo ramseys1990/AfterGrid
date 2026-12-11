@@ -356,3 +356,38 @@ def test_failed_detached_staging_does_not_launch_prepare(monkeypatch):
     monkeypatch.setattr(launcher, "docker", docker)
     with pytest.raises(ValueError, match="fixture rejection"):
         launcher.prepare_for_core(commit)
+
+
+def test_local_recovery_command_needs_no_running_core_or_current_image(monkeypatch,capsys):
+    import sys
+    selected={**NEW,"previous":ROW}
+    calls=[]
+    monkeypatch.setattr(sys,"argv",["updater_launcher.py","restore-previous"])
+    monkeypatch.setattr(launcher.os,"geteuid",lambda:0)
+    monkeypatch.setattr(launcher.shutil,"which",lambda name:None)
+    monkeypatch.setattr(launcher,"read_selection",lambda:selected)
+    def restore(expected):
+        assert expected==selected
+        calls.append(expected)
+        return ROW
+    monkeypatch.setattr(launcher,"restore_previous_selection",restore)
+    monkeypatch.setattr(launcher,"selected_image",lambda:pytest.fail("Current image not needed"))
+    launcher.main()
+    assert calls==[selected]
+    assert json.loads(capsys.readouterr().out)==ROW
+
+
+def test_local_recovery_refuses_ambiguous_transaction(monkeypatch,capsys):
+    import sys
+    selected={**NEW,"previous":ROW}
+    monkeypatch.setattr(sys,"argv",["updater_launcher.py","restore-previous"])
+    monkeypatch.setattr(launcher.os,"geteuid",lambda:0)
+    monkeypatch.setattr(launcher.shutil,"which",lambda name:None)
+    monkeypatch.setattr(launcher,"read_selection",lambda:selected)
+    def refuse(expected):
+        raise ValueError("Existing update executor requires inspection")
+    monkeypatch.setattr(launcher,"restore_previous_selection",refuse)
+    with pytest.raises(SystemExit) as exc:
+        launcher.main()
+    assert exc.value.code==1
+    assert not capsys.readouterr().out

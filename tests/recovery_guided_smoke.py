@@ -279,7 +279,10 @@ def main(fixture,exported=None):
         root=tmp/"replacement"
         original.mkdir(mode=0o700)
         for name in assets.SOURCE_DIRS:shutil.copytree(original_source/name,original/name)
-        for name in assets.TOP_FILES:
+        # This fixture exercises the pre-independent recovery path. The
+        # separate native dispatch fixture installs the launcher and selection.
+        # Do not manufacture a partial independent installation here.
+        for name in assets.TOP_FILES-{"updater_launcher.py"}:
             if (original_source/name).is_file():shutil.copy2(original_source/name,original/name)
         (original/".env").write_text("AFTERGRID_BIND=127.0.0.1\nAFTERGRID_PORT=8080\nAFTERGRID_ORIGIN="+BASE+"\nAFTERGRID_ROOT="+str(original)+"\n")
         for relative in ("data/core","content/kiwix","content/maps","content/routing","content/media"):
@@ -811,7 +814,39 @@ def main(fixture,exported=None):
             else:
                 raise AssertionError("Recovery accepted unacknowledged Tailscale omission")
             assert not package.exists()
-            packed=recover.create_package(capture_call,original,package,["kiwix"],password,acknowledge_blocked=True,job_timeout=240)
+            if exported is not None:
+                # The disconnected export is a real independent-installation
+                # asset package. Leave the earlier legacy transaction fixture
+                # unchanged; provision exact updater evidence only now.
+                import updater_launcher as launcher
+                updater_staging=tmp/"package-updater-staging"
+                updater_staging.mkdir(mode=0o700)
+                shutil.copyfile(original_source/"updater_launcher.py",original/"updater_launcher.py")
+                shutil.copyfile(original/"updater_launcher.py",updater_staging/"updater_launcher.py")
+                (updater_staging/"updater_launcher.py").chmod(0o700)
+                updater_tag="aftergrid-ci-package-updater"
+                assets.docker("build","--target","updater","-t",updater_tag,str(original_source/"worker"),timeout=600)
+                image=assets.docker("image","inspect","--format","{{.Id}}",updater_tag)
+                version=assets.docker("image","inspect","--format",'{{index .Config.Labels "org.aftergrid.updater.version"}}',image)
+                previous={"format":1,"version":version,"image_id":image}
+                major,minor,patch_version=map(int,version.split("."))
+                newer=f"{major}.{minor}.{patch_version+1}"
+                next_tag="aftergrid-ci-package-updater-next"
+                assets.docker("build","--target","updater","--label","org.aftergrid.updater.version="+newer,
+                    "-t",next_tag,str(original_source/"worker"),timeout=600)
+                next_id=assets.docker("image","inspect","--format","{{.Id}}",next_tag)
+                selected={"format":1,"version":newer,"image_id":next_id,"previous":previous}
+                core_update.write_private_json(updater_staging/"updater-selection.json",selected)
+                native_capture=assets.capture
+                def capture_with_updater(root,destination):
+                    assert root==original
+                    return native_capture(root,destination,updater_staging=updater_staging)
+                with patch.object(assets,"capture",capture_with_updater):
+                    packed=recover.create_package(capture_call,original,package,["kiwix"],password,acknowledge_blocked=True,job_timeout=240)
+                assert assets.verify(package/"assets")["updater"]==selected
+                print("Disconnected export includes the exact selected and retained updater images.",flush=True)
+            else:
+                packed=recover.create_package(capture_call,original,package,["kiwix"],password,acknowledge_blocked=True,job_timeout=240)
             assert recover.verify_package(package)==packed and packed["omitted_captured"]==["tailscale"]
             assert "tailscale" in packed["blocked_recovery"]
             assert recover.source_containers(original)["tailscale"]["id"]==ts
