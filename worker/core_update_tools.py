@@ -169,6 +169,67 @@ def classify_module_scope(installed,candidate):
             "added_modules":sorted(added),"documentation":sorted(docs)}
 
 
+def classify_compose_scope(installed,candidate):
+    """First bounded structural slice: existing core/worker health timing.
+
+    Match only the reviewed Compose layout. All other bytes, including
+    service topology, commands, mounts, networks and environment, remain
+    identical. No YAML loader, interpolation, Docker or host mutation here.
+    """
+    paths=(Path(installed),Path(candidate))
+    for path in paths:
+        if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=FILE_LIMIT:
+            raise ValueError("Invalid structural Compose source")
+    before,after=(p.read_bytes() for p in paths)
+    if before==after:return {"kind":"unchanged","healthcheck":{}}
+    def scan(raw):
+        lines=raw.decode("utf-8").splitlines(keepends=True)
+        section=service=field=None
+        found={}
+        normalized=[]
+        for line in lines:
+            # The stable source uses plain LF and exact indentation. Refuse
+            # ambiguous syntax rather than approximate arbitrary YAML.
+            if not line.endswith("\n") or "\r" in line or "\t" in line:
+                raise ValueError("Unsupported structural Compose layout")
+            if re.fullmatch(r"[a-z_]+:\n",line):
+                section=line[:-2];service=field=None
+            elif line and not line[0].isspace():
+                section=service=field=None
+            elif section=="services":
+                m=re.fullmatch(r"  ([a-z][a-z0-9_-]*):\n",line)
+                if m:
+                    service=m[1];field=None
+                else:
+                    m=re.match(r"    ([a-z_]+):",line)
+                    if m:field=m[1]
+            m=re.fullmatch(r"      (interval|timeout|retries|start_period): ([0-9]{1,3})(s?)\n",line)
+            if section=="services" and service in {"core","worker"} and field=="healthcheck" and m:
+                key=(service,m[1])
+                n=int(m[2])
+                bounds={"interval":(2,30),"timeout":(1,15),"retries":(1,15),"start_period":(0,60)}
+                low,high=bounds[m[1]]
+                if key in found or not low<=n<=high or (m[3]=="" if m[1]!="retries" else m[3]!=""):
+                    raise ValueError("Unsupported healthcheck timing")
+                found[key]=m[2]+m[3]
+                normalized.append("      "+m[1]+": <reviewed-timing>\n")
+            else:normalized.append(line)
+        for name in ("core","worker"):
+            if not {(name,k) for k in ("interval","timeout","retries")}<=found.keys():
+                raise ValueError("Missing existing core healthcheck timing")
+        return "".join(normalized),found
+    left,old=scan(before)
+    right,new=scan(after)
+    if left!=right or old.keys()!=new.keys():
+        raise ValueError("Compose topology or runtime changes require a separately reviewed upgrade")
+    changes={}
+    for (name,key),value in new.items():
+        if old[(name,key)]!=value:
+            changes.setdefault(name,{})[key]={"previous":old[(name,key)],"candidate":value}
+    if not changes:raise ValueError("Unknown Compose change")
+    return {"kind":"healthcheck-timing","healthcheck":changes}
+
+
 def check_scope(root,candidate,*,allow_additive=False):
     # Compose topology and installed runtime definitions remain strict.
     for path in (root/"compose.yaml",root/".env"):
