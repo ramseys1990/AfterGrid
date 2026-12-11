@@ -279,7 +279,10 @@ def main(fixture,exported=None):
         root=tmp/"replacement"
         original.mkdir(mode=0o700)
         for name in assets.SOURCE_DIRS:shutil.copytree(original_source/name,original/name)
-        for name in assets.TOP_FILES:
+        # This fixture exercises the pre-independent recovery path. The
+        # separate native dispatch fixture installs the launcher and selection.
+        # Do not manufacture a partial independent installation here.
+        for name in assets.TOP_FILES-{"updater_launcher.py"}:
             if (original_source/name).is_file():shutil.copy2(original_source/name,original/name)
         (original/".env").write_text("AFTERGRID_BIND=127.0.0.1\nAFTERGRID_PORT=8080\nAFTERGRID_ORIGIN="+BASE+"\nAFTERGRID_ROOT="+str(original)+"\n")
         for relative in ("data/core","content/kiwix","content/maps","content/routing","content/media"):
