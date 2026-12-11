@@ -351,7 +351,7 @@ jobs:
       - name: Guided native recovery acceptance
         timeout-minutes: 20
         env:
-          EXPORT_DISCONNECTED: ${{ runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm6/portable-recovery-acceptance' || github.head_ref == 'feature/tailscale-native-pilot') && github.event.pull_request.head.repo.full_name == github.repository) }}
+          EXPORT_DISCONNECTED: ${{ runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm6/portable-recovery-acceptance' || github.head_ref == 'feature/tailscale-native-pilot' || github.head_ref == 'updates/local-updater-recovery') && github.event.pull_request.head.repo.full_name == github.repository) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -424,7 +424,7 @@ jobs:
               python3 /repo/tests/portable_reader_portal_smoke.py target /fixture "$1"
             ' sh "$ref"
       - name: Disconnected replacement archive acceptance
-        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm6/portable-recovery-acceptance' || github.head_ref == 'feature/tailscale-native-pilot') && github.event.pull_request.head.repo.full_name == github.repository)
+        if: runner.environment == 'github-hosted' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'pull_request' && (github.head_ref == 'm6/portable-recovery-acceptance' || github.head_ref == 'feature/tailscale-native-pilot' || github.head_ref == 'updates/local-updater-recovery') && github.event.pull_request.head.repo.full_name == github.repository)
         timeout-minutes: 25
         shell: bash
         run: |
