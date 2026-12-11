@@ -163,6 +163,19 @@ def resolve_updater(installed,platform):
         raise ValueError("Updater release approval unavailable: "+str(exc)) from exc
 
 
+# Keep the original publisher record readable by immutable v1.x clients.
+# The fresh independent baseline and all later supported releases use a
+# separate fixed record, not a user-selectable channel or migration graph.
+INDEPENDENT_BASELINE = "2.0.0"
+
+
+def core_approval_path(installed):
+    current=version_key(installed,development=True)
+    if current[:3]>=version_key(INDEPENDENT_BASELINE)[:3]:
+        return "releases/core-update-independent.json"
+    return "releases/core-update.json"
+
+
 def resolve(installed):
     """Return one strictly newer approved release, or None; unknown raises.
 
@@ -172,8 +185,12 @@ def resolve(installed):
     current=version_key(installed,development=True)
     try:
         main=resolve_ref(fetch_json(API+"/git/ref/heads/main",APPROVAL_LIMIT),"refs/heads/main")
-        record=approval_record(fetch_json(RAW+"/"+main+"/releases/core-update.json",APPROVAL_LIMIT))
-        if record is None or version_key(record["version"])<=current:return None
+        path=core_approval_path(installed)
+        record=approval_record(fetch_json(RAW+"/"+main+"/"+path,APPROVAL_LIMIT))
+        if record is None:return None
+        if core_approval_path(record["version"])!=path:
+            raise ValueError("Approved release crosses the independent installation boundary")
+        if version_key(record["version"])<=current:return None
         tag="v"+record["version"]
         commit=resolve_ref(fetch_json(API+"/git/ref/tags/"+tag,APPROVAL_LIMIT),"refs/tags/"+tag)
         if commit!=record["commit"]:raise ValueError("Approved tag no longer matches commit")
