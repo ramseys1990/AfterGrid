@@ -203,7 +203,7 @@ def classify_compose_scope(installed,candidate):
                 else:
                     m=re.match(r"    ([a-z_]+):",line)
                     if m:field=m[1]
-            m=re.fullmatch(r"      (interval|timeout|retries|start_period): ([0-9]{1,3})(s?)\n",line)
+            m=re.fullmatch(r"      (interval|timeout|retries|start_period): (0|[1-9][0-9]{0,2})(s?)\n",line)
             if section=="services" and service in {"core","worker"} and field=="healthcheck" and m:
                 key=(service,m[1])
                 n=int(m[2])
