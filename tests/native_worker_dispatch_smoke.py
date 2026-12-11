@@ -102,6 +102,12 @@ def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
         for name in ("core","worker","modules"):
             shutil.copytree(root/name,source/name)
         shutil.copy2(root/"compose.yaml",source/"compose.yaml")
+        # Exercise actual timing changes in both the isolated trial and
+        # canonical Compose transition. The second transition fails after
+        # canonical startup and must restore the first release's timing.
+        replace_once(source/"compose.yaml",
+            "      interval: "+("12s" if fail else "10s")+"\n",
+            "      interval: "+("14s" if fail else "12s")+"\n")
         (source/"core/VERSION").write_text(version+"\n")
         # Add a reviewed optional definition without changing existing runtime
         # files. It must be visible only after promotion, never auto-started.
@@ -279,6 +285,7 @@ def main(fixture):
             for version,skip in ((first,False),(second,True)):
                 fail=skip
                 before_modules=update.tree_hashes(root/"modules")
+                before_compose=(root/"compose.yaml").read_bytes()
                 installed_version=update.source_version(root)
                 record=publish(root,staging,version,initial,updater_offer,fail=fail)
                 if fail:(staging/"fixture-fail-canonical").touch()
@@ -318,6 +325,7 @@ def main(fixture):
                 assert updater_image!=prior["worker"]["image"]
                 digest=prepared["candidate"]["candidate_sha256"]
                 assert prepared["candidate"]["version"]==version
+                assert (root/"compose.yaml").read_bytes()==before_compose
                 # The host module tree is unchanged until activation.
                 assert (root/"modules/fixture-optional").exists()==skip
                 assert (root/"modules/maps/README.md").read_text()!="Disposable documentation "+version+"\n"
@@ -340,6 +348,13 @@ def main(fixture):
                 assert assets.docker("inspect","--format","{{.Image}}",helper("apply"))==updater_image
                 assert call(browser,"/api/status")["version"]==(installed_version if fail else version)
                 assert update.source_version(root)==(installed_version if fail else version)
+                expected_interval=12*10**9
+                health=json.loads(assets.docker("inspect","--format","{{json .Config.Healthcheck}}",
+                    update.live_core(root)["core"]["container"]))
+                assert health["Interval"]==expected_interval
+                if fail:assert (root/"compose.yaml").read_bytes()==before_compose
+                else:assert (root/"compose.yaml").read_bytes()==before_compose.replace(
+                    b"      interval: 10s\n",b"      interval: 12s\n")
                 assert (root/"modules/fixture-optional/module.yaml").is_file()
                 if fail:
                     assert update.tree_hashes(root/"modules")==before_modules
@@ -357,7 +372,7 @@ def main(fixture):
                 assert call(browser,API+"discover",{})["approved_version"]==(version if fail else None)
                 observe()
                 print("Actual admin HTTP -> worker -> independent updater -> terminal cleanup: "+version+
-                      (" with verified additive rollback" if fail else " with verified Kopia backup")+" passed.",flush=True)
+                      (" with verified additive and structural rollback" if fail else " with verified Kopia backup")+" passed.",flush=True)
         finally:
             try:
                 for operation in ("handoff","prepare","apply"):
