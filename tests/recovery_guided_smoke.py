@@ -571,12 +571,14 @@ def main(fixture,exported=None):
                 def fetch(url,limit):
                     rows={
                         approval.API+"/git/ref/heads/main":{"ref":"refs/heads/main","object":{"type":"commit","sha":publisher_commit}},
-                        approval.RAW+"/"+publisher_commit+"/releases/core-update.json":{"format":1,"release":record},
+                        approval.RAW+"/"+publisher_commit+"/releases/core-update.json":{"format":1,"release":None},
+                        approval.RAW+"/"+publisher_commit+"/releases/core-update-independent.json":{"format":1,"release":None},
                         approval.API+"/git/ref/tags/"+tag:{"ref":"refs/tags/"+tag,"object":{"type":"commit","sha":selected_commit}},
                         approval.API+"/releases/tags/"+tag:{"tag_name":tag,"draft":False,"prerelease":False,
                             "published_at":"2026-01-01T00:00:00Z","assets":[{"name":"aftergrid-source.tar.gz",
                             "id":1,"size":archive.stat().st_size,"state":"uploaded","digest":"sha256:"+record["archive_sha256"]}]}}
-                    assert url in rows,"Unexpected publisher request"
+                    rows[approval.RAW+"/"+publisher_commit+"/"+approval.core_approval_path(installed_version)]={"format":1,"release":record}
+                    assert url in rows,"Unexpected publisher request: "+url
                     return rows[url]
                 def download(resolved,destination):
                     assert resolved["commit"]==selected_commit and resolved["archive_sha256"]==record["archive_sha256"]

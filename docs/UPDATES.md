@@ -22,6 +22,29 @@ procedure remains available; importing a v1.x backup into v2 is not yet
 a supported cross-version migration. Do not reset the original appliance
 without explicit approval.
 
+## Release offer boundary (development)
+
+Immutable v1.x clients read `releases/core-update.json`. Do not place
+v2 or later releases in that record: old clients cannot understand the
+new compatibility contract. Independent installations from the proposed
+v2.0.0 baseline read `releases/core-update-independent.json` instead,
+from the same fixed official main-branch commit. There is no channel
+selector in the portal. The independent record starts empty; the legacy
+record stays unchanged. A checked-in record belonging to the other
+support boundary is rejected by tests and independent release discovery.
+
+The current release-draft guard remains unchanged. Before the baseline
+is offered for fresh installs, establish a reviewed publication path
+that does not offer it as an in-place v1.x update. Subsequent independent
+releases require exact archived-source checks, a compatibility record
+bound to the same approval commit, the required updater artifact when
+necessary, and native upgrade evidence from the previously supported
+release and oldest supported source. The first baseline has no earlier
+independent release; do not fabricate prior-release evidence. Real
+skipped-version acceptance becomes possible after enough independent
+releases exist. Keep updater-only GitHub releases out of the repository's
+latest core release indicator. No approval record has been advanced.
+
 ## Local updater recovery (independent installation only)
 
 If the portal is unavailable, the root-owned launcher can inspect the
