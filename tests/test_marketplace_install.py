@@ -26,7 +26,7 @@ def fixture(release="1.0.0", revision=1, previous=None):
     manifest = {"schema_version": 1, "id": IDENT, "type": "theme", "version": release,
                 "name": p["theme"]["name"], "description": "Fixture theme",
                 "publisher": "Fixture", "license": p["license"], "source_url": "https://example.invalid/",
-                "compatibility": {"theme_api": 1, "core_min": "0.8.0", "core_max_exclusive": "2.0.0"},
+                "compatibility": {"theme_api": 1, "core_min": "0.8.0", "core_max_exclusive": "2.1.0"},
                 "artifact": {"file": "theme.json", "size_bytes": len(raw), "sha256": sha}}
     manifest_hash = m.digest(m.canonical(manifest))
     history = copy.deepcopy(previous["catalog"]["history"]) if previous else []
@@ -84,7 +84,7 @@ def test_changed_selection_and_incompatible():
     with pytest.raises(m.SelectionChanged):
         m.select_theme(index,IDENT,"1.0.0","b"*64,"0.8.26-dev")
     with pytest.raises(m.SelectionChanged):
-        m.select_theme(index,IDENT,"1.0.0",s["sha256"],"2.0.0")
+        m.select_theme(index,IDENT,"1.0.0",s["sha256"],"2.1.0")
     with pytest.raises(m.SelectionChanged):
         m.select_theme(index,IDENT,"9.0.0",s["sha256"],"0.8.26-dev")
 

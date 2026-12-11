@@ -20,7 +20,7 @@ def reference(entry,required):
 def data_manifest(name,key,size,sha):
     return {"schema_version":1,"id":"community.test."+name,"type":"content","version":"1.0.0",
             "name":name,"description":"Fixture content","publisher":"Test","license":"CC-BY-SA-4.0",
-            "source_url":"https://example.invalid/source","compatibility":{"content_api":1,"core_min":"1.0.0","core_max_exclusive":"2.0.0"},
+            "source_url":"https://example.invalid/source","compatibility":{"content_api":1,"core_min":"1.0.0","core_max_exclusive":"2.1.0"},
             "attribution":"Fixture","region":"Global","languages":["eng"],"category":"knowledge",
             "acquisition":{"kind":"kiwix-zim","mode":"exact","module":"kiwix","key":key,"size_bytes":size,"sha256":sha,"upstream_date":"2025-01-01"}}
 

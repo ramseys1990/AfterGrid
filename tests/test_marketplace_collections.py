@@ -111,7 +111,7 @@ def test_collection_confirm_prerequisite_retry_and_offline(tmp_path,monkeypatch)
     for item in manifests:item["compatibility"]["core_min"]="0.8.26"
     content=index_for(manifests,"content")
     collection={"schema_version":1,"type":"collection","id":"community.test.starter","version":"1.0.0","name":"Starter","description":"Fixture","publisher":"Test","license":"MIT",
-                "compatibility":{"core_min":"0.8.26","core_max_exclusive":"2.0.0"},
+                "compatibility":{"core_min":"0.8.26","core_max_exclusive":"2.1.0"},
                 "items":[reference(e,True) for e in content["catalog"]["packages"]]}
     index=envelope(collection)
     commit="c"*40

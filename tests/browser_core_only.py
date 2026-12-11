@@ -175,7 +175,7 @@ def main():
                     content_entry = {"manifest":{"id":"community.fixture.zim","type":"content","category":"knowledge",
                         "name":"Knowledge fixture","description":"Synthetic native archive","publisher":"Fixture publisher",
                         "version":"1.0.0","license":"CC-BY-SA-4.0","attribution":"Fixture attribution",
-                        "region":"Global","languages":["eng"],"compatibility":{"core_min":"0.8.0","core_max_exclusive":"2.0.0"},
+                        "region":"Global","languages":["eng"],"compatibility":{"core_min":"0.8.0","core_max_exclusive":"2.1.0"},
                         "acquisition":{"kind":"kiwix-zim","mode":"exact","module":"kiwix","key":"/zim/wikipedia/fixture.zim",
                             "size_bytes":1024,"sha256":"a"*64,"upstream_date":"2026-01-01"}},
                         "manifest_sha256":"c"*64}
@@ -186,7 +186,7 @@ def main():
                         else:route.fulfill(json=content_state)
                     collection_entry={"manifest":{"id":"community.fixture.collection","type":"collection","name":"Reference starter fixture",
                         "description":"Shared offline resources","publisher":"Fixture publisher","version":"1.0.0","license":"MIT",
-                        "compatibility":{"core_min":"0.8.0","core_max_exclusive":"2.0.0"},
+                        "compatibility":{"core_min":"0.8.0","core_max_exclusive":"2.1.0"},
                         "items":[{"type":"content","id":"community.fixture.zim","version":"1.0.0","manifest_sha256":"c"*64,"required":True},
                                  {"type":"theme","id":"community.fixture.theme","version":"1.0.0","manifest_sha256":"d"*64,"required":False}]},
                         "manifest_sha256":"e"*64}
