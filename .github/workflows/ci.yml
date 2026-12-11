@@ -86,10 +86,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$REF" == refs/heads/main ]]; then
-            [[ "$(cat core/VERSION)" == 2.0.0 ]] || exit 0
+          if [[ "$(cat core/VERSION)" == 2.0.0 ]]; then
             python3 tests/marketplace_baseline_smoke.py
-          else
+          elif [[ "$REF" != refs/heads/main ]]; then
             python3 tests/marketplace_baseline_smoke.py --candidate 6e0ac62668d8cbd59ee0ebe8b1311fab5531febb
           fi
   test:
