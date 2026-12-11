@@ -124,7 +124,7 @@ def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
     tag="v"+version
     rows={
         a.API+"/git/ref/heads/main":{"ref":"refs/heads/main","object":{"type":"commit","sha":approval_commit}},
-        a.RAW+"/"+approval_commit+"/releases/core-update.json":{"format":1,"release":record},
+        a.RAW+"/"+approval_commit+"/"+a.core_approval_path(minimum_source):{"format":1,"release":record},
         a.API+"/git/ref/tags/"+tag:{"ref":"refs/tags/"+tag,"object":{"type":"commit","sha":commit}},
         a.API+"/releases/tags/"+tag:{"tag_name":tag,"draft":False,"prerelease":False,
             "published_at":"2026-01-01T00:00:00Z","assets":[{"name":"aftergrid-source.tar.gz","id":1,
