@@ -1099,11 +1099,18 @@ def trial_replacement(root,candidate,plan,retained,probe):
                                         ("worker","jobs.sqlite3",{"jobs","sharing","batches"})):
             unpack_checkpoint(candidate/"checkpoint"/(service+".tar"),candidate/(service+"-trial"),
                               checkpoint["archives"][service],database,tables)
-        write_private_json(override,{"services":{
+        trial_config={"services":{
             service:{"image":plan["candidate"][service]["tag"],"pull_policy":"never","volumes":[
                 {"type":"bind","source":str(candidate/(service+"-trial")),
                  "target":"/data" if service=="core" else "/worker-state","bind":{"create_host_path":False}}]}
-            for service in ("core","worker")}})
+            for service in ("core","worker")}}
+        # Merge only the reviewed timing keys into the existing isolated
+        # trial. Canonical Compose is not changed until promotion.
+        for service,changes in plan["configuration"].get("structural",{}).get("healthcheck",{}).items():
+            trial_config["services"][service]["healthcheck"]={
+                key:int(row["candidate"]) if key=="retries" else row["candidate"]
+                for key,row in changes.items()}
+        write_private_json(override,trial_config)
         config=json.loads(scoped_compose(root,"config","--format","json",override=override))
         if set(config["services"])!={"core","worker"}:raise ValueError("Unexpected trial configuration")
         for service,target in (("core","/data"),("worker","/worker-state")):
@@ -1956,6 +1963,7 @@ def finish_disposable_promotion(root,candidate,*,production=False,detached=False
     expected=plan["candidate"] if promoted else retained["previous"]
     if any(actual[name]["image"]!=expected[name]["image"] for name in expected):
         raise ValueError("Running images do not match terminal outcome")
+    verify_structural_health(actual,plan,promoted=promoted)
     marker=root/"data/core/recovery-maintenance.json"
     seal=read_json_private(marker,8192)
     if seal.get("phase")!="updating" or seal.get("candidate_sha256")!=digest:
@@ -2046,6 +2054,23 @@ with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as con:
 """
 
 
+def verify_structural_health(actual,plan,*,promoted):
+    """Check actual Docker timing, not merely the Compose source."""
+    changes=plan["configuration"].get("structural",{}).get("healthcheck",{})
+    fields={"interval":"Interval","timeout":"Timeout","retries":"Retries","start_period":"StartPeriod"}
+    for service,timing in changes.items():
+        live=json.loads(assets.docker("container","inspect","--format","{{json .Config.Healthcheck}}",
+                                      actual[service]["container"]))
+        if not isinstance(live,dict):raise ValueError("Missing reviewed core healthcheck")
+        for key,row in timing.items():
+            value=row["candidate" if promoted else "previous"]
+            expected=int(value) if key=="retries" else int(value[:-1])*10**9
+            # Docker can omit a zero start period from its JSON response.
+            got=live.get(fields[key],0 if key=="start_period" else None)
+            if type(got) is not int or got!=expected:
+                raise ValueError("Running healthcheck differs from reviewed Compose timing")
+
+
 def probe_reviewed_update(root,candidate,images,override=None):
     actual=live_core(root,override)
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
@@ -2056,6 +2081,7 @@ def probe_reviewed_update(root,candidate,images,override=None):
                       PRODUCTION_PROBE,name,digest,timeout=45)
     if live_core(root,override)!=actual:
         raise ValueError("Candidate container identity changed")
+    verify_structural_health(actual,read_json_private(candidate/"candidate.json"),promoted=True)
 
 
 def execute_reviewed_update(root,candidate,expected_digest,*,detached=False):
@@ -2510,6 +2536,7 @@ def browser_cleanup(digest):
     images=plan["candidate"] if promoted else plan["previous"]
     if any(actual[name]["image"]!=images[name]["image"] for name in ("core","worker")):
         raise ValueError("Running images differ from terminal outcome")
+    verify_structural_health(actual,plan,promoted=promoted)
     if read_json_private(marker,8192)!=seal:raise ValueError("Maintenance changed")
     # Selection is frozen by the shared lock, executor names, active receipt
     # and maintenance hold. Older installations have no selection receipt.
