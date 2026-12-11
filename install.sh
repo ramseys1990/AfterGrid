@@ -206,7 +206,10 @@ tmp=$(mktemp -d /opt/.aftergrid-stage.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 curl -fsSL "https://github.com/ramseys1990/AfterGrid/archive/${REF}.tar.gz" -o "$tmp/source.tar.gz"
 mkdir "$tmp/source"
-tar --no-same-owner -xzf "$tmp/source.tar.gz" --strip-components=1 -C "$tmp/source"
+# Git archives can contain group-writable entries. Preserve executable bits,
+# but never inherit group/other write access into the trusted source tree.
+# Keep the private staging directory and all later secret writes at umask 077.
+(umask 022; tar --no-same-owner --no-same-permissions -xzf "$tmp/source.tar.gz" --strip-components=1 -C "$tmp/source")
 [[ -f "$tmp/source/compose.yaml" && -f "$tmp/source/core/Dockerfile" && -f "$tmp/source/updater_launcher.py" ]] || die "Incomplete source archive."
 destination=$ROOT
 ROOT="$tmp/source"
