@@ -43,6 +43,31 @@ Generate and download the administrator recovery inventory after all intended sn
 New core exports also contain content-metadata.json. Preparation validates and reconstructs downloads.sqlite3 and reviewed regional records into the private core staging tree. Existing estimated downloads are reset to failed in the copy; new estimates are required. Rebuild place indexes after restoring routing content. Legacy core exports may lack metadata; recovery-metadata.json reports its inclusion. Capture points remain independent.
 
 
+## Independent updater recovery assets (development)
+
+The independent updater is mandatory but on demand, not an application.
+When an independent installation has a valid external updater selection,
+the existing asset capture records the private installed launcher, the
+exact selected updater image and its retained predecessor (if present).
+Those images are included in the same native Docker image archive, but
+are not part of the Compose service inventory. Capture holds the updater
+selection lock and refuses active or ambiguous update evidence; normal
+sealed recovery maintenance is allowed. Older packages without updater
+metadata remain readable.
+
+On an empty replacement daemon the existing image import verifies the
+expected complete image set and updater labels, then retains the exact
+updater images by ID. Canonical replacement staging at /opt/aftergrid
+recreates /opt/aftergrid-updates from the verified package without network
+access, builds, or starting any updater service. Existing staging is
+never overwritten. Interrupted staging requires inspection. Alternate
+recovery roots retain the package but do not populate the canonical
+host launcher directory. The recovered portal's existing offline
+restrictions remain in effect; this does not enable online upgrades on
+a recovered appliance or authorize an in-place upgrade from v1.x.
+Full package save/load and disconnected replacement acceptance with the
+new updater assets is still required.
+
 ## Offline installation assets (host command)
 
 During an exclusive administration window, with all installs/updates and external Docker changes paused, run from the installed release (Linux, Python 3.11+, local Docker Engine/Compose). Use an existing private destination parent on encrypted/off-server storage. The destination itself must not exist and must be outside the installed root:
