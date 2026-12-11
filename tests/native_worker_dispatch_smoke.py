@@ -42,6 +42,12 @@ def fixture_source(root,staging,first,second):
     replace_once(tool,'ROOT=Path("/opt/aftergrid")',f"ROOT=Path({str(root)!r})")
     replace_once(tool,'STAGING=Path("/opt/aftergrid-updates")',f"STAGING=Path({str(staging)!r})")
     assert "PRODUCTION_EXECUTION_ENABLED=True" in tool.read_text()
+    # Inject failure only into the disposable updater image, after a real
+    # successful canonical probe, never the isolated trial or production code.
+    replace_once(tool,'    if live_core(root,override)!=actual:\n        raise ValueError("Candidate container identity changed")',
+        '    if live_core(root,override)!=actual:\n        raise ValueError("Candidate container identity changed")\n'
+        '    if override is None and (STAGING/"fixture-fail-canonical").is_file():\n'
+        '        raise ValueError("Disposable canonical failure after promotion")')
     # The helper mounts its private staging directory. Supply fixed local
     # publisher responses there, retaining the real resolver/validation.
     approval=root/"worker/core_release_approval.py"
@@ -88,7 +94,7 @@ def discover(installed):
 """)
 
 
-def publish(root,staging,version,minimum_source,updater_offer):
+def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
     commit=hashlib.sha1(("native-worker-dispatch:"+version).encode()).hexdigest()
     approval_commit=hashlib.sha1(("fixture-publisher:"+version).encode()).hexdigest()
     with tempfile.TemporaryDirectory(prefix="source-",dir=staging) as tmp:
@@ -97,6 +103,17 @@ def publish(root,staging,version,minimum_source,updater_offer):
             shutil.copytree(root/name,source/name)
         shutil.copy2(root/"compose.yaml",source/"compose.yaml")
         (source/"core/VERSION").write_text(version+"\n")
+        # Add a reviewed optional definition without changing existing runtime
+        # files. It must be visible only after promotion, never auto-started.
+        ident="fixture-rollback" if fail else "fixture-optional"
+        if not (source/"modules"/ident).exists():
+            optional=source/"modules"/ident
+            optional.mkdir()
+            (optional/"module.yaml").write_text(json.dumps({"id":ident,
+                "name":"Optional fixture","category":"Knowledge","description":"Disposable acceptance only",
+                "port":None,"dependencies":[]}))
+            (optional/"compose.yaml").write_text("services:\n  "+ident+":\n    image: aftergrid-core-worker\n")
+        (source/"modules/maps/README.md").write_text("Disposable documentation "+version+"\n")
         archive=staging/"fixture-release.tar.gz"
         with tarfile.open(archive,"w:gz") as tar:
             for name in ("compose.yaml","core","worker","modules"):
@@ -233,7 +250,14 @@ def main(fixture):
             call(browser,"/api/admin/kopia/credentials",{})
             post_job(browser,"/api/admin/kopia/initialize",{"confirmed":True})
             apps={ident:app_identity(ident) for ident in ("kiwix","kopia")}
+            module_root_inode=(root/"modules/maps").stat().st_ino
+            config_inode=(root/"modules/maps/config.json").stat().st_ino
+            config_hash=assets.sha256_file(root/"modules/maps/config.json")
             def observe():
+                assert (root/"modules/maps").stat().st_ino==module_root_inode
+                assert (root/"modules/maps/config.json").stat().st_ino==config_inode
+                assert assets.sha256_file(root/"modules/maps/config.json")==config_hash
+                assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-fixture-optional")
                 assert apps=={ident:app_identity(ident) for ident in apps}
                 assert sorted(entry.findtext("{http://www.w3.org/2005/Atom}id") for entry in reader_fixture())==entries
                 assert assets.sha256_file(zim)==fixture_sha
@@ -253,7 +277,11 @@ def main(fixture):
                     time.sleep(1)
                 raise RuntimeError(operation+" did not finish")
             for version,skip in ((first,False),(second,True)):
-                record=publish(root,staging,version,initial,updater_offer)
+                fail=skip
+                before_modules=update.tree_hashes(root/"modules")
+                installed_version=update.source_version(root)
+                record=publish(root,staging,version,initial,updater_offer,fail=fail)
+                if fail:(staging/"fixture-fail-canonical").touch()
                 prior=update.live_core(root)
                 discovered=call(browser,API+"discover",{})
                 assert discovered["approved_version"]==version and discovered["approval_status"]=="checked"
@@ -290,6 +318,9 @@ def main(fixture):
                 assert updater_image!=prior["worker"]["image"]
                 digest=prepared["candidate"]["candidate_sha256"]
                 assert prepared["candidate"]["version"]==version
+                # The host module tree is unchanged until activation.
+                assert (root/"modules/fixture-optional").exists()==skip
+                assert (root/"modules/maps/README.md").read_text()!="Disposable documentation "+version+"\n"
                 if skip:
                     baseline=max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)
                     payload={"confirmed":True,"candidate_sha256":digest,"skip_backup":True}
@@ -305,22 +336,28 @@ def main(fixture):
                 # the actual administrator endpoint claims and launches.
                 call(browser,API+"apply",payload,202)
                 finished=wait_for("apply",lambda x:x.get("apply_state")=="finished" and x.get("phase")=="sealed")
-                assert finished["outcome"]=="promoted"
+                assert finished["outcome"]==("rolled_back" if fail else "promoted")
                 assert assets.docker("inspect","--format","{{.Image}}",helper("apply"))==updater_image
-                assert call(browser,"/api/status")["version"]==version
-                assert update.source_version(root)==version
+                assert call(browser,"/api/status")["version"]==(installed_version if fail else version)
+                assert update.source_version(root)==(installed_version if fail else version)
+                assert (root/"modules/fixture-optional/module.yaml").is_file()
+                if fail:
+                    assert update.tree_hashes(root/"modules")==before_modules
+                    assert not (root/"modules/fixture-rollback").exists()
+                else:assert (root/"modules/maps/README.md").read_text()=="Disposable documentation "+version+"\n"
+                assert not assets.docker("ps","-aq","--filter","label=com.docker.compose.project=aftergrid-fixture-optional")
                 assert call(browser,"/api/households")["households"][0]["name"]=="Retained dispatch household"
-                assert all(update.live_core(root)[name]["image"]!=prior[name]["image"] for name in prior)
+                assert all((update.live_core(root)[name]["image"]==prior[name]["image"])==fail for name in prior)
                 if skip:assert max((row["id"] for row in call(browser,"/api/admin/jobs")),default=0)==baseline
                 call(browser,"/api/admin/recovery-maintenance/release",{"confirmed":True})
                 assert not helper("handoff") and not helper("prepare") and not helper("apply")
                 assert (staging/("browser-completed-"+digest+".json")).is_file()
                 assert not (staging/"browser-candidate.json").exists()
                 assert call(browser,API+"status")["phase"]=="idle"
-                assert call(browser,API+"discover",{})["approved_version"] is None
+                assert call(browser,API+"discover",{})["approved_version"]==(version if fail else None)
                 observe()
                 print("Actual admin HTTP -> worker -> independent updater -> terminal cleanup: "+version+
-                      (" without a new backup" if skip else " with verified Kopia backup")+" passed.",flush=True)
+                      (" with verified additive rollback" if fail else " with verified Kopia backup")+" passed.",flush=True)
         finally:
             try:
                 for operation in ("handoff","prepare","apply"):

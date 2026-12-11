@@ -15,7 +15,8 @@ def mutation_scope(tmp_path, monkeypatch):
     (root / "data").mkdir(parents=True)
     candidate = tmp_path / "candidate"
     candidate.mkdir()
-    plan = {"root": str(root), "previous": {"worker": {"image": IMAGE}}}
+    plan = {"root": str(root), "previous": {"worker": {"image": IMAGE}},
+            "configuration": {"compose_sha256":"1"*64,"env_sha256":"2"*64,"modules_sha256":"3"*64}}
     monkeypatch.setattr(update, "read_json_private", lambda path: plan)
     return root, candidate, plan
 
@@ -85,3 +86,30 @@ def test_helper_failure_reports_bounded_stderr(mutation_scope, monkeypatch):
     assert len(message) < 2100
     assert "docker run" not in message
 
+
+
+@pytest.mark.parametrize("operation", ["stage","promote-source","restore-source","restore-core"])
+def test_additive_helpers_use_frozen_updater_for_source_only(mutation_scope,monkeypatch,operation):
+    root,candidate,plan=mutation_scope
+    selected="sha256:"+"b"*64
+    plan["configuration"]["additive"]={"kind":"additive","added_modules":["fixture"],"documentation":[]}
+    plan["updater_image"]=selected
+    monkeypatch.setattr(update,"selected_browser_executor",lambda:selected)
+    commands=[]
+    def docker(*args,**kwargs):
+        commands.append(args)
+        return args[-1] if args[0]=="image" else json.dumps("complete")
+    monkeypatch.setattr(update.assets,"docker",docker)
+    assert update.container_mutation(root,candidate,IMAGE,operation)=="complete"
+    expected=IMAGE if operation=="restore-core" else selected
+    assert commands[-1][commands[-1].index("--entrypoint")+2]==expected
+
+
+def test_additive_helper_refuses_changed_updater(mutation_scope,monkeypatch):
+    root,candidate,plan=mutation_scope
+    plan["configuration"]["additive"]={}
+    plan["updater_image"]="sha256:"+"b"*64
+    monkeypatch.setattr(update,"selected_browser_executor",lambda:"sha256:"+"c"*64)
+    monkeypatch.setattr(update.assets,"docker",lambda *a,**kw:pytest.fail("Unexpected Docker mutation"))
+    with pytest.raises(ValueError,match="Selected updater changed"):
+        update.container_mutation(root,candidate,IMAGE,"stage")

@@ -13,7 +13,7 @@ jobs:
       - run: pip install -r core/requirements-dev.txt
       - run: python -m pytest -q
       - name: Verify the published v1.2.1 to v1.3.0 scope incompatibility
-        if: github.head_ref == 'fix/release-upgrade-scope-preflight' || github.ref == 'refs/heads/fix/release-upgrade-scope-preflight'
+        if: github.head_ref == 'fix/release-upgrade-scope-preflight' || github.ref == 'refs/heads/fix/release-upgrade-scope-preflight' || startsWith(github.head_ref, 'updates/additive-') || startsWith(github.ref, 'refs/heads/updates/additive-')
         shell: bash
         run: |
           set -euo pipefail
@@ -294,6 +294,50 @@ jobs:
           print("Local Docker image ID:",loaded)
           print("Verified fixture download and tag-free load passed; no selection was changed.")
           update.assets.docker("image","rm",loaded)
+          PY
+      - name: Native additive module source transition
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, shutil, tempfile
+          from pathlib import Path
+          import core_update as update
+          docker=update.assets.docker
+          with tempfile.TemporaryDirectory(prefix="aftergrid-additive-ci-") as tmp:
+              base=Path(tmp)
+              live=base/"live"; live.mkdir()
+              maps=live/"maps"; maps.mkdir()
+              (maps/"config.json").write_text('{"fixture":true}')
+              (maps/"README.md").write_text("Old instructions")
+              (maps/"compose.yaml").write_text("services: {}")
+              candidate=base/"candidate"; shutil.copytree(live,candidate)
+              (candidate/"maps/README.md").write_text("New instructions")
+              new=candidate/"optional";new.mkdir()
+              (new/"module.yaml").write_text(json.dumps({"id":"optional"}))
+              (new/"compose.yaml").write_text("services: {}")
+              stage=base/"stage";stage.mkdir()
+              tag="aftergrid-ci-additive-bind"
+              cid=docker("run","--detach","--name",tag,"--pull","never","--network","none","--read-only",
+                  "--cap-drop","ALL","--security-opt","no-new-privileges",
+                  "--mount","type=bind,src="+str(maps/"config.json")+",dst=/fixture.json,readonly",
+                  "--entrypoint","python3","aftergrid-core-worker","-c","import time; time.sleep(120)")
+              try:
+                  state=docker("inspect","--format","{{.State.StartedAt}}",cid)
+                  inode=(maps/"config.json").stat().st_ino
+                  before=update.tree_hashes(live)
+                  record=update.stage_additive_modules(live,candidate,stage)
+                  for forward in (True,False):
+                      update.transition_additive_modules(live,stage,record,forward)
+                      assert docker("inspect","--format","{{.State.StartedAt}}",cid)==state
+                      assert docker("exec",cid,"cat","/fixture.json")=='{"fixture":true}'
+                      assert (maps/"config.json").stat().st_ino==inode
+                      assert (live/"optional").exists()==forward
+                  assert update.tree_hashes(live)==before
+                  print("Live bind mount, container start time, additive promotion and rollback verified.")
+              finally:
+                  docker("container","rm","-f",cid)
           PY
       - name: Bundled core update tool entry points
         run: |
