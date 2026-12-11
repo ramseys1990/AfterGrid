@@ -1415,6 +1415,43 @@ def transition_additive_modules(installed,stage,record,forward,*,verify_only=Fal
     return record
 
 
+def compose_transition(root,stage,record,forward,*,verify_only=False):
+    """Reconcile the exact reviewed Compose file in the existing journal."""
+    if (not isinstance(record,dict) or set(record)!={"previous","candidate"} or
+        any(not isinstance(v,str) or not SHA.fullmatch(v) for v in record.values()) or
+        record["previous"]==record["candidate"]):
+        raise ValueError("Invalid Compose transition identity")
+    live,new,old=(root/"compose.yaml",stage/"new/compose.yaml",stage/"old/compose.yaml")
+    def identity(path):
+        if not os.path.lexists(path):return None
+        if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=FILE_LIMIT:
+            raise ValueError("Invalid Compose transition file")
+        return assets.sha256_file(path)
+    p,n,o=map(identity,(live,new,old))
+    previous,candidate=record["previous"],record["candidate"]
+    if (p,n,o) not in {(previous,candidate,None),(None,candidate,previous),(candidate,None,previous)}:
+        raise ValueError("Unknown Compose arrangement; inspect manually")
+    # Reclassify the exact retained source files on every reconciliation.
+    left=old if o==previous else live
+    right=new if n==candidate else live
+    classify_compose_scope(left,right)
+    if verify_only:return record
+    def move(src,dst):
+        if os.path.lexists(dst):raise ValueError("Unexpected Compose destination")
+        src.rename(dst)
+        sync_directory(src.parent)
+        sync_directory(dst.parent)
+    if forward:
+        if not old.exists():move(live,old)
+        if not live.exists():move(new,live)
+    else:
+        if old.exists() and live.exists():move(live,new)
+        if old.exists():move(old,live)
+    if identity(live)!=(candidate if forward else previous):
+        raise ValueError("Compose transition verification failed")
+    return record
+
+
 def stage_source_transition(root,candidate):
     """Prepare same-filesystem source moves. Never stage runtime data."""
     plan=read_json_private(candidate/"candidate.json")
@@ -1438,6 +1475,11 @@ def stage_source_transition(root,candidate):
     record={"format":1,"root":str(root),"candidate_sha256":digest,"sources":sources,"phase":"staged"}
     if "additive" in plan["configuration"]:
         record["modules"]=stage_additive_modules(root/"modules",candidate/"source/modules",stage)
+    if "structural" in plan["configuration"]:
+        shutil.copy2(candidate/"source/compose.yaml",new/"compose.yaml")
+        record["compose"]={"previous":plan["configuration"]["compose_sha256"],
+                           "candidate":plan["configuration"]["candidate_compose_sha256"]}
+        compose_transition(root,stage,record["compose"],True,verify_only=True)
     write_private_json(stage/"source-transition.json",record)
     return stage
 
@@ -1483,6 +1525,8 @@ def source_transition(root,stage,forward):
         if (p,n,o) not in {before,middle,after}:raise ValueError("Unknown source arrangement; inspect manually")
     if "modules" in record:
         transition_additive_modules(root/"modules",stage,record["modules"],forward,verify_only=True)
+    if "compose" in record:
+        compose_transition(root,stage,record["compose"],forward,verify_only=True)
     record["phase"]="promoting" if forward else "restoring"
     journal(stage/"source-transition.json",record)
     for name,row in record["sources"].items():
@@ -1499,6 +1543,8 @@ def source_transition(root,stage,forward):
         if identity(live)!=expected:raise ValueError("Source transition verification failed")
     if "modules" in record:
         transition_additive_modules(root/"modules",stage,record["modules"],forward)
+    if "compose" in record:
+        compose_transition(root,stage,record["compose"],forward)
     record["phase"]="promoted" if forward else "restored"
     journal(stage/"source-transition.json",record)
     return record
