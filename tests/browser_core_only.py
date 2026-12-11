@@ -161,7 +161,7 @@ def main():
                         "name": "Expedition fixture", "description": "Offline test theme",
                         "publisher": "Fixture publisher", "version": "1.0.0", "license": "MIT",
                         "artifact": {"size_bytes": 1024, "sha256": "b"*64},
-                        "compatibility": {"core_min": "0.8.0", "core_max_exclusive": "2.0.0", "theme_api": 1}}}
+                        "compatibility": {"core_min": "0.8.0", "core_max_exclusive": "2.1.0", "theme_api": 1}}}
                     market_state = {"status": "cached", "refresh_allowed": True,
                         "cached": {"commit": "a"*40, "refreshed_at": "2026-11-28T00:00:00Z",
                             "index": {"catalog": {"revision": 1, "packages": [market_entry]},
