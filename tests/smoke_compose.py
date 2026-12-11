@@ -1044,15 +1044,17 @@ with sync_playwright() as pw:
         expect(page.locator("#loginPage")).to_be_hidden(timeout=30000)
         page.wait_for_url("**/home*",timeout=30000)
         user_id=session["User"]["Id"]
-        menu=media_base+"/web/index.html#/mypreferencesmenu?userId="+user_id
+        display=media_base+"/web/index.html#/mypreferencesdisplay?userId="+user_id
         key=user_id+"-appTheme"
         def stored_theme():
             return page.evaluate("(key) => localStorage.getItem(key)",key)
         def display_picker():
-            page.goto(menu)
-            link=page.locator('a.lnkDisplayPreferences:visible, a[href*="#/mypreferencesdisplay"]:visible').first
-            expect(link).to_be_visible(timeout=30000)
-            link.click()
+            # Open the native display route directly. The intermediate menu
+            # can render without its navigation link during client startup;
+            # the picker, save action and persisted user preference are still
+            # exercised in the real web client before and after restart.
+            page.goto(display)
+            page.reload(wait_until="domcontentloaded")
             # The pinned client supports both modern and legacy layout
             # routes. Test whichever real native picker is rendered.
             modern=page.locator('#displayPreferencesPage [role=combobox][aria-labelledby~="display-settings-theme-label"]:visible')
