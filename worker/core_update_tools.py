@@ -230,17 +230,18 @@ def classify_compose_scope(installed,candidate):
     return {"kind":"healthcheck-timing","healthcheck":changes}
 
 
-def check_scope(root,candidate,*,allow_additive=False):
-    # Compose topology and installed runtime definitions remain strict.
+def check_scope(root,candidate,*,allow_additive=False,allow_structural=False):
     for path in (root/"compose.yaml",root/".env"):
         if path.is_symlink() or not path.is_file():raise ValueError("Invalid installed configuration")
-    if (root/"compose.yaml").read_bytes()!=(candidate/"compose.yaml").read_bytes():
-        raise ValueError("Compose changes require a separately reviewed upgrade")
     installed=tree_hashes(root/"modules")
     proposed=tree_hashes(candidate/"modules")
     def digest(rows):return hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
     config={"compose_sha256":assets.sha256_file(root/"compose.yaml"),
             "env_sha256":assets.sha256_file(root/".env"),"modules_sha256":digest(installed)}
+    if (root/"compose.yaml").read_bytes()!=(candidate/"compose.yaml").read_bytes():
+        if not allow_structural:raise ValueError("Compose changes require a separately reviewed upgrade")
+        config["structural"]=classify_compose_scope(root/"compose.yaml",candidate/"compose.yaml")
+        config["candidate_compose_sha256"]=assets.sha256_file(candidate/"compose.yaml")
     if installed!=proposed:
         if not allow_additive:raise ValueError("Module changes require a separately reviewed upgrade")
         config["additive"]=classify_module_scope(root/"modules",candidate/"modules")
@@ -252,14 +253,15 @@ def check_plan_scope(root,candidate,plan,*,promoted=False):
     """Check the exact prepared before/after configuration, not just similarity."""
     expected=plan["configuration"]
     source=candidate/"source"
-    if "additive" not in expected:
+    if promoted and ("additive" in expected or "structural" in expected):
         actual=check_scope(root,source)
-    elif promoted:
-        actual=check_scope(root,source)
-        expected={key:expected[key] for key in ("compose_sha256","env_sha256","modules_sha256")}
-        expected["modules_sha256"]=plan["configuration"]["candidate_modules_sha256"]
+        expected={key:expected.get("candidate_"+key,expected[key])
+                  for key in ("compose_sha256","env_sha256","modules_sha256")}
+    elif "additive" in expected or "structural" in expected:
+        actual=check_scope(root,source,allow_additive="additive" in expected,
+                           allow_structural="structural" in expected)
     else:
-        actual=check_scope(root,source,allow_additive=True)
+        actual=check_scope(root,source)
     return actual==expected
 
 
@@ -349,9 +351,11 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
             raise ValueError("Candidate source version differs from reviewed release")
         allow_additive=False
         updater_image=None
-        if tree_hashes(root/"modules")!=tree_hashes(source/"modules") and future_approval is not None:
+        scope_changed=(tree_hashes(root/"modules")!=tree_hashes(source/"modules") or
+                       (root/"compose.yaml").read_bytes()!=(source/"compose.yaml").read_bytes())
+        if scope_changed and future_approval is not None:
             # Only the independent, compatibility-aware published path may
-            # admit additive source. A local archive or legacy client cannot.
+            # admit changed source scope. A local archive or legacy client cannot.
             updater_image=selected_browser_executor()
             if updater_image is not None:
                 version=assets.docker("image","inspect","--format",
@@ -359,7 +363,7 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
                 contract=release_approval.compatible_update(future_approval,installed_release_version(root),version,platform)
                 if contract["updater"] is not None:raise ValueError("Required updater must be selected first")
                 allow_additive=True
-        before=check_scope(root,source,allow_additive=True) if allow_additive else check_scope(root,source)
+        before=check_scope(root,source,allow_additive=True,allow_structural=True) if allow_additive else check_scope(root,source)
         source_digest=candidate_source_digest(source)
         if future_approval is not None and source_digest!=future_approval["source_sha256"]:
             raise ValueError("Candidate source digest differs from approved release")
@@ -368,13 +372,13 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
         browser_log_step("images_built")
         if candidate_source_digest(source)!=source_digest:
             raise ValueError("Candidate source changed during build")
-        if live_core(root)!=prior or (check_scope(root,source,allow_additive=True) if allow_additive else check_scope(root,source))!=before or assets.local_docker()!=platform:
+        if live_core(root)!=prior or (check_scope(root,source,allow_additive=True,allow_structural=True) if allow_additive else check_scope(root,source))!=before or assets.local_docker()!=platform:
             raise ValueError("Installed core changed during preparation")
         plan={"format":1,"commit":commit,"archive_sha256":checksum,"platform":platform,
               "root":str(root),"previous":prior,"candidate":candidate,"configuration":before,
               "source_sha256":source_digest,"prepared_at":int(time.time()),"activated":False,"rollback_ready":False}
         if future_approval is not None:plan["future_approval"]=future_approval
-        if "additive" in before:plan["updater_image"]=updater_image
+        if "additive" in before or "structural" in before:plan["updater_image"]=updater_image
         write_private_json(stage/"candidate.json",plan)
         stage.rename(destination)
         sync_directory(staging)
@@ -1562,12 +1566,12 @@ def container_mutation(root, candidate, image, operation):
     plan = read_json_private(candidate / "candidate.json")
     if plan["root"] != str(root) or plan["previous"]["worker"]["image"] != image:
         raise ValueError("Retained worker identity mismatch")
-    if "additive" in plan["configuration"] and operation!="restore-core":
-        # The previous worker may predate additive source support. Use only
+    if ("additive" in plan["configuration"] or "structural" in plan["configuration"]) and operation!="restore-core":
+        # The previous worker may predate changed source-scope support. Use only
         # the independent updater frozen in this exact candidate instead.
         selected=selected_browser_executor()
         if selected is None or selected!=plan.get("updater_image"):
-            raise ValueError("Selected updater changed during additive transaction")
+            raise ValueError("Selected updater changed during source transaction")
         image=selected
     image_ref_matches(image, image)
     restore = operation == "restore-core"
