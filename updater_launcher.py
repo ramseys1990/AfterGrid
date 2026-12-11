@@ -420,7 +420,38 @@ def main():
         result = {"identity": identity, "status": status, "bootstrap": bootstrap,
                   "restore-previous": lambda: restore_previous_selection(read_selection())}[args.operation]()
         print(json.dumps(result, sort_keys=True))
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        if args.operation == "bootstrap":
+            # Only report fixed operation names or locally authored validation
+            # messages. Never print raw Docker output, paths or credentials.
+            detail = type(error).__name__
+            if isinstance(error, subprocess.CalledProcessError):
+                command = error.cmd
+                if isinstance(command, (list, tuple)) and command[:3] == [
+                        "docker", "--host", "unix:///var/run/docker.sock"]:
+                    operation = tuple(command[3:5])
+                    if operation[:1] == ("build",):
+                        detail = "Docker updater build failed"
+                    elif operation[:1] == ("run",):
+                        detail = "Offline updater startup check failed"
+                    elif operation in (("image", "inspect"), ("image", "ls"), ("image", "tag")):
+                        detail = "Docker " + " ".join(operation) + " failed"
+            elif isinstance(error, ValueError) and str(error) in {
+                    "Invalid local updater directory",
+                    "An unfinished initial installation is required",
+                    "Existing updater image without a selection",
+                    "Unexpected built updater image",
+                    "Built updater identity differs",
+                    "Selected updater identity does not match",
+                    "Invalid updater selection",
+                    "Invalid private updater selection",
+                    "Invalid updater selection lock",
+                    "Unexpected retained updater image",
+                    "Conflicting retained updater image",
+                    "Updater retention not confirmed",
+                    "Use the local Docker engine"}:
+                detail = str(error)
+            parser.exit(1, "Updater setup: " + detail + ". Inspect the local updater evidence.\n")
         parser.exit(1, "Updater unavailable; inspect the local selection and retained update evidence.\n")
 
 
