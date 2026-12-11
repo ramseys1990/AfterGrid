@@ -107,6 +107,8 @@ def stage(assets_dir,core_dir,worker_dir,destination,core_job,worker_job,worker_
               "images":rows,"core_job":core_job,"worker_job":worker_job,
               "content_metadata_included":metadata["content_metadata_included"],
               "core_only":True,"application_data_restored":False,"complete_recovery":False}
+        if "updater" in value:
+            plan["updater_restored"]=assets.restore_updater_assets(assets_dir,value,destination)
         preparation.private_write(destination/"recovery-install-plan.json",json.dumps(plan,indent=2).encode())
         return plan
     except Exception:
