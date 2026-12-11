@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fixed local entry point for the separately packaged system updater.
 
-Only the initial installer may build and select its bundled updater. Routine
-identity and status operations are read-only; no remote replacement or update
-activation is enabled here.
+The installer bootstraps the bundled updater. Routine identity and status
+operations are read-only. The exceptional local recovery action selects only
+the exact retained previous updater, and refuses an unresolved transaction.
 """
 import argparse
 from contextlib import contextmanager
@@ -412,12 +412,13 @@ def status():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("identity", "status", "bootstrap"))
+    parser.add_argument("operation", choices=("identity", "status", "bootstrap", "restore-previous"))
     args = parser.parse_args()
     if os.geteuid() != 0 or Path("/etc/pve").exists() or shutil.which("pveversion"):
         parser.error("Run as root on the installed Linux guest, not the hypervisor")
     try:
-        result = {"identity": identity, "status": status, "bootstrap": bootstrap}[args.operation]()
+        result = {"identity": identity, "status": status, "bootstrap": bootstrap,
+                  "restore-previous": lambda: restore_previous_selection(read_selection())}[args.operation]()
         print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         parser.exit(1, "Updater unavailable; inspect the local selection and retained update evidence.\n")
