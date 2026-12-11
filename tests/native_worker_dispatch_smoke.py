@@ -44,9 +44,9 @@ def fixture_source(root,staging,first,second):
     assert "PRODUCTION_EXECUTION_ENABLED=True" in tool.read_text()
     # Inject failure only into the disposable updater image, after a real
     # successful canonical probe, never the isolated trial or production code.
-    replace_once(tool,'    if live_core(root,override)!=actual:\\n        raise ValueError("Candidate container identity changed")',
-        '    if live_core(root,override)!=actual:\\n        raise ValueError("Candidate container identity changed")\\n'
-        '    if override is None and (STAGING/"fixture-fail-canonical").is_file():\\n'
+    replace_once(tool,'    if live_core(root,override)!=actual:\n        raise ValueError("Candidate container identity changed")',
+        '    if live_core(root,override)!=actual:\n        raise ValueError("Candidate container identity changed")\n'
+        '    if override is None and (STAGING/"fixture-fail-canonical").is_file():\n'
         '        raise ValueError("Disposable canonical failure after promotion")')
     # The helper mounts its private staging directory. Supply fixed local
     # publisher responses there, retaining the real resolver/validation.
