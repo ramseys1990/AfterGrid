@@ -39,6 +39,15 @@ jobs:
           # Do not upload the one-time setup token printed by the installer.
           if ! sudo env AFTERGRID_REF="$commit" AFTERGRID_BIND=127.0.0.1 AFTERGRID_PORT=8080 bash install.sh >"$log" 2>&1; then
             grep -v -Ei 'setup token|password|secret' "$log" | tail -60 || true
+            # Only inspect fixed directory metadata; never print configuration or token contents.
+            for dir in /opt/aftergrid /opt/aftergrid-updates /opt/aftergrid/worker; do
+              sudo stat -c '%n: owner=%u mode=%a type=%F' "$dir" || true
+              if [[ "$(sudo realpath -e "$dir" 2>/dev/null || true)" == "$dir" ]]; then
+                echo "$dir: canonical path"
+              else
+                echo "$dir: noncanonical or missing"
+              fi
+            done
             exit 1
           fi
           sudo env PYTHONDONTWRITEBYTECODE=1 python3 - "$PWD" <<'PY'
