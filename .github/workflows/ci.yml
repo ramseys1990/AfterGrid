@@ -80,6 +80,18 @@ jobs:
           assert len(docker("ps","-q").splitlines())==2
           print("Exact-source fresh install, independent updater identity and core-only browser setup passed.")
           PY
+      - name: Verify Marketplace compatibility for the independent baseline
+        env:
+          REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$REF" == refs/heads/main ]]; then
+            [[ "$(cat core/VERSION)" == 2.0.0 ]] || exit 0
+            python3 tests/marketplace_baseline_smoke.py
+          else
+            python3 tests/marketplace_baseline_smoke.py --candidate 6e0ac62668d8cbd59ee0ebe8b1311fab5531febb
+          fi
   test:
     runs-on: ubuntu-24.04
     steps:
