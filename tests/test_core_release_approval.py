@@ -165,3 +165,12 @@ def test_direct_or_skipped_independent_release_offer(responses,installed):
     data[approval.API+"/releases/tags/"+tag]={**release(),"tag_name":tag}
     assert approval.resolve(installed)=={**record,"asset_id":1234,"size":123456,"approval_commit":MAIN}
     assert not any(url.endswith("/core-update.json") for url in calls)
+
+
+def test_repository_approval_records_respect_support_boundary():
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    for path in ("releases/core-update.json","releases/core-update-independent.json"):
+        value=approval.approval_record(json.loads((root/path).read_text()))
+        if value is not None:
+            assert approval.core_approval_path(value["version"])==path
