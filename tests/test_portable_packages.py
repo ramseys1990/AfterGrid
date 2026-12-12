@@ -68,7 +68,7 @@ def test_malformed_package_refused(tmp_path,resources,attack):
 def test_conflicting_or_incompatible_items(tmp_path,resources):
     path,index=make(tmp_path,resources)
     with pytest.raises(ValueError,match="incompatible"):
-        with p.verified_archive(path,"2.0.0"):pass
+        with p.verified_archive(path,"2.1.0"):pass
     with pytest.raises(ValueError,match="Duplicate"):p.validate_index({**index,"items":index["items"]*2},"1.0.0")
     other=copy.deepcopy(index["items"][1])
     other["id"]=other["manifest"]["id"]="community.test.other"

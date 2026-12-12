@@ -12,7 +12,7 @@ ORIGIN={"Origin":"http://testserver"}
 CREDS={"username":"admin","password":"disposable test password"}
 PATH="/api/admin/marketplace/content"
 
-def index(revision=1, previous=None, listed=True, *, core_max="1.4.0"):
+def index(revision=1, previous=None, listed=True, *, core_max="2.1.0"):
     manifest={"schema_version":1,"id":"community.fixture.content","type":"content","version":"1.0.0",
         "name":"Fixture only","description":"Synthetic metadata","publisher":"Fixture","license":"CC-BY-SA-4.0",
         "source_url":"https://example.invalid/source","category":"knowledge","attribution":"Fixture attribution",
@@ -78,7 +78,7 @@ def test_exact_selection_and_compatibility():
     assert mc.select(data,*args,"0.8.26-dev")==row
     assert mc.select(data,*args,"1.2.0")==row
     with pytest.raises(m.SelectionChanged):mc.select(data,*args,"1.3.0")
-    updated=index()
+    updated=index(core_max="1.4.0")
     entry=updated["catalog"]["packages"][0]
     assert mc.select(updated,entry["manifest"]["id"],entry["manifest"]["version"],entry["manifest_sha256"],"1.3.0")==entry
     with pytest.raises(m.SelectionChanged):mc.select(updated,entry["manifest"]["id"],entry["manifest"]["version"],entry["manifest_sha256"],"1.4.0")

@@ -8,9 +8,9 @@ Do not bypass that check, edit the approval record, delete failed executor
 containers, or repeatedly attempt the same update. The specific failed
 appliance is still awaiting its own log inspection (#273).
 
-**Proposed baseline: AfterGrid v2.0.0, initially a fresh installation.**
-The major version makes the support boundary explicit. This is a proposal,
-not a published release or an authorization to reinstall an existing host.
+**Release candidate: AfterGrid v2.0.0, fresh installation only.**
+The major version makes the support boundary explicit. The candidate is not
+a published release or authorization to reinstall an existing host.
 Before publishing, complete the independent updater, recovery package,
 native rollback and supported-release acceptance gates in ROADMAP.md.
 A fresh baseline does not prove an in-place upgrade from v1.x. Preserve
@@ -33,9 +33,9 @@ selector in the portal. The independent record starts empty; the legacy
 record stays unchanged. A checked-in record belonging to the other
 support boundary is rejected by tests and independent release discovery.
 
-The current release-draft guard remains unchanged. Before the baseline
-is offered for fresh installs, establish a reviewed publication path
-that does not offer it as an in-place v1.x update. Subsequent independent
+The release draft workflow requires explicit baseline preparation and exact-main
+fresh installation evidence. Publication requires separate maintainer approval;
+the legacy update offer stays unchanged. Subsequent independent
 releases require exact archived-source checks, a compatibility record
 bound to the same approval commit, the required updater artifact when
 necessary, and native upgrade evidence from the previously supported
@@ -70,9 +70,10 @@ hold, missing history or mismatched image. A failed attempt remains for
 inspection; this command does not clear failed receipts. If the previous
 image is missing too, preserve the evidence and use reviewed recovery assets.
 The command is not available on old released installations and is not
-intended to repair the v1.2.1 failure. Independent updater capture and canonical replacement staging are implemented
-in the development recovery tools; full package import and disconnected
-replacement acceptance are still required.
+intended to repair the v1.2.1 failure. Hosted development acceptance has exercised
+independent updater capture, exact image import into a disconnected disposable
+Docker daemon, and canonical replacement staging. This does not verify a
+particular live appliance or cross-version v1.x recovery.
 
 ---
 

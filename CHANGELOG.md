@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
+
+**Fresh-install baseline.** Existing v1.x installations are not offered this release as an in-place update. Keep existing data and recovery packages intact; cross-version migration is not supported.
+
+- Run system updates through a separately versioned, on-demand updater. No extra resident service is required.
+- Keep the portal's existing update controls, automatic status refresh, and local recovery access when the core is unavailable.
+- Retain the previous updater image and verified recovery assets. Support bounded, reviewed source and healthcheck changes without restarting unrelated applications.
+- Separate legacy and independent release approvals, and require exact-source installation and regression evidence before publishing.
+- Keep the reviewed Marketplace themes, content and collections available across the new baseline.
 
 - Add an expandable, copyable update log with recorded preparation, installation and rollback steps. Keep logs with retained update records.
 - Show safe core update failure reasons and recent update outcomes in Activity, including verified rollbacks. Keep local status monitoring automatic without contacting publishers or retrying installations.

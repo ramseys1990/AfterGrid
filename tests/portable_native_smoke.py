@@ -52,7 +52,7 @@ def cache(con,fixture):
         "name":"Native test archive","description":"Disposable OpenZIM test fixture, not a published pack",
         "publisher":"CI fixture","license":"Test fixture only","attribution":"OpenZIM testing suite",
         "source_url":"https://github.com/openzim/zim-testing-suite","region":"Global","languages":["bel"],
-        "category":"knowledge","compatibility":{"content_api":1,"core_min":"1.0.0","core_max_exclusive":"2.0.0"},
+        "category":"knowledge","compatibility":{"content_api":1,"core_min":"1.0.0","core_max_exclusive":"2.1.0"},
         "acquisition":{"kind":"kiwix-zim","mode":"exact","module":"kiwix","key":KEY,
             "size_bytes":fixture.stat().st_size,"sha256":d.checksum(fixture),"upstream_date":"2017-02-01"}}
     row={"id":manifest["id"],"version":manifest["version"],"manifest_sha256":c.digest(c.canonical(manifest))}

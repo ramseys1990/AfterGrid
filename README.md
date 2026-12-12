@@ -85,7 +85,7 @@ On the Linux machine, with `curl` available:
 curl -fsSL https://raw.githubusercontent.com/ramseys1990/AfterGrid/main/install.sh -o /tmp/aftergrid-install.sh && sudo bash /tmp/aftergrid-install.sh
 ```
 
-This installs the **core only**, builds the current development source locally, and prints the portal address and one-time setup token. Existing Docker installations are not replaced. As with any script run as root, review the [installer source](install.sh) before executing it. The command tracks the moving development branch, not a pinned stable release.
+This installs the **core only**, builds the current development source locally, and prints the portal address and one-time setup token. Existing Docker installations are not replaced. As with any script run as root, review the [installer source](install.sh) before executing it. The command tracks the moving development branch, not a pinned stable release. The v2.0.0 candidate is a fresh-install baseline, not an in-place update for v1.x. Use a separate test installation and keep existing data and recovery packages intact. See [update compatibility and recovery](docs/UPDATES.md).
 
 Optional read-only preflight, if you have downloaded the script:
 
@@ -120,7 +120,7 @@ No mandatory cloud account, identity provider, custom DNS or separate login serv
 | Preparedness planning | PACE (Primary, Alternate, Contingency, Emergency) communications plans and manually recorded device readiness |
 | Appearance | Four bundled themes, light/dark/system modes and validated local custom theme imports |
 | Backup and recovery | Kopia integration, reviewed application snapshots, isolated verification, recovery inventory and portable recovery tooling |
-| Updates | Versioned core releases and official changelogs; shared Compose updates for supported native apps, with an optional backup |
+| Updates | Versioned core releases, automatic local status and logs; v2 candidate uses an on-demand independent system updater. Application updates use the shared Compose path with a backup choice. |
 
 AfterGrid reports observed application state and recorded verification rather than inventing readiness, radio connectivity or inventory metrics. Installing an app does not automatically install its content or guarantee its offline operation.
 

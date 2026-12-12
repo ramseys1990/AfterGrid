@@ -1012,7 +1012,9 @@ Keep this work focused on making ordinary updates reliable and understandable.
 No new daemon, database, custom update service or feature expansion.
 
 
-## Independent updater foundation — next development milestone
+## Independent updater foundation — v2.0.0 candidate
+
+December 11: #290, #291 and #292 merged. The fresh hosted install and native Marketplace compatibility checks passed on development branches, including all 30 revised listings for 1.3.0 and 2.0.0. Marketplace #33 and #34 merged. Marketplace acceptance #294 merged after Core and UI checks passed. Publication guard #293 merged after full Core and UI checks passed. The v2 candidate #295 passed Core checks, including the fresh installer and published Marketplace, but the UI runner failed before testing when its dependency mirror returned HTTP 403. Reconcile with merged main and require a successful UI run; exact-main acceptance and separate publication approval remain required. Existing v1.x recovery and #273 inspection are unchanged. No release or live appliance changes.
 
 AfterGrid is still under active development with no known production installations. Use this opportunity to establish a durable upgrade boundary rather than maintain a migration engine for every early build. The existing v1.2.1 failure remains tracked in #273; the published releases are immutable. Preserve the failed appliance evidence before any reset. A clean development baseline is acceptable on a disposable or explicitly approved test guest; do not assume that other installations are disposable or that no public downloads exist. Document the old-version limitation and a safe recovery/reinstall option before setting a new supported baseline. Do not promise in-place migration from every early release.
 
