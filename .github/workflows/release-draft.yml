@@ -2,7 +2,7 @@ name: Prepare GitHub release draft
 on:
   push:
     branches: [main]
-    paths: ['releases/core-update.json']
+    paths: ['releases/core-update.json', 'releases/core-update-independent.json']
   workflow_run:
     workflows: [Core checks, Production UI checks]
     types: [completed]
@@ -166,10 +166,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Publish only the exact approved draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -177,18 +179,54 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          record=releases/core-update.json
-          if [[ "$(jq -r .release "$record")" == null ]]; then exit 0; fi
+          current=$(cat core/VERSION)
+          [[ "$current" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          independent=releases/core-update-independent.json
+          if [[ "$current" == 2.0.0 ]]; then
+            record=$independent
+            jq -e '.format == 1 and keys == ["format","release"]' "$record" >/dev/null
+            if [[ "$(jq -r .release "$record")" == null ]]; then exit 0; fi
+          elif (( ${current%%.*} >= 2 )); then
+            echo "::error::Later independent releases require immutable prior-release acceptance"; exit 1
+          else
+            jq -e '.format == 1 and .release == null and keys == ["format","release"]' "$independent" >/dev/null
+            record=releases/core-update.json
+            if [[ "$(jq -r .release "$record")" == null ]]; then exit 0; fi
+          fi
           version=$(jq -er .release.version "$record")
           commit=$(jq -er .release.commit "$record")
           archive=$(jq -er .release.archive_sha256 "$record")
           source=$(jq -er .release.source_sha256 "$record")
           [[ "$version" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
-          # Never publish an independent release through the legacy offer.
-          (( ${version%%.*} < 2 )) || { echo "::error::Independent releases require a separate reviewed publication path"; exit 1; }
+          if [[ "$record" == "$independent" ]]; then
+            test "$version" = 2.0.0
+          else
+            # Never publish an independent release through the legacy offer.
+            (( ${version%%.*} < 2 )) || exit 1
+          fi
           [[ "$commit" =~ ^[a-f0-9]{40}$ && "$archive" =~ ^[a-f0-9]{64}$ && "$source" =~ ^[a-f0-9]{64}$ ]]
           jq -e 'keys == ["format","release"] and .format == 1 and (.release | keys) == ["archive_sha256","commit","source_sha256","version"]' "$record" >/dev/null
           test "$(git rev-parse HEAD)" = "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$record" == "$independent" ]]; then
+            # The first independent release is fresh-install only. The
+            # approval commit must add only its record to the exact draft source.
+            test "$(git rev-parse HEAD^)" = "$commit"
+            test "$(git diff --name-only "$commit" HEAD)" = "$independent"
+            git show "$commit:$independent" | jq -e '.format == 1 and .release == null and keys == ["format","release"]' >/dev/null
+            jq -e '.format == 1 and (.release.version | startswith("1."))' releases/core-update.json >/dev/null
+            jq -e '.format == 1 and .release == null and keys == ["format","release"]' releases/core-compatibility.json >/dev/null
+            for workflow in ci.yml production-ui.yml; do
+              runs=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?head_sha=$commit&event=push&status=success&per_page=10" --jq '.workflow_runs | length')
+              test "$runs" -gt 0
+            done
+            fresh=false
+            run_ids=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&status=success&per_page=10" --jq '.workflow_runs[].id')
+            for run_id in $run_ids; do
+              count=$(gh api "repos/$GH_REPO/actions/runs/$run_id/jobs?per_page=100" --jq '[.jobs[] | select(.name == "fresh-baseline" and .conclusion == "success") | .steps[] | select(.name == "Install exact source and finish browser setup" and .conclusion == "success")] | length')
+              if [[ "$count" == 1 ]]; then fresh=true; break; fi
+            done
+            $fresh || { echo "::error::Exact main fresh installation acceptance is missing"; exit 1; }
+          fi
           # Resolve exactly one official draft/published release by its version.
           # An authenticated list also includes drafts whose tag does not yet exist.
           gh api --paginate "repos/$GH_REPO/releases?per_page=100" | jq -s --arg tag "v$version" '[.[][] | select(.tag_name == $tag)] | if length == 1 then .[0] else error("Expected one release") end' > release.json
