@@ -1053,13 +1053,23 @@ with sync_playwright() as pw:
             # can render without its navigation link during client startup;
             # the picker, save action and persisted user preference are still
             # exercised in the real web client before and after restart.
-            page.goto(display)
-            page.reload(wait_until="domcontentloaded")
-            # The pinned client supports both modern and legacy layout
-            # routes. Test whichever real native picker is rendered.
+            # Jellyfin may return 503 briefly after Compose reports running.
+            # Retry only read-only navigation after an observed native 503;
+            # do not retry the restart, login or preference writes.
             modern=page.locator('#displayPreferencesPage [role=combobox][aria-labelledby~="display-settings-theme-label"]:visible')
             legacy=page.locator("#displayPreferencesPage #selectTheme:visible")
-            expect(modern.or_(legacy).first).to_be_visible(timeout=30000)
+            for attempt in range(3):
+                before=len(statuses)
+                page.goto(display)
+                page.reload(wait_until="domcontentloaded")
+                try:
+                    expect(modern.or_(legacy).first).to_be_visible(timeout=30000)
+                    break
+                except AssertionError:
+                    if attempt==2 or 503 not in statuses[before:]:
+                        raise
+                    print("Jellyfin native web returned 503; retrying read-only display navigation",flush=True)
+                    time.sleep(5)
             if legacy.is_visible():
                 expect(legacy.locator("option").first).to_be_attached(timeout=30000)
                 return legacy,"legacy"
