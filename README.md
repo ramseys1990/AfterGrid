@@ -79,24 +79,20 @@ Proxmox users should run the installer **inside a dedicated Linux guest**, not o
 
 ### 2. Run the installer
 
-On the Linux machine, with `curl` available:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ramseys1990/AfterGrid/main/install.sh -o /tmp/aftergrid-install.sh && sudo bash /tmp/aftergrid-install.sh
-```
-
-This installs the **core only**, builds the current development source locally, and prints the portal address and one-time setup token. Existing Docker installations are not replaced. As with any script run as root, review the [installer source](install.sh) before executing it. The command tracks the moving development branch, not a pinned stable release. [AfterGrid v2.0.0](https://github.com/ramseys1990/AfterGrid/releases/tag/v2.0.0) establishes a fresh-install baseline, not an in-place update for v1.x. For the published version, pin both the installer and the source ref:
+On a clean Linux machine, with `curl` available, install the published [v2.0.0 release](https://github.com/ramseys1990/AfterGrid/releases/tag/v2.0.0):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ramseys1990/AfterGrid/v2.0.0/install.sh -o /tmp/aftergrid-install.sh && sudo env AFTERGRID_REF=v2.0.0 bash /tmp/aftergrid-install.sh
 ```
 
- Use a separate test installation and keep existing data and recovery packages intact. See [update compatibility and recovery](docs/UPDATES.md).
+This installs the **core only**, builds the pinned release source locally, and prints the portal address and one-time setup token. Existing Docker installations are not replaced. As with any script run as root, review the [installer source](https://github.com/ramseys1990/AfterGrid/blob/v2.0.0/install.sh) before executing it. Developers can use the moving `main` branch separately.
+
+v2.0.0 is a fresh-install baseline, not an in-place update for v1.x. Use a separate test installation and keep existing data and recovery packages intact. See [update compatibility and recovery](docs/UPDATES.md).
 
 Optional read-only preflight, if you have downloaded the script:
 
 ```sh
-sudo bash /tmp/aftergrid-install.sh --check
+sudo env AFTERGRID_REF=v2.0.0 bash /tmp/aftergrid-install.sh --check
 ```
 
 ### 3. Finish setup in the browser
