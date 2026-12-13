@@ -1012,7 +1012,23 @@ Keep this work focused on making ordinary updates reliable and understandable.
 No new daemon, database, custom update service or feature expansion.
 
 
-## Independent updater foundation — v2.0.0 candidate
+## Independent updater foundation — v2.0.0 published
+
+### Release closeout — December 13, 2026
+
+- [x] Fresh-install candidate #295 merged at `cbdf7aaf056943f2b3f07ad988ba5d2571fb5bf9`; exact-main [Core](https://github.com/ramseys1990/AfterGrid/actions/runs/48979213046) and [Production UI](https://github.com/ramseys1990/AfterGrid/actions/runs/48979213004) passed, including fresh baseline and published Marketplace compatibility.
+- [x] [Draft preparation](https://github.com/ramseys1990/AfterGrid/actions/runs/48991325828) passed. Maintainer approval #296 merged at `1e1187213220166305dbcca17cb1029dc38af9d1`.
+- [x] [Publication workflow](https://github.com/ramseys1990/AfterGrid/actions/runs/49013391243) succeeded December 12; [v2.0.0](https://github.com/ramseys1990/AfterGrid/releases/tag/v2.0.0) is no longer a draft. Independently compared the tag with the tested commit (identical) and read tagged VERSION=2.0.0. The workflow checked the approved artifact metadata/digests and final tag/draft state. Approved archive SHA-256: `a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90`; source SHA-256: `b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec`.
+- [x] Independent offer is v2.0.0; legacy offer stays at v1.3.0. No retag, cross-version migration or appliance deployment.
+
+### Next acceptance
+
+- [ ] Fresh installation of the pinned v2.0.0 release on a designated isolated appliance, browser setup, LAN access, representative optional resource, backup and recovery. Keep the original v1.x appliance and #273 evidence intact.
+- [ ] On the first subsequent independent release, verify the real upgrade from immutable v2.0.0, including data preservation, unchanged unrelated containers, browser status/logs and failure recovery. Use the existing workflow; do not manufacture a release solely for testing.
+- [ ] Real skipped-version acceptance once sufficient independent releases exist.
+- [ ] Complete deferred physical checks in #245 independently of unrelated development.
+
+Historical development records follow; earlier statements of pending publication describe their original checkpoints, not the current release status.
 
 December 11: #290, #291 and #292 merged. The fresh hosted install and native Marketplace compatibility checks passed on development branches, including all 30 revised listings for 1.3.0 and 2.0.0. Marketplace #33 and #34 merged. Marketplace acceptance #294 merged after Core and UI checks passed. Publication guard #293 merged after full Core and UI checks passed. The v2 candidate #295 passed Core checks, including the fresh installer and published Marketplace, but the UI runner failed before testing when its dependency mirror returned HTTP 403. Reconcile with merged main and require a successful UI run; exact-main acceptance and separate publication approval remain required. Existing v1.x recovery and #273 inspection are unchanged. No release or live appliance changes.
 
@@ -1044,13 +1060,13 @@ Current development: #285 initially failed five mutation-helper unit tests becau
 
 Current development: #283 merged (`981f9a2`) after all five exact-head workflows passed ([Core PR](https://github.com/ramseys1990/AfterGrid/actions/runs/48642813683)). #284 passed all four workflows ([Core PR](https://github.com/ramseys1990/AfterGrid/actions/runs/48646158205)), including native Docker bind-mount preservation during additive promotion and rollback, but conflicts with the merged handoff changes. The integrated additive branch carries those tested primitives forward and uses the existing candidate plan and source-transition journal for independently approved additive updates, retaining before/after module identities and the exact selected updater. Existing runtime definitions and Compose remain strict. A native HTTP fixture now adds an optional module and changes Maps documentation while existing applications remain running; combined validation is pending, including end-to-end rollback for an additive failure. Updater 1.2.0 is a development capability version, not a published artifact. Existing release-draft safeguards remain unchanged; no live deployment or supported baseline has been approved.
 
-- [ ] Establish the supported upgrade baseline and document the early-version limitation. Inspect #273 evidence when available; do not spend effort on a one-off production bridge unless a real preservation need is identified. Keep any reset separate and explicitly approved.
-- [ ] Extract an on-demand updater and small launcher with no behavior expansion. Verify fresh core-only install, no additional resident container, existing update/rollback, and unchanged independent application containers/data.
+- [x] Establish the supported upgrade baseline and document the early-version limitation. Inspect #273 evidence when available; do not spend effort on a one-off production bridge unless a real preservation need is identified. Keep any reset separate and explicitly approved.
+- [x] Extract an on-demand updater and small launcher with no behavior expansion. Verify fresh core-only install, no additional resident container, existing update/rollback, and unchanged independent application containers/data.
 - [ ] Verify independent updater replacement, failed replacement retaining the old version, concurrent request refusal, interruption recovery and a core/worker-unavailable local recovery path. Validate existing authenticated browser status/log flow; no new user interface.
 - [ ] Support reviewed additive module/source changes and prove them on the actual baseline with a representative installed application. Exercise one bounded structural transition and its failure/recovery using existing primitives; avoid generalized migration machinery. Do not enable unsupported transitions.
 - [ ] Establish release compatibility acceptance in existing workflows. Test actual immutable prior-release artifacts, not just same-tree fixtures: immediately preceding supported release and the oldest supported baseline or explicitly required checkpoint, with representative existing data and unchanged unrelated containers. Test a skipped-version path when a later release exists. Fresh install is separate. Repeat destructive failure/rollback, updater handoff and offline recovery acceptance when those mechanisms change materially; keep their normal regression coverage.
 - [ ] Verify installer, offline recovery package, local recovery, desktop/mobile update status and failure handling. Record hosted native evidence separately from live appliance tests.
-- [ ] Choose the next version deliberately (including a breaking-version bump if needed), document supported upgrade paths and limitations, and keep the existing release draft safeguard until a tested replacement can enforce those paths. Publish only after exact-main evidence and separate approval.
+- [x] Choose the next version deliberately (including a breaking-version bump if needed), document supported upgrade paths and limitations, and keep the existing release draft safeguard until a tested replacement can enforce those paths. Publish only after exact-main evidence and separate approval.
 
 This milestone supersedes the proposed unconditional v1.2.1 bridge requirement above, not the safety checks or the unresolved live failure investigation. No production support claim, source change, new release or appliance reset is implied by this plan.
 
