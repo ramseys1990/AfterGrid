@@ -1,49 +1,16 @@
 # System update transition
 
-The independent updater is under development. The current published v1.3.0
-and earlier installations do not contain the complete independent launcher
-and compatibility contract. In particular, the actual published v1.2.1
-updater refuses the v1.3.0 archive because the module catalog changed.
-Do not bypass that check, edit the approval record, delete failed executor
-containers, or repeatedly attempt the same update. The specific failed
-appliance is still awaiting its own log inspection (#273).
+AfterGrid v2.0.0 is the first published release with the independent on-demand updater. It was published on December 12, 2026. Earlier v1.x installations do not have the complete independent launcher and compatibility contract. The actual published v1.2.1 updater refuses the v1.3.0 archive because the module catalog changed. Do not bypass that check, edit approval records, delete failed executor containers or repeatedly attempt the same update. The affected appliance still awaits log inspection (#273).
 
-**Release candidate: AfterGrid v2.0.0, fresh installation only.**
-The major version makes the support boundary explicit. The candidate is not
-a published release or authorization to reinstall an existing host.
-Before publishing, complete the independent updater, recovery package,
-native rollback and supported-release acceptance gates in ROADMAP.md.
-A fresh baseline does not prove an in-place upgrade from v1.x. Preserve
-verified backups, the existing recovery inventory and off-host copies of
-important data before considering a replacement. Use a separate installation
-for verification; keep the original intact until login, application data,
-offline content and recovery are confirmed. The matching v1.x recovery
-procedure remains available; importing a v1.x backup into v2 is not yet
-a supported cross-version migration. Do not reset the original appliance
-without explicit approval.
+**v2.0.0 is a fresh-install baseline only.** It is not an in-place upgrade from v1.x, and importing a v1.x backup into v2 is not a supported migration. Keep verified backups, the existing recovery inventory and off-host copies of important data. Verify a separate installation before replacing an existing appliance; do not reset the original without explicit approval. Use the matching v1.x recovery procedure for existing installations.
 
-## Release offer boundary (development)
+Hosted fresh-install, native Marketplace compatibility, recovery and browser checks passed. Physical v2 appliance acceptance and an upgrade from the first immutable v2 release remain separate work.
 
-Immutable v1.x clients read `releases/core-update.json`. Do not place
-v2 or later releases in that record: old clients cannot understand the
-new compatibility contract. Independent installations from the proposed
-v2.0.0 baseline read `releases/core-update-independent.json` instead,
-from the same fixed official main-branch commit. There is no channel
-selector in the portal. The independent record starts empty; the legacy
-record stays unchanged. A checked-in record belonging to the other
-support boundary is rejected by tests and independent release discovery.
+## Release offer boundary
 
-The release draft workflow requires explicit baseline preparation and exact-main
-fresh installation evidence. Publication requires separate maintainer approval;
-the legacy update offer stays unchanged. Subsequent independent
-releases require exact archived-source checks, a compatibility record
-bound to the same approval commit, the required updater artifact when
-necessary, and native upgrade evidence from the previously supported
-release and oldest supported source. The first baseline has no earlier
-independent release; do not fabricate prior-release evidence. Real
-skipped-version acceptance becomes possible after enough independent
-releases exist. Keep updater-only GitHub releases out of the repository's
-latest core release indicator. No approval record has been advanced.
+Immutable v1.x clients read `releases/core-update.json`, which remains at v1.3.0. Independent installations read `releases/core-update-independent.json`, which now records the approved v2.0.0 baseline. There is no channel selector in the portal. Old clients must not receive independent releases; the other support boundary is rejected by independent release discovery.
+
+The baseline passed exact-main [Core checks](https://github.com/ramseys1990/AfterGrid/actions/runs/48979213046) and [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/48979213004), followed by separate approval (#296) and [publication](https://github.com/ramseys1990/AfterGrid/actions/runs/49013391243). Subsequent independent releases require exact archived-source checks, a compatibility record bound to the same approval commit, the required updater artifact when necessary, and native upgrade evidence from the previously supported release and oldest supported source. The first baseline has no earlier independent release. Real skipped-version acceptance becomes possible after enough independent releases exist. Keep updater-only releases out of the repository's latest core release indicator.
 
 ## Local updater recovery (independent installation only)
 
