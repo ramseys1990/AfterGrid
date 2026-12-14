@@ -41,8 +41,14 @@ EXPANSION={
     "/zim/stack_exchange/diy.stackexchange.com_en_all_2026-10.zim": 3072 * 1024**2,
 }
 
+# Optional broad references, not required downloads for a starter collection.
+GENERAL_REFERENCE={
+    "/zim/wikibooks/wikibooks_en_all_nopic_2026-10.zim": 5 * 1024**3,
+    "/zim/wikipedia/wikipedia_en_all_mini_2026-09.zim": 16 * 1024**3,
+}
+
 def main(output,group="education"):
-    groups={"education":dict.fromkeys(KEYS,64*1024**2), "preparedness":PREPAREDNESS, "expansion":EXPANSION}
+    groups={"education":dict.fromkeys(KEYS,64*1024**2), "preparedness":PREPAREDNESS, "expansion":EXPANSION, "general-reference":GENERAL_REFERENCE}
     if group not in groups:
         raise ValueError("Unknown candidate group")
     budgets=groups[group]
