@@ -181,7 +181,7 @@ def sample_attribution(fetch,start,page):
     rows=[]
     def priority(path):
         value=unquote(path).lower()
-        return 0 if any(x in value for x in ("license","copyright","terms-and-conditions")) else 1 if any(x in value for x in ("/guide/","/medicines/")) else 2 if any(x in value for x in ("/device/","/category/","/wiki/")) else 3
+        return 0 if any(x in value for x in ("license","copyright","terms-and-conditions","website-information","privacy","disclaimer","accessibility")) else 1 if any(x in value for x in ("/guide/","/medicines/","publications","make-a-plan","build-a-kit","water","food","power-outages")) else 2 if any(x in value for x in ("/device/","/category/","/wiki/")) else 3
     while pending and len(seen)<12:
         pending.sort(key=lambda x:priority(x[0]))
         path,raw=pending.pop(0)
@@ -200,11 +200,11 @@ def sample_attribution(fetch,start,page):
         lower=body.lower()
         # Only retain bounded attribution indicators and URLs, never article
         # bodies, unrelated remote URLs or an assertion of legal compliance.
-        license_links=[x for x in parser.links if any(t in x.lower() for t in ("creativecommons.org/licenses/","nationalarchives.gov.uk/doc/open-government-licence","/info/licensing","terms-and-conditions"))]
-        source_links=[x for x in parser.links if urlsplit(x).hostname in {"www.ifixit.com","ifixit.com","www.nhs.uk","nhs.uk"}]
-        credit=re.search(r"(?:written by|author:|created by|contributed by|last reviewed|page reviewed|next review due|copyright|open government licence|creative commons|cc by.nc.sa)[^<]{0,90}",body,re.I)
+        license_links=[x for x in parser.links if any(t in x.lower() for t in ("creativecommons.org/licenses/","nationalarchives.gov.uk/doc/open-government-licence","/info/licensing","terms-and-conditions","website-information","copyright","disclaimer"))]
+        source_links=[x for x in parser.links if urlsplit(x).hostname in {"www.ifixit.com","ifixit.com","www.nhs.uk","nhs.uk","www.ready.gov","ready.gov","www.fema.gov","fema.gov","www.dhs.gov","dhs.gov"}]
+        credit=re.search(r"(?:written by|author:|created by|contributed by|last reviewed|page reviewed|next review due|copyright|open government licence|creative commons|cc by.nc.sa|public domain|third.party|endorsement)[^<]{0,90}",body,re.I)
         rows.append({"path":path[:240],"author_marker":any(x in lower for x in ("written by","author:","contributed by","created by")),
-            "license_marker":any(x in lower for x in ("creative commons","cc by-nc-sa","open government licence","all rights reserved")),
+            "license_marker":any(x in lower for x in ("creative commons","cc by-nc-sa","open government licence","all rights reserved","public domain","copyright","third-party","third party")),
             "review_date_marker":any(x in lower for x in ("last reviewed","page reviewed","next review due","last updated")),
             "license_links":[x[:240] for x in license_links[:3]],"publisher_links":[x[:240] for x in source_links[:3]],
             "notice_sample":credit.group(0)[:100] if credit else ""})
@@ -258,7 +258,7 @@ def read_offline(content):
             final_path,page=fetch(links[0],with_path=True)
             assert len(page)>500 and b"<html" in page.lower(),"No article HTML from local archive"
             print("Offline article HTML served:",entry.findtext(ns+"title",""))
-            if GROUP in {"preparedness-ifixit","preparedness-nhs-review"}:
+            if GROUP in {"preparedness-ifixit","preparedness-nhs-review","preparedness-ready"}:
                 sample_attribution(fetch,final_path,page)
         assert observed_ids==expected_ids,"Reader archive IDs differ from native library"
     finally:
