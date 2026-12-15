@@ -41,6 +41,11 @@ EDUCATION=[
 # Official metadata verified in run 48320098922. Includes optional
 # iFixit for noncommercial-use technical review; not a publication approval.
 PREPAREDNESS={
+    # Large optional reference; official metadata in run 49210238924.
+    "preparedness-wikipedia-mini":[
+        ("/zim/wikipedia/wikipedia_en_all_mini_2026-09.zim",14386799064,
+         "350d8956ee3d7abe2839c464c3a983f93d6934a16c7f04b10715b49439dfd349"),
+    ],
     # Exact official metadata from run 49210238924; optional broad reference.
     "preparedness-wikibooks":[
         ("/zim/wikibooks/wikibooks_en_all_nopic_2026-10.zim",3544612812,
@@ -101,8 +106,8 @@ elif GROUP!="starter":
     raise ValueError("Unknown content test group")
 
 def wait_complete(manager):
-    # Allow the larger optional reference a bounded 20-minute acquisition.
-    deadline=time.monotonic()+(1200 if GROUP=="preparedness-wikibooks" else 900 if GROUP in PREPAREDNESS else 420)
+    # Larger archives get a separate bounded test budget, not a runtime policy.
+    deadline=time.monotonic()+(5400 if GROUP=="preparedness-wikipedia-mini" else 1200 if GROUP=="preparedness-wikibooks" else 900 if GROUP in PREPAREDNESS else 420)
     while time.monotonic()<deadline:
         rows=manager.list()
         if any(row["state"]=="failed" for row in rows):
@@ -130,6 +135,8 @@ def prepare(root):
     content.mkdir()
     started=time.monotonic()
     free_before=shutil.disk_usage(content).free
+    if GROUP=="preparedness-wikipedia-mini":
+        assert free_before>=20*1024**3, "Large archive test requires 20 GiB free after image build"
     manager=Downloads(state,content)
     manager.start()
     try:
