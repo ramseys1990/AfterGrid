@@ -1,6 +1,11 @@
 name: Marketplace native content smoke
 on:
   workflow_dispatch:
+    inputs:
+      large_reference:
+        description: Run only the large Wikipedia Mini acceptance test
+        type: boolean
+        default: false
   pull_request:
     paths:
       - tests/marketplace_native_content_smoke.py
@@ -10,13 +15,13 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.group == 'preparedness-wikipedia-mini' && 100 || 30 }}
     strategy:
       fail-fast: false
       matrix:
         # A content-only review runs new archives, not earlier verified packs.
-        # Manual dispatch retains the complete native smoke matrix.
-        group: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["starter","education","preparedness-small","preparedness-garden-repair","preparedness-ready","preparedness-ifixit","preparedness-expansion-food-wood","preparedness-expansion-repair","preparedness-expansion-tech","preparedness-nhs-review","preparedness-wikibooks"]' || '["preparedness-wikibooks"]') }}
+        # Manual dispatch retains the earlier matrix, with a separate opt-in for the large archive.
+        group: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.large_reference && '["preparedness-wikipedia-mini"]' || github.event_name == 'workflow_dispatch' && '["starter","education","preparedness-small","preparedness-garden-repair","preparedness-ready","preparedness-ifixit","preparedness-expansion-food-wood","preparedness-expansion-repair","preparedness-expansion-tech","preparedness-nhs-review","preparedness-wikibooks"]' || '["preparedness-wikipedia-mini"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
