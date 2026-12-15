@@ -136,3 +136,15 @@ For authoritative small documents, CDC explicitly offers downloadable [safe-wate
 ### Small authoritative documents for household use
 
 Use the Field Guide's direct publisher download references for CDC emergency water and outage food safety, USDA's printable 2015 canning guides, and IFRC's 2025 edition first-aid guidelines (posted March 18, 2026). CDC Stacks expressly marks the selected water and food factsheets public domain. USDA's publisher page offers a free printable edition; IFRC's public download does not itself establish redistribution permission. These are individual user-saved documents, not Marketplace packages. Keep dates and notices, prefer current publisher corrections, and do not describe these links as bundled content or live advice. Existing Notes attachments or a local folder are enough; no new import type, downloader or service is needed for this first set.
+
+## December 14 — broad offline reference candidates
+
+[Metadata run 49210238924](https://github.com/ramseys1990/AfterGrid/actions/runs/49210238924/job/151388012508) passed both official metalink lookups. These are optional additions, not dependencies of the starter collections.
+
+| Archive | Exact bytes | SHA-256 |
+| --- | ---: | --- |
+| `wikibooks_en_all_nopic_2026-10.zim` | 3,544,612,812 | `bda3410005656daeb523c81774e151b750cd5a8828f081ded0848cd7fdccba7c` |
+| `wikipedia_en_all_mini_2026-09.zim` | 14,386,799,064 | `350d8956ee3d7abe2839c464c3a983f93d6934a16c7f04b10715b49439dfd349` |
+
+Directory dates and archive types were reviewed in #299. Wikibooks is the first native test (about 3.30 GiB, no illustrations). Wikipedia Mini contains article introductions, not full Wikipedia; defer its much larger 13.40 GiB native acquisition until the storage and runner-time budget is reviewed separately. Keep the existing smaller subject-specific references available. See [Wikimedia terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) for attribution and separate media rights. No new catalog entry, backup mechanism, or publication approval. The Ready.gov notice review remains separate in #298.
+
