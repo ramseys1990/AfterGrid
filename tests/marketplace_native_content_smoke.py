@@ -41,6 +41,11 @@ EDUCATION=[
 # Official metadata verified in run 48320098922. Includes optional
 # iFixit for noncommercial-use technical review; not a publication approval.
 PREPAREDNESS={
+    # Exact official metadata from run 49210238924; optional broad reference.
+    "preparedness-wikibooks":[
+        ("/zim/wikibooks/wikibooks_en_all_nopic_2026-10.zim",3544612812,
+         "bda3410005656daeb523c81774e151b750cd5a8828f081ded0848cd7fdccba7c"),
+    ],
     # Expansion metadata verified in run 48421301289; review only new archives.
     "preparedness-expansion-food-wood":[
         ("/zim/zimit/based.cooking_en_all_2026-11.zim",23023253,
@@ -96,7 +101,8 @@ elif GROUP!="starter":
     raise ValueError("Unknown content test group")
 
 def wait_complete(manager):
-    deadline=time.monotonic()+(900 if GROUP in PREPAREDNESS else 420)
+    # Allow the larger optional reference a bounded 20-minute acquisition.
+    deadline=time.monotonic()+(1200 if GROUP=="preparedness-wikibooks" else 900 if GROUP in PREPAREDNESS else 420)
     while time.monotonic()<deadline:
         rows=manager.list()
         if any(row["state"]=="failed" for row in rows):
