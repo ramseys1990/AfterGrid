@@ -1,6 +1,8 @@
 """Actual Geofabrik routing-only retry; no substituted provider or checksum."""
 import hashlib
 import json
+import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -10,8 +12,25 @@ from pathlib import Path
 sys.path.insert(0,"/app")
 from routing_downloads import RoutingDownloads, url_for
 
-REGION="liechtenstein"
-CAP=32*1024**2
+REGION=os.environ.get("AFTERGRID_ROUTING_REGION","liechtenstein")
+assert REGION in {"liechtenstein","us-pacific"}
+CAP=(512 if REGION=="us-pacific" else 32)*1024**2
+
+def estimate_region(routing):
+    if REGION=="liechtenstein":
+        return routing.estimate(REGION)
+    # Use native validated discovery, never substitute a PNW pack or a raw URL.
+    from geographic_index import fetch, marketplace_snapshot
+    try:
+        rows,_,_=fetch()
+        origin="live"
+    except (OSError,TimeoutError):
+        commit,_,rows,_=marketplace_snapshot()
+        origin="saved:"+commit
+    matches=[r for r in rows if r["id"]==REGION and r["name"]=="US Pacific" and r["path"]]
+    assert len(matches)==1,"Official combined region unavailable"
+    print("Combined discovery origin:",origin,flush=True)
+    return routing.estimate_catalog(matches[0])
 
 def managers(root):
     return None,RoutingDownloads(root/"state",root/"routing")
@@ -32,7 +51,7 @@ def prepare_routing(root):
     routing.start()
     try:
         for attempt in range(3):
-            routing.estimate(REGION)
+            estimate_region(routing)
             try:
                 estimate=wait(routing,"estimated")
                 break
@@ -43,8 +62,15 @@ def prepare_routing(root):
                 if routing.thread:routing.thread.join(timeout=5)
                 time.sleep(5*(attempt+1))
         assert 0<estimate["size_bytes"]<=CAP,estimate
+        free=shutil.disk_usage(root/"routing").free
+        if REGION=="us-pacific":
+            assert free>=4*estimate["size_bytes"]+512*1024**2+1024
+        started=time.monotonic()
         routing.download()
-        wait(routing,"complete")
+        wait(routing,"complete",seconds=1200 if REGION=="us-pacific" else 360)
+        print(json.dumps({"region":REGION,"source_url":estimate["source_url"],
+            "source_bytes":estimate["size_bytes"],"published_md5":estimate["digest"],
+            "download_seconds":round(time.monotonic()-started,1),"free_before_bytes":free}),flush=True)
         assert routing.status()["verified_dataset"]["region"]==REGION
         assert not routing.status()["graph_ready"]
         print("Real routing PBF acquired and verified; no graph activated.",flush=True)
