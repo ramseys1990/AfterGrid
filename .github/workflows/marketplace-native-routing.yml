@@ -34,7 +34,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/m2-routing"
           docker run --rm --network host -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
-            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
+            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/core/geography:/review-geography:ro" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py prepare /fixture
       - name: Verify actual PBF without external networking
         run: |

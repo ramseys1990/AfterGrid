@@ -20,13 +20,23 @@ def estimate_region(routing):
     if REGION=="liechtenstein":
         return routing.estimate(REGION)
     # Use native validated discovery, never substitute a PNW pack or a raw URL.
-    from geographic_index import fetch, marketplace_snapshot
+    from geographic_index import fetch, marketplace_snapshot, validate_snapshot, parse, validate_snapshot_manifest
     try:
         rows,_,_=fetch()
         origin="live"
     except (OSError,TimeoutError):
-        commit,_,rows,_=marketplace_snapshot()
-        origin="saved:"+commit
+        try:
+            commit,_,rows,_=marketplace_snapshot()
+            origin="saved:"+commit
+        except (OSError,ValueError,TimeoutError):
+            # The released core ships the validated snapshot. Discovery only:
+            # live provider size/checksum admission still occurs in the native queue.
+            directory=Path("/review-geography")
+            meta=parse((directory/"snapshot.json").read_bytes(),4096)
+            size=validate_snapshot_manifest(meta)
+            with (directory/"index.json").open("rb") as stream:
+                retrieved,rows,_=validate_snapshot(meta,stream.read(size+1))
+            origin="bundled:"+retrieved.isoformat()
     matches=[r for r in rows if r["id"]==REGION and r["name"]=="US Pacific" and r["path"]]
     assert len(matches)==1,"Official combined region unavailable"
     print("Combined discovery origin:",origin,flush=True)
