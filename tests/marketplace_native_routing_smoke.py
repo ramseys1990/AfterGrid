@@ -9,7 +9,8 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0,"/app")
+CORE=Path("/app") if Path(__file__).resolve()==Path("/smoke.py") else Path(__file__).resolve().parents[1]/"core"
+sys.path.insert(0,str(CORE))
 from routing_downloads import RoutingDownloads, url_for
 
 REGION=os.environ.get("AFTERGRID_ROUTING_REGION","liechtenstein")
@@ -31,7 +32,7 @@ def estimate_region(routing):
         except (OSError,ValueError,TimeoutError):
             # The released core ships the validated snapshot. Discovery only:
             # live provider size/checksum admission still occurs in the native queue.
-            directory=Path("/review-geography")
+            directory=CORE/"geography"
             meta=parse((directory/"snapshot.json").read_bytes(),4096)
             size=validate_snapshot_manifest(meta)
             with (directory/"index.json").open("rb") as stream:

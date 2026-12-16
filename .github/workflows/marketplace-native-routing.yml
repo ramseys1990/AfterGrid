@@ -7,6 +7,11 @@ on:
         type: choice
         options: [liechtenstein, us-pacific, us-northeast]
         default: liechtenstein
+      acquisition_environment:
+        description: Run the packaged core or the same native source on disposable Ubuntu
+        type: choice
+        options: [packaged, host]
+        default: packaged
   pull_request:
     paths:
       - tests/marketplace_native_routing_smoke.py
@@ -19,33 +24,58 @@ jobs:
     timeout-minutes: 110
     env:
       AFTERGRID_ROUTING_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || 'us-northeast' }}
+      AFTERGRID_ROUTING_ACQUISITION: ${{ github.event_name == 'workflow_dispatch' && inputs.acquisition_environment || 'host' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Build existing native core
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'packaged'
         run: docker build -t aftergrid-m2-routing:smoke core
+      - name: Prepare disposable source-only acquisition environment
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'host'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          /usr/bin/python3 --version
+          curl --version
+          osmium --version
+          # Fail early if an unprivileged, network-isolated check cannot run.
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs /usr/bin/python3 -c 'import os,socket; assert os.getuid()!=0 and {name for _,name in socket.if_nameindex()}=={"lo"}'
+      - name: Pull existing native routing image before acquiring PBF
+        run: docker pull ghcr.io/valhalla/valhalla:3.9.3
       - name: Diagnose official provider connectivity (no credentials)
         run: |
           getent ahosts download.geofabrik.de || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 10 --max-time 20 -4 -I https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 10 --max-time 20 -6 -I https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf || true
       - name: Acquire actual official PBF with native metadata and integrity checks
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'packaged'
         run: |
           mkdir "$RUNNER_TEMP/m2-routing"
           docker run --rm --network host -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
-            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/core/geography:/review-geography:ro" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
+            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py prepare /fixture
       - name: Verify actual PBF without external networking
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'packaged'
         run: |
           docker run --rm --network none -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py verify /fixture
+      - name: Acquire official PBF using unchanged native source
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'host'
+        run: |
+          mkdir "$RUNNER_TEMP/m2-routing"
+          /usr/bin/python3 tests/marketplace_native_routing_smoke.py prepare "$RUNNER_TEMP/m2-routing"
+      - name: Verify official PBF in isolated unprivileged network namespace
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'host'
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            env AFTERGRID_ROUTING_REGION="$AFTERGRID_ROUTING_REGION" /usr/bin/python3 tests/marketplace_native_routing_smoke.py verify "$RUNNER_TEMP/m2-routing"
       - name: Build graph and calculate routes offline from actual verified PBF
         run: |
           set -euo pipefail
           image=ghcr.io/valhalla/valhalla:3.9.3
-          docker pull "$image"
           start=$(date +%s)
           routing="$RUNNER_TEMP/m2-routing/routing"
           free -b
