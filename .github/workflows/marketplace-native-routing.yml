@@ -47,12 +47,30 @@ jobs:
           image=ghcr.io/valhalla/valhalla:3.9.3
           docker pull "$image"
           start=$(date +%s)
-          df -B1 "$RUNNER_TEMP/m2-routing/routing"
+          routing="$RUNNER_TEMP/m2-routing/routing"
+          free -b
+          df -B1 "$routing"
+          # Sample the disposable runner filesystem, including transient build
+          # files. This is a sampled high-water observation, not an exact peak.
+          samples=$(mktemp "$RUNNER_TEMP/routing-free.XXXXXX")
+          available() { df -B1 --output=avail "$routing" | awk 'NR==2 {print $1}'; }
+          available > "$samples"
+          (while sleep 1; do available >> "$samples"; done) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true; rm -f "$samples"' EXIT
+          rc=0
           docker run --rm --network none --pull never --read-only --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
-            --entrypoint /bin/sh "$image" -ec '/bin/sh /aftergrid/build.sh initial; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi '
+            --entrypoint /bin/sh "$image" -ec 'rc=0; /bin/sh /aftergrid/build.sh initial || rc=$?; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi; if test -r /sys/fs/cgroup/memory.max; then printf "Build cgroup memory limit: "; cat /sys/fs/cgroup/memory.max; fi; exit "$rc"' || rc=$?
+          kill "$sampler" 2>/dev/null || true
+          wait "$sampler" 2>/dev/null || true
+          available >> "$samples"
+          awk 'NR==1 {first=$1; min=$1} $1<min {min=$1} END {printf "Graph build sampled filesystem consumption bytes: %.0f (start free %.0f; minimum observed free %.0f; %d samples)\n",first-min,first,min,NR}' "$samples"
+          rm -f "$samples"
+          trap - EXIT
           echo "Graph build seconds: $(($(date +%s)-start))"
+          test "$rc" -eq 0 || exit "$rc"
           du -sb "$RUNNER_TEMP/m2-routing/routing/tiles"
           df -B1 "$RUNNER_TEMP/m2-routing/routing"
           container=aftergrid-m2-routing-acceptance
@@ -87,7 +105,8 @@ jobs:
                   trip=json.load(response)["trip"]
               assert trip["summary"]["length"]>(1 if region=="us-northeast" else 0) and trip["summary"]["time"]>0
               assert trip["legs"] and trip["legs"][0]["maneuvers"]
-              print("Actual provider PBF offline routing passed:",mode)
+              print("Actual provider PBF offline routing passed:",mode,
+                    "km",trip["summary"]["length"],"seconds",trip["summary"]["time"])
           PY
       - name: Clean disposable fixture
         if: always()
