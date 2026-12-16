@@ -5,7 +5,7 @@ on:
       region:
         description: Official extract to test
         type: choice
-        options: [liechtenstein, us-pacific]
+        options: [liechtenstein, us-pacific, us-northeast]
         default: liechtenstein
   pull_request:
     paths:
@@ -16,9 +16,9 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 110
     env:
-      AFTERGRID_ROUTING_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || 'us-pacific' }}
+      AFTERGRID_ROUTING_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || 'us-northeast' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,16 +72,20 @@ jobs:
                   break
               except OSError:time.sleep(1)
           else:raise RuntimeError("Offline Valhalla not ready")
-          # Local routes only, never claim coverage between disconnected islands.
-          locations=([{"lon":-157.8575,"lat":21.3069},{"lon":-157.8553,"lat":21.3090}]
-                     if os.environ["AFTERGRID_ROUTING_REGION"]=="us-pacific" else
-                     [{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}])
+          # Northeast spans RI/MA; use surface-street route candidates near
+          # Pawtucket and South Attleboro. Pacific remains an island-local check.
+          region=os.environ["AFTERGRID_ROUTING_REGION"]
+          locations={
+              "liechtenstein":[{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}],
+              "us-pacific":[{"lon":-157.8575,"lat":21.3069},{"lon":-157.8553,"lat":21.3090}],
+              "us-northeast":[{"lon":-71.3826,"lat":41.8787},{"lon":-71.3549,"lat":41.8978}],
+          }[region]
           for mode in ("auto","pedestrian","bicycle"):
               body=json.dumps({"locations":locations,"costing":mode,"units":"kilometers"}).encode()
               request=urllib.request.Request(base+"/route",data=body,headers={"Content-Type":"application/json"})
               with urllib.request.urlopen(request,timeout=30) as response:
                   trip=json.load(response)["trip"]
-              assert trip["summary"]["length"]>0 and trip["summary"]["time"]>0
+              assert trip["summary"]["length"]>(1 if region=="us-northeast" else 0) and trip["summary"]["time"]>0
               assert trip["legs"] and trip["legs"][0]["maneuvers"]
               print("Actual provider PBF offline routing passed:",mode)
           PY
