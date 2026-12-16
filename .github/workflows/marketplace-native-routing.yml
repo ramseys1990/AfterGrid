@@ -51,7 +51,7 @@ jobs:
           docker run --rm --network none --pull never --read-only --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
-            --entrypoint /bin/sh "$image" -ec ' /aftergrid/build.sh initial; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi '
+            --entrypoint /bin/sh "$image" -ec '/bin/sh /aftergrid/build.sh initial; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi '
           echo "Graph build seconds: $(($(date +%s)-start))"
           du -sb "$RUNNER_TEMP/m2-routing/routing/tiles"
           df -B1 "$RUNNER_TEMP/m2-routing/routing"
