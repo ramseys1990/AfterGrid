@@ -1,6 +1,12 @@
 name: Marketplace live routing acceptance
 on:
   workflow_dispatch:
+    inputs:
+      region:
+        description: Official extract to test
+        type: choice
+        options: [liechtenstein, us-pacific]
+        default: liechtenstein
   pull_request:
     paths:
       - tests/marketplace_native_routing_smoke.py
@@ -10,7 +16,9 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
+    env:
+      AFTERGRID_ROUTING_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || 'us-pacific' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,12 +33,12 @@ jobs:
       - name: Acquire actual official PBF with native metadata and integrity checks
         run: |
           mkdir "$RUNNER_TEMP/m2-routing"
-          docker run --rm --network host --user "$(id -u):$(id -g)" \
-            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
+          docker run --rm --network host -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/core/geography:/review-geography:ro" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py prepare /fixture
       - name: Verify actual PBF without external networking
         run: |
-          docker run --rm --network none --user "$(id -u):$(id -g)" \
+          docker run --rm --network none -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py verify /fixture
       - name: Build graph and calculate routes offline from actual verified PBF
@@ -38,18 +46,23 @@ jobs:
           set -euo pipefail
           image=ghcr.io/valhalla/valhalla:3.9.3
           docker pull "$image"
+          start=$(date +%s)
+          df -B1 "$RUNNER_TEMP/m2-routing/routing"
           docker run --rm --network none --pull never --read-only --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
-            --entrypoint /bin/sh "$image" /aftergrid/build.sh initial
+            --entrypoint /bin/sh "$image" -ec '/bin/sh /aftergrid/build.sh initial; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi '
+          echo "Graph build seconds: $(($(date +%s)-start))"
+          du -sb "$RUNNER_TEMP/m2-routing/routing/tiles"
+          df -B1 "$RUNNER_TEMP/m2-routing/routing"
           container=aftergrid-m2-routing-acceptance
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
           docker run -d --name "$container" --network none --pull never --read-only --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing/routing:/routing:ro" -v "$PWD/modules/routing:/aftergrid:ro" \
             --entrypoint /bin/sh "$image" /aftergrid/serve.sh
-          docker exec -i "$container" python3 - <<'PY'
-          import json, socket, time, urllib.request
+          docker exec -i -e AFTERGRID_ROUTING_REGION "$container" python3 - <<'PY'
+          import json, os, socket, time, urllib.request
           assert {name for _,name in socket.if_nameindex()}=={"lo"}
           base="http://127.0.0.1:8002"
           for _ in range(90):
@@ -59,8 +72,12 @@ jobs:
                   break
               except OSError:time.sleep(1)
           else:raise RuntimeError("Offline Valhalla not ready")
+          # Local routes only, never claim coverage between disconnected islands.
+          locations=([{"lon":-157.8575,"lat":21.3069},{"lon":-157.8553,"lat":21.3090}]
+                     if os.environ["AFTERGRID_ROUTING_REGION"]=="us-pacific" else
+                     [{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}])
           for mode in ("auto","pedestrian","bicycle"):
-              body=json.dumps({"locations":[{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}],"costing":mode,"units":"kilometers"}).encode()
+              body=json.dumps({"locations":locations,"costing":mode,"units":"kilometers"}).encode()
               request=urllib.request.Request(base+"/route",data=body,headers={"Content-Type":"application/json"})
               with urllib.request.urlopen(request,timeout=30) as response:
                   trip=json.load(response)["trip"]
