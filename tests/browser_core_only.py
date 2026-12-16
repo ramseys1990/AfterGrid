@@ -65,6 +65,10 @@ def main():
                         external.append(route.request.url);route.abort()
                     else:route.continue_()
                 context.route("**/*",intercept)
+                # Source-only smoke has no Docker-generated map assets. The
+                # native browser maps suite checks real geometry and assets.
+                context.route(BASE+"/map-assets/land.geojson",
+                              lambda route:route.fulfill(json={"type":"FeatureCollection","features":[]}))
                 page=context.new_page()
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 def shot(name):
@@ -968,7 +972,12 @@ def main():
                         "attribution":"Fixture attribution","key":"/zim/wikipedia/browser.zim","size":"1024",
                         "date":"2026-01-01","sha256":"a"*64}.items():
                         form.locator('[name="'+name+'"]').fill(value)
-                    form.locator('button[type="submit"]').click()
+                    # Wait for the actual local validation response before checking
+                    # the export state; do not close an in-flight request on slow CI.
+                    with page.expect_response(lambda response: response.url==BASE+"/api/admin/marketplace/contributor/validate"
+                                              and response.request.method=="POST",timeout=20000) as validated:
+                        form.locator('button[type="submit"]').click()
+                    assert validated.value.ok, validated.value.text()
                     expect(page.locator("#contributor-export")).to_be_enabled()
                     expect(page.locator("#contributor-path")).to_have_text("content/community.fixture.browser-draft/1.0.0/manifest.json")
                     shot("mobile-contributor")
