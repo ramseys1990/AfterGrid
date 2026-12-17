@@ -367,6 +367,14 @@ class RoutingDownloads:
         if occupied(name) or occupied(target):raise ValueError("Inactive graph or source slot occupied; archive it before downloading another")
         return name
 
+    def needs_region(self):
+        """Only start a guided download for an empty initial slot."""
+        with self.lock:
+            if self.selected() != "tiles":
+                return False
+            return not any(p.exists() or p.is_symlink() for p in
+                           (self.content/"region.osm.pbf", self.content/"tiles"))
+
     def selected(self):
         selector=self.content/"active-slot"
         try:

@@ -263,6 +263,14 @@
     if(navToken&&!navBusy&&!confirming&&!routeCurrent()&&!activeStates.includes(navJob.state)){navToken=null;navError="Route estimate changed. Check the selected area again.";}
     renderGuided();if(navPending)runNavigationEstimate();
   });
+  window.addEventListener("aftergrid-choose-routing-region",()=>{
+    mapTab("download");
+    if(activeRequest()||confirming)return;
+    kind.value="routes";
+    kind.dispatchEvent(new Event("change"));
+    setReview(false,true);
+    searchForm.scrollIntoView({block:"center"});
+  });
   kind.addEventListener("change",()=>{reviewGeneration++;scheduleEstimate();});
   confirmButton.addEventListener("click",async()=>{
     if(confirmButton.disabled)return;
