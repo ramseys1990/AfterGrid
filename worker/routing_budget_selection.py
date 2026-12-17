@@ -16,6 +16,50 @@ SMALL_FIXTURE_BYTES=1323403  # Valhalla 3.9.3 blob 2c587769; 2 GiB matrix passed
 STANDARD_ENVELOPE_BYTES=1819005534  # Native Northeast at 4 GiB.
 
 
+# Compose override uses the exact reviewed source bind, read-only. Reset
+# the inherited apps network before setting network_mode to none.
+INSPECTION_OVERRIDE = """services:
+  routing:
+    restart: "no"
+    networks: !reset []
+    network_mode: none
+    volumes:
+      - type: bind
+        source: ${AFTERGRID_ROOT:-/opt/aftergrid}/content/routing
+        target: /routing
+        read_only: true
+        bind:
+          create_host_path: false
+"""
+
+
+def inspect_source(compose, invoke, directory, slot):
+    """A short-lived, disconnected, read-only probe; never launch a builder."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    if slot not in ("initial", "candidate"):
+        raise ValueError("Invalid routing build slot")
+    with TemporaryDirectory(dir=directory) as temp:
+        path=Path(temp)/"inspect.yaml"
+        path.write_text(INSPECTION_OVERRIDE)
+        result=invoke(*compose,"--file",str(path),"run","--rm","--no-deps",
+                      "-T","--pull","never","--entrypoint","/bin/sh",
+                      "routing","/aftergrid/inspect-build.sh",slot,timeout=30).strip()
+    if result=="retain" and slot=="initial":
+        return None
+    match=re.fullmatch(r"build ([1-9][0-9]{0,18})",result)
+    if not match:
+        raise ValueError("Routing source inspection returned unexpected data")
+    return int(match.group(1))
+
+
+def trial_budget(size):
+    """Select a cap by measured envelope; not a capacity admission decision."""
+    if type(size) is not int or size<=0 or size>STANDARD_ENVELOPE_BYTES:
+        raise ValueError("Routing source outside measured memory envelope")
+    return 2*GIB if size<=SMALL_FIXTURE_BYTES else 4*GIB
+
+
 def select_profile(region, size, digest, available, ancestor_headrooms, *, already_ready=False):
     if type(already_ready) is not bool:
         raise ValueError("Invalid graph readiness")
@@ -35,7 +79,7 @@ def select_profile(region, size, digest, available, ancestor_headrooms, *, alrea
     # Keep the small allocation narrowly bounded to the measured fixture
     # size. Other extracts may have different density/complexity. Never
     # assign 2 GiB to a larger source merely because available RAM is low.
-    budget=2*GIB if size<=SMALL_FIXTURE_BYTES else 4*GIB
+    budget=trial_budget(size)
     state="ready" if exact else "trial"
     if effective<budget+RESERVE:
         state="insufficient-headroom"

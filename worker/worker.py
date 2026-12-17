@@ -25,9 +25,9 @@ from contextlib import contextmanager
 from pathlib import Path
 import platform
 try:
-    from . import community_policy, portable_reader, tailscale_status, routing_builder_lifecycle
+    from . import community_policy, portable_reader, tailscale_status, routing_builder_lifecycle, routing_budget_selection
 except ImportError:
-    import community_policy, portable_reader, tailscale_status, routing_builder_lifecycle
+    import community_policy, portable_reader, tailscale_status, routing_builder_lifecycle, routing_budget_selection
 
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
@@ -869,6 +869,18 @@ def run_routing_builder(job,slot,*,budget=None):
     options=dict(persist_token=persist,record_id=record,clear_token=clear_routing_builder,stream=stream)
     if budget is None:
         return routing_builder_lifecycle.run_builder(prefix,routing_builder_invoke,output,slot,**options)
+    # Internal trial path only; do not expose a new user setting or enable
+    # automatically before capacity admission and physical acceptance.
+    if budget=="auto":
+        if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+            raise RuntimeError("Automatic routing build trial unavailable during recovery")
+        source_bytes=routing_budget_selection.inspect_source(prefix,routing_builder_invoke,STATE,slot)
+        if source_bytes is None:
+            output("Existing selected graph retained.\n")
+            return
+        budget=routing_budget_selection.trial_budget(source_bytes)
+        options["source_bytes"]=source_bytes
+        output("Selected trial routing memory budget from inspected local source size.\n")
     # Compose reads this local temporary file; it is not a Docker bind mount.
     # Append after reviewed image overrides so the selected image is unchanged.
     override=routing_builder_lifecycle.budget_override(budget)

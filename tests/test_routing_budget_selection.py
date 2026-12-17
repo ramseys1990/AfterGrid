@@ -40,3 +40,12 @@ class BudgetSelectionTests(unittest.TestCase):
         self.assertEqual((bigger["state"],bigger["budget_bytes"]),("insufficient-headroom",4*GIB))
         self.assertEqual(self.northeast(4*GIB)["state"],"insufficient-headroom")
         self.assertEqual(select_profile("us-pacific",172867812,PACIFIC_MD5,4*GIB,[])["state"],"insufficient-headroom")
+
+
+    def test_trial_budget_does_not_require_provider_receipt(self):
+        from worker.routing_budget_selection import trial_budget
+        self.assertEqual(trial_budget(SMALL_FIXTURE_BYTES),2*GIB)
+        self.assertEqual(trial_budget(SMALL_FIXTURE_BYTES+1),4*GIB)
+        for invalid in (0,True,STANDARD_ENVELOPE_BYTES+1):
+            with self.assertRaises(ValueError):
+                trial_budget(invalid)

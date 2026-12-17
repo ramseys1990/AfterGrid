@@ -4,6 +4,9 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from worker.routing_budget_selection import inspect_source
 
 
 def main():
@@ -12,17 +15,31 @@ def main():
     scripts=Path("modules/routing").resolve()
     with tempfile.TemporaryDirectory() as temp:
         root=Path(temp)
+        # Run the exact reviewed Compose service plus the worker's ephemeral
+        # override. The inherited apps network is intentionally absent.
+        routing=root/"content/routing"
+        routing.mkdir(parents=True)
+        modules=root/"modules/routing"
+        modules.mkdir(parents=True)
+        import shutil
+        shutil.copytree(scripts,modules,dirs_exist_ok=True)
+        env={**os.environ,"AFTERGRID_ROOT":str(root)}
+        prefix=("compose","--project-name","aftergrid-routing-inspection-test",
+                "--project-directory",str(modules),"--file",str(modules/"compose.yaml"))
+        def invoke(*args,timeout=30):
+            return subprocess.check_output(["docker",*args],env=env,text=True,timeout=timeout)
         def inspect(slot,expected=None):
-            p=subprocess.run(["docker","run","--rm","--network","none","--pull","never",
-                "--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
-                "--user",f"{os.getuid()}:{os.getgid()}",
-                "-v",f"{root}:/routing:ro","-v",f"{scripts}:/aftergrid:ro",
-                "--entrypoint","/bin/sh",image,"/aftergrid/inspect-build.sh",slot],
-                capture_output=True,text=True,timeout=30)
-            if expected is None:
-                assert p.returncode!=0,(slot,p.stdout,p.stderr)
-            else:
-                assert p.returncode==0 and p.stdout.strip()==expected,(slot,p.stdout,p.stderr)
+            try:
+                observed=inspect_source(prefix,invoke,root,slot)
+            except (subprocess.CalledProcessError,ValueError):
+                if expected is None:
+                    return
+                raise
+            assert expected is not None,(slot,observed)
+            assert observed==(None if expected=="retain" else int(expected.split()[1]))
+        root=routing
+        # The real inspection command now supplies the same data bind and
+        # reviewed image as the worker. Keep the negative and positive cases.
         inspect("initial")
         source=root/"region.osm.pbf"
         source.write_bytes(b"fixture")

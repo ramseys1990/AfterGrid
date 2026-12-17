@@ -111,7 +111,7 @@ def follow_logs(cid, log, seconds, *, env=None):
 
 
 def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
-                stream=None, record_id=None, clear_token=None, budget=None):
+                stream=None, record_id=None, clear_token=None, budget=None, source_bytes=None):
     """Use reviewed Compose prefix, fixed slot, exact container cleanup.
 
     invoke(*args, timeout=...) is a bounded Docker CLI wrapper.
@@ -123,6 +123,8 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         raise ValueError("Invalid routing builder deadline")
     if budget is not None:
         budget_override(budget)
+    if source_bytes is not None and (budget is None or type(source_bytes) is not int or source_bytes<=0):
+        raise ValueError("Invalid inspected routing source size")
     token = uuid.uuid4().hex
     # Never remove a pre-existing container of unknown ownership. A restart
     # reconciliation contract is required before integrating this prototype.
@@ -138,13 +140,22 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         if budget is not None:
             # Verify the effective private cgroup before the native process
             # begins. No graph modification on unsupported/unlimited/swap cap.
+            source_gate = ""
+            extra = ()
+            if source_bytes is not None:
+                source_gate = (
+                    'test "$(/bin/sh /aftergrid/inspect-build.sh "$2")" = "build $3" || '
+                    '{ echo "Routing source changed after inspection; retry preparation"; exit 1; }; '
+                )
+                extra = (str(source_bytes),)
             script = ("-ec",
                 'test "$(cat /sys/fs/cgroup/memory.max)" = "$1" && '
                 'test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0 || '
                 '{ echo "Routing build memory enforcement unavailable"; exit 1; }; '
                 'echo "Routing build memory cap verified: $1 bytes; swap disabled"; '
+                + source_gate +
                 'exec /bin/sh /aftergrid/build.sh "$2"',
-                "aftergrid-routing-budget", str(budget), slot)
+                "aftergrid-routing-budget", str(budget), slot, *extra)
         invoke(*compose, "run", "-d", "--no-deps", "--pull", "never",
                "--name", NAME, "--label", LABEL + "=" + token,
                "--entrypoint", "/bin/sh", "routing", *script,
