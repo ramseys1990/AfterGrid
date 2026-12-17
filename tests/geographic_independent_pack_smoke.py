@@ -49,24 +49,44 @@ def refresh_catalog(client,path):
             time.sleep(5*(attempt+1))
 
 
-def setup(root,client):
+def setup(root,client,kind):
     client.request("/api/setup",{**CREDS,"token":"disposable-geographic-packs","server_name":"Geographic proof"},201)
-    refresh_catalog(client,"/api/admin/geography/refresh")
+    refresh_failed=False
+    try:
+        refresh_catalog(client,"/api/admin/geography/refresh")
+    except AssertionError as exc:
+        details=exc.args[0] if exc.args else None
+        # Routing acquisition can use the validated catalog shipped with
+        # AfterGrid or a previously validated cache. This does not waive
+        # live provider estimate, checksum, header or PBF validation.
+        if (kind!="routing" or not isinstance(details,tuple) or len(details)<4
+                or details[1]!=502 or
+                b"Geographic index unavailable; saved regions retained" not in details[3]):
+            raise
+        refresh_failed=True
     ids=[]
+    origins=set()
     for name in NAMES:
         from urllib.parse import quote
         found=client.request("/api/admin/geography?q="+quote(name))
+        if refresh_failed:
+            assert found["source"]=="cached",found
+            assert found["catalog_origin"] in ("bundled","marketplace","geofabrik"),found
+            assert found["checked_at"],found
+        origins.add(found["catalog_origin"])
         matches=[r for r in found["regions"] if r["name"].casefold()==name.casefold() and r["path"]]
         assert len(matches)==1,(name,matches)
         ids.append(matches[0]["id"])
-    assert len(set(ids))==2
-    return ids
+    assert len(set(ids))==2 and len(origins)==1
+    catalog={"origin":next(iter(origins)),"live_refresh_succeeded":not refresh_failed}
+    print("Geographic catalog evidence:",json.dumps(catalog),flush=True)
+    return ids,catalog
 
 def prepare(root,kind):
     (root/"state").mkdir()
     (root/"state"/"setup-token").write_text("disposable-geographic-packs")
     with core(root) as client:
-        ids=setup(root,client)
+        ids,catalog=setup(root,client,kind)
         if kind=="maps":
             refresh_catalog(client,"/api/admin/geography/boundaries/refresh")
             accepted=client.request(MAP+"/pack-estimate",{"regions":ids,"zoom":12},202)
@@ -116,6 +136,7 @@ def prepare(root,kind):
             report={"kind":kind,"regions":ids,"snapshot":result["snapshot_timestamp"],
                     "bytes":result["size_bytes"],"sha256":result["merged_sha256"],
                     "members":result["merged_members"]}
+        report["catalog"]=catalog
         (root/"report.json").write_text(json.dumps(report,indent=2))
         print(json.dumps(report),flush=True)
 
