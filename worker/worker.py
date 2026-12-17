@@ -883,7 +883,7 @@ def run_routing_builder(job,slot,*,budget=None):
         output("Selected trial routing memory budget from inspected local source size.\n")
     # Compose reads this local temporary file; it is not a Docker bind mount.
     # Append after reviewed image overrides so the selected image is unchanged.
-    override=routing_builder_lifecycle.budget_override(budget)
+    override=routing_builder_lifecycle.budget_override(budget,visible_capacity="source_bytes" in options)
     with tempfile.TemporaryDirectory(dir=STATE) as temp:
         path=Path(temp)/"routing-build-budget.json"
         path.write_text(json.dumps(override))

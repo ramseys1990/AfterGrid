@@ -18,10 +18,14 @@ GIB = 1024**3
 BUILD_BUDGETS = {2 * GIB, 4 * GIB}
 
 
-def budget_override(budget):
+def budget_override(budget, *, visible_capacity=False):
     if type(budget) is not int or budget not in BUILD_BUDGETS:
         raise ValueError("Unsupported routing build memory budget")
-    return {"services":{"routing":{"mem_limit":budget,"memswap_limit":budget,"restart":"no"}}}
+    settings={"mem_limit":budget,"memswap_limit":budget,"restart":"no"}
+    if visible_capacity:
+        # Temporary builder only. No additional mounts or capabilities.
+        settings["cgroup"]="host"
+    return {"services":{"routing":settings}}
 
 
 def owned_container(invoke, token):
@@ -140,18 +144,25 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         if budget is not None:
             # Verify the effective private cgroup before the native process
             # begins. No graph modification on unsupported/unlimited/swap cap.
+            cap_gate = (
+                'test "$(cat /sys/fs/cgroup/memory.max)" = "$1" && '
+                'test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0 || '
+                '{ echo "Routing build memory enforcement unavailable"; exit 1; }; '
+            )
             source_gate = ""
             extra = ()
             if source_bytes is not None:
+                # Host cgroup namespace exposes the visible parent limits.
+                # Refuse unknown hierarchy or insufficient headroom before
+                # touching the graph. Nested outer limits remain unverified.
+                cap_gate = 'python3 /aftergrid/check-build-memory.py "$1"; '
                 source_gate = (
                     'test "$(/bin/sh /aftergrid/inspect-build.sh "$2")" = "build $3" || '
                     '{ echo "Routing source changed after inspection; retry preparation"; exit 1; }; '
                 )
                 extra = (str(source_bytes),)
             script = ("-ec",
-                'test "$(cat /sys/fs/cgroup/memory.max)" = "$1" && '
-                'test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0 || '
-                '{ echo "Routing build memory enforcement unavailable"; exit 1; }; '
+                cap_gate +
                 'echo "Routing build memory cap verified: $1 bytes; swap disabled"; '
                 + source_gate +
                 'exec /bin/sh /aftergrid/build.sh "$2"',
