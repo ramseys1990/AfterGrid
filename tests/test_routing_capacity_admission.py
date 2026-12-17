@@ -27,3 +27,22 @@ class CapacityAdmissionTests(unittest.TestCase):
                 probe.visible_cgroup(mount,entry)
         with self.assertRaises(ValueError):
             probe.visible_cgroup(mount.replace(" / /sys"," /hidden /sys"),"0::/builder")
+
+    def test_engine_ceiling_in_nested_guest(self):
+        from tempfile import TemporaryDirectory
+        gib=probe.GIB
+        host="MemTotal: 12582912 kB\nMemAvailable: 10485760 kB"
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.assertEqual(probe.available_memory(host,12*gib,root),10*gib)
+            with self.assertRaises(OSError):
+                probe.available_memory(host,4*gib,root)
+            usage=root/"memory.current"
+            usage.write_text(str(gib))
+            available=probe.available_memory(host,4*gib,root)
+            self.assertEqual(available,3*gib)
+            self.assertFalse(probe.select_budget(available,[],2*gib,0,2*gib)["ready"])
+            self.assertEqual(probe.available_memory(host.replace("10485760","1048576"),4*gib,root),gib)
+            self.assertEqual(probe.available_memory(host,8*gib,root),7*gib)
+            usage.write_text(str(5*gib))
+            self.assertEqual(probe.available_memory(host,4*gib,root),0)

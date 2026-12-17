@@ -21,6 +21,8 @@ class FakeDocker:
 
     def __call__(self, *args, timeout=15):
         self.calls.append(args)
+        if args[0] == "info":
+            return str(8*GIB)
         if args[0] == "ps":
             return CID if self.present else ""
         if args[0] == "compose":
@@ -163,3 +165,17 @@ class BuilderLifecycleTests(unittest.TestCase):
                             budget=4*GIB,source_bytes=7)
             self.assertEqual(str(exc.exception),expected)
             self.assertEqual(fake.removed,[CID])
+
+    def test_automatic_build_requires_engine_memory_before_launch(self):
+        from worker.routing_builder_lifecycle import RoutingAdmissionError
+        for value in ("", "unknown", "0", "-1"):
+            fake=FakeDocker()
+            def invoke(*args, **kwargs):
+                return value if args[0]=="info" else fake(*args,**kwargs)
+            with self.assertRaises(RoutingAdmissionError):
+                run_builder(("compose",),invoke,lambda _:None,"initial",budget=4*GIB,source_bytes=7)
+            self.assertFalse(any(call[0]=="compose" for call in fake.calls))
+        fake=FakeDocker()
+        run_builder(("compose",),fake,lambda _:None,"initial",budget=4*GIB,source_bytes=7)
+        launch=next(call for call in fake.calls if call[0]=="compose")
+        self.assertEqual(launch[-2:],("7",str(8*GIB)))

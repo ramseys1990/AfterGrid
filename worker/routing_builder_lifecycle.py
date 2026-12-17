@@ -144,6 +144,15 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         budget_override(budget)
     if source_bytes is not None and (budget is None or type(source_bytes) is not int or source_bytes<=0):
         raise ValueError("Invalid inspected routing source size")
+    if source_bytes is not None:
+        # The engine sees the LXC guest's memory even when the builder
+        # reads the physical host's /proc/meminfo. Never use it to raise a cap.
+        try:
+            engine_total = int(invoke("info", "--format", "{{.MemTotal}}", timeout=15).strip())
+        except (ValueError, OSError, subprocess.SubprocessError):
+            raise RoutingAdmissionError(71) from None
+        if engine_total <= 0:
+            raise RoutingAdmissionError(71)
     token = uuid.uuid4().hex
     # Never remove a pre-existing container of unknown ownership. A restart
     # reconciliation contract is required before integrating this prototype.
@@ -171,12 +180,12 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
                 # Host cgroup namespace exposes the visible parent limits.
                 # Refuse unknown hierarchy or insufficient headroom before
                 # touching the graph. Nested outer limits remain unverified.
-                cap_gate = 'python3 /aftergrid/check-build-memory.py "$1"; '
+                cap_gate = 'python3 /aftergrid/check-build-memory.py "$1" "$4"; '
                 source_gate = (
                     'test "$(/bin/sh /aftergrid/inspect-build.sh "$2")" = "build $3" || '
                     '{ echo "Routing source changed after inspection; retry preparation"; exit 73; }; '
                 )
-                extra = (str(source_bytes),)
+                extra = (str(source_bytes), str(engine_total))
                 # Reserve admission exit codes for the gates, not Valhalla.
                 build_command = '/bin/sh /aftergrid/build.sh "$2" "$3" || exit 1'
             script = ("-ec",

@@ -9,7 +9,7 @@ RESERVE = 2 * GIB
 ROOT = Path("/sys/fs/cgroup")
 
 
-def available_memory(text):
+def available_memory(text, engine_total, root=ROOT):
     values = {}
     for line in text.splitlines():
         key, sep, rest = line.partition(":")
@@ -21,6 +21,15 @@ def available_memory(text):
     total, available = values.get("MemTotal", 0), values.get("MemAvailable", -1)
     if not 0 <= available <= total or total <= 0:
         raise ValueError("Available memory unknown")
+    if engine_total <= 0:
+        raise ValueError("Engine capacity unknown")
+    if engine_total < total:
+        # Count the whole visible guest, including other applications.
+        # Missing usage must not turn the guest ceiling into free memory.
+        used = int((root / "memory.current").read_text())
+        if used < 0:
+            raise ValueError("Invalid guest usage")
+        available = min(available, max(0, engine_total - used))
     return available
 
 
@@ -75,11 +84,11 @@ def headrooms(builder, root=ROOT):
 
 def main():
     try:
-        if len(sys.argv)!=2:raise ValueError("Expected one fixed builder budget")
+        if len(sys.argv)!=3:raise ValueError("Expected builder budget and engine memory")
         budget=int(sys.argv[1])
         builder = visible_cgroup(Path("/proc/self/mountinfo").read_text(),
                                  Path("/proc/self/cgroup").read_text())
-        result = select_budget(available_memory(Path("/proc/meminfo").read_text()),
+        result = select_budget(available_memory(Path("/proc/meminfo").read_text(), int(sys.argv[2])),
                                headrooms(builder),
                                int((builder / "memory.max").read_text()),
                                int((builder / "memory.swap.max").read_text()),budget)
