@@ -633,6 +633,13 @@ def main():
                     map_state["offline_request"]={"stage":"prepare","detail":"Preparing offline directions"}
                     page.evaluate("async()=>{await refreshMaps();}")
                     expect(page.locator("#offline-map-summary")).to_contain_text("Preparing offline directions")
+                    map_state["offline_request"]={"stage":"failed","detail":
+                        "Not enough available memory. Close other workloads or choose a smaller area. Existing data retained."}
+                    page.evaluate("async()=>{await refreshMaps();}")
+                    expect(page.locator("#offline-map-summary")).to_contain_text("Download interrupted or failed")
+                    expect(page.locator("#offline-map-summary")).to_contain_text("Not enough available memory.")
+                    expect(page.locator("#offline-map-summary")).to_contain_text("Existing data retained.")
+                    expect(page.locator("#offline-map-confirm")).to_be_hidden()
                     map_state["offline_request"]={"stage":"complete","detail":"Offline navigation prepared and started"}
                     page.evaluate("async()=>{await refreshMaps();}")
                     expect(page.locator("#offline-map-summary")).to_contain_text("Download complete")

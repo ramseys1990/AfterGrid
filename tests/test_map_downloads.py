@@ -349,8 +349,14 @@ def test_verified_region_reused_without_provider_contact(tmp_path,monkeypatch):
         manager.download_pack(token)
 
 
-@pytest.mark.parametrize("scenario",["first-graph","replacement","map-failure","build-failure"])
-def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario):
+@pytest.mark.parametrize("scenario,worker_stage",[
+    ("first-graph",None),("replacement",None),("map-failure",None),
+    ("build-failure",None),
+    ("build-failure","Not enough available memory. Close other workloads or choose a smaller area."),
+    ("build-failure","Routing memory limits could not be verified."),
+    ("build-failure","Unreviewed native output must not enter the download summary."),
+])
+def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario,worker_stage):
     import json
     import time
     from core import app as portal
@@ -397,7 +403,8 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
                 routes["verified_graph_sources"]=[{"slot":target,"source_slot":slot,"region":"sc"}]
             if action in ("install","activate-graph"):
                 routes.update(selected_slot=target,graph_ready=True)
-        jobs.insert(0,{"id":ident,"module":"routing","state":"succeeded" if success else "failed"})
+        jobs.insert(0,{"id":ident,"module":"routing","state":"succeeded" if success else "failed",
+                       "stage":worker_stage or "Failed; see output"})
         return 202,{"id":ident}
     monkeypatch.setattr(m.MapDownloads,"download_pack",map_download)
     monkeypatch.setattr(routing.RoutingDownloads,"download",route_download)
@@ -421,6 +428,14 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
         assert result["stage"]==("failed" if scenario.endswith("failure") else "complete")
         if scenario=="build-failure":
             assert routes["selected_slot"]=="tiles" and routes["graph_ready"]
+            expected_detail="Navigation preparation did not finish; existing data retained"
+            if worker_stage in (
+                "Not enough available memory. Close other workloads or choose a smaller area.",
+                "Routing memory limits could not be verified.",
+            ):
+                expected_detail=worker_stage+" Existing data retained."
+            assert result["detail"]==expected_detail
+            assert client.get("/api/admin/maps").json()["offline_request"]["detail"]==expected_detail
 
 
 def test_interrupted_offline_request_is_not_relaunched_on_start(tmp_path):
