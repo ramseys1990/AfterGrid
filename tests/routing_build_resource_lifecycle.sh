@@ -102,6 +102,12 @@ for i in $(seq 1 30); do
   sleep 1
 done
 probe
+# A second builder must refuse without deleting the paused builder's staging.
+"${limited[@]}" run --rm --no-deps --pull never --entrypoint /bin/sh routing -ec '
+  /bin/sh /aftergrid/build.sh candidate
+' > "$root/concurrent.log" 2>&1 && { echo "Concurrent build unexpectedly succeeded"; exit 1; }
+grep -F "Another routing graph build is active" "$root/concurrent.log"
+sudo test -d "$root/content/routing/.aftergrid-build-work/tiles"
 docker kill "$builder" >/dev/null
 test "$(timeout 30 docker wait "$builder")" = 137
 docker rm "$builder" >/dev/null
@@ -111,11 +117,12 @@ test ! -e "$root/content/routing/active-slot"
 test "$before" = "$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-source")"
 test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")"
 probe
-# A hard kill can leave staging files: record them without touching them.
-# Normal retry must not depend on deleting unrelated data. Entire disposable
-# fixture is removed by CI cleanup, not by a new production cleanup routine.
-echo "Staging directories remaining after forced interruption:"
-sudo find "$root/content/routing" -maxdepth 1 -type d -name '.build-*' -print
+# Confirm the hard kill left only the known workspace staging; simulate
+# unrelated historical data to prove retries do not sweep old directories.
+sudo test -d "$root/content/routing/.aftergrid-build-work/tiles"
+sudo touch "$root/content/routing/.aftergrid-build-work/tiles/abandoned-fixture"
+sudo mkdir "$root/content/routing/.build-legacy"
+sudo touch "$root/content/routing/.build-legacy/preserve"
 echo "Interrupted candidate never published; active graph and service retained."
 build candidate
 probe
@@ -131,5 +138,8 @@ test "$before" = "$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-sourc
 test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")"
 test ! -e "$root/content/routing/active-slot"
 sudo test -f "$root/content/routing/tiles-next/.aftergrid-ready"
+sudo test ! -e "$root/content/routing/.aftergrid-build-work/tiles"
+sudo test ! -e "$root/content/routing/tiles-next/abandoned-fixture"
+sudo test -f "$root/content/routing/.build-legacy/preserve"
 test "$(docker inspect -f '{{.HostConfig.Memory}}' "$service_name")" = 0
 echo "Build-only cap, interrupted candidate, successful native retry, retained active graph and unchanged serving container passed."
