@@ -1,0 +1,19 @@
+name: Routing builder ownership prototype
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/routing_builder_lifecycle.py
+      - tests/test_routing_builder_lifecycle.py
+      - .github/workflows/routing-builder-ownership.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_routing_builder_lifecycle.py
