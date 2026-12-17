@@ -133,6 +133,9 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
             raise RuntimeError("Routing builder not found after launch")
         if record_id is not None:
             record_id(token, cid)
+        restart_policy = invoke("inspect", "-f", "{{.HostConfig.RestartPolicy.Name}}", cid).strip()
+        if restart_policy not in ("", "no"):
+            raise RuntimeError("Temporary routing builder must not restart automatically")
         deadline = time.monotonic() + seconds
         try:
             if stream is not None:

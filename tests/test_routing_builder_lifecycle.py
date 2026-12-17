@@ -8,12 +8,13 @@ CID = "a" * 64
 
 
 class FakeDocker:
-    def __init__(self, *, exit_code=0, wait_timeout=False, launch_timeout=False, occupied=False, wrong_label=False):
+    def __init__(self, *, exit_code=0, wait_timeout=False, launch_timeout=False, occupied=False, wrong_label=False, restart_policy="no"):
         self.exit_code = exit_code
         self.wait_timeout = wait_timeout
         self.launch_timeout = launch_timeout
         self.present = occupied
         self.wrong_label = wrong_label
+        self.restart_policy = restart_policy
         self.token = None
         self.removed = []
         self.calls = []
@@ -29,6 +30,8 @@ class FakeDocker:
                 raise subprocess.TimeoutExpired(args, timeout)
             return CID
         if args[0] == "inspect":
+            if args[1] == "-f":
+                return self.restart_policy
             return json.dumps([{"Id":CID,"Name":"/"+NAME,"Config":{"Labels":{
                 LABEL:"foreign" if self.wrong_label else self.token,
                 "com.docker.compose.project":"aftergrid-routing",
@@ -124,4 +127,10 @@ class BuilderLifecycleTests(unittest.TestCase):
             raise subprocess.TimeoutExpired(["docker","logs"],seconds)
         with self.assertRaises(subprocess.TimeoutExpired):
             run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,stream=stream)
+        self.assertEqual(fake.removed,[CID])
+
+    def test_restart_policy_must_be_disabled(self):
+        fake=FakeDocker(restart_policy="unless-stopped")
+        with self.assertRaisesRegex(RuntimeError,"must not restart"):
+            self.run_case(fake)
         self.assertEqual(fake.removed,[CID])

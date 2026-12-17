@@ -26,6 +26,7 @@ def main():
         compose_file = root / "compose.json"
         compose_file.write_text(json.dumps({"services":{"routing":{
             "image":IMAGE,"entrypoint":["/bin/sh","-c","exec sleep 180"],
+            "restart":"unless-stopped",
             "network_mode":"none","read_only":True,"cap_drop":["ALL"],
             "security_opt":["no-new-privileges:true"],
             "user":f"{os.getuid()}:{os.getgid()}",
@@ -43,6 +44,7 @@ def main():
                 print(text,flush=True)
                 if "native-lifecycle-candidate" in text:
                     assert docker("inspect","-f","{{.State.Running}}",NAME)=="true"
+                    assert docker("inspect","-f","{{.HostConfig.RestartPolicy.Name}}",NAME) in ("","no")
                     live.append(text)
             try:
                 run_builder(compose,docker,capture,"candidate",seconds=5,stream=follow_logs)
@@ -54,6 +56,7 @@ def main():
             assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
             assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
             assert docker("inspect","-f","{{.State.Running}}",serving) == "true"
+            assert docker("inspect","-f","{{.HostConfig.RestartPolicy.Name}}",serving) == "unless-stopped"
             run_builder(compose,docker,print,"initial",seconds=30)
             # Simulate the original worker disappearing after a durable token
             # and a detached launch. A fresh worker reads the stored identity.
