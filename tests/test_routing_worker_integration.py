@@ -1,0 +1,61 @@
+import pytest
+from worker import worker
+
+
+@pytest.fixture
+def routing_job(tmp_path,monkeypatch):
+    monkeypatch.setattr(worker,"STATE",tmp_path)
+    worker.init()
+    with worker.db() as conn:
+        job=conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES('routing','prepare-graph','running','Build',1)").lastrowid
+    return job
+
+
+def test_worker_dispatches_only_fixed_builder(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(worker,"run_routing_builder",lambda job,slot:calls.append((job,slot)))
+    for slot in ("initial","candidate"):
+        worker.run(9,"routing",*worker.routing_command("build.sh",slot))
+    assert calls==[(9,"initial"),(9,"candidate")]
+
+
+def test_durable_ownership_and_clear(routing_job,monkeypatch):
+    token="a"*32
+    cid="b"*64
+    monkeypatch.setattr(worker,"command",lambda ident:["docker","compose"])
+    monkeypatch.setattr(worker,"compose_env",lambda *a,**k:{})
+    def run(compose,invoke,output,slot,**callbacks):
+        callbacks["persist_token"](token)
+        with worker.db() as conn:
+            assert tuple(conn.execute("SELECT job,token,container_id FROM routing_builder").fetchone())==(routing_job,token,None)
+        callbacks["record_id"](token,cid)
+        with worker.db() as conn:
+            assert conn.execute("SELECT container_id FROM routing_builder").fetchone()[0]==cid
+        output("native progress")
+        callbacks["clear_token"](token)
+    monkeypatch.setattr(worker.routing_builder_lifecycle,"run_builder",run)
+    worker.run_routing_builder(routing_job,"candidate")
+    with worker.db() as conn:
+        assert conn.execute("SELECT count(*) FROM routing_builder").fetchone()[0]==0
+        assert "native progress" in conn.execute("SELECT log FROM jobs WHERE id=?",(routing_job,)).fetchone()[0]
+
+
+def test_restart_reconciliation_requires_settled_launch(routing_job,monkeypatch):
+    token="a"*32
+    cid="b"*64
+    with worker.db() as conn:
+        conn.execute("INSERT INTO routing_builder VALUES(1,?,?,NULL)",(routing_job,token))
+    calls=[]
+    def reconcile(invoke,t,expected_id=None):
+        calls.append((t,expected_id))
+        return False
+    monkeypatch.setattr(worker.routing_builder_lifecycle,"reconcile_builder",reconcile)
+    with pytest.raises(RuntimeError,match="launch not confirmed"):
+        worker.reconcile_routing_builder()
+    with worker.db() as conn:
+        assert conn.execute("SELECT token FROM routing_builder").fetchone()[0]==token
+        conn.execute("UPDATE routing_builder SET container_id=?",(cid,))
+    worker.reconcile_routing_builder()
+    assert calls==[(token,None),(token,cid)]
+    with worker.db() as conn:
+        assert conn.execute("SELECT count(*) FROM routing_builder").fetchone()[0]==0

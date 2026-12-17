@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 
-from routing_builder_lifecycle import ID, LABEL, NAME, reconcile_builder, run_builder
+from worker.routing_builder_lifecycle import ID, LABEL, NAME, reconcile_builder, run_builder
 
 CID = "a" * 64
 

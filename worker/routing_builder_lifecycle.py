@@ -1,6 +1,6 @@
 """Bounded lifecycle prototype for one-shot routing graph builders.
 
-Development only. No production worker call site until native acceptance.
+Shared by the worker and native lifecycle acceptance tests.
 """
 import codecs
 import json
@@ -37,7 +37,7 @@ def owned_container(invoke, token):
     return ids[0]
 
 
-def reconcile_builder(invoke, token):
+def reconcile_builder(invoke, token, expected_id=None):
     """Reclaim the exact builder associated with a durable interrupted job.
 
     Caller must have exclusive worker authority and a previously persisted
@@ -50,6 +50,8 @@ def reconcile_builder(invoke, token):
     target = owned_container(invoke, token)
     if target is None:
         return False
+    if expected_id is not None and target != expected_id:
+        raise RuntimeError("Interrupted builder identity changed; inspect before retry")
     invoke("rm", "-f", target, timeout=30)
     if owned_container(invoke, token) is not None:
         raise RuntimeError("Interrupted builder cleanup not confirmed")
@@ -101,7 +103,7 @@ def follow_logs(cid, log, seconds, *, env=None):
 
 
 def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
-                stream=None):
+                stream=None, record_id=None, clear_token=None):
     """Use reviewed Compose prefix, fixed slot, exact container cleanup.
 
     invoke(*args, timeout=...) is a bounded Docker CLI wrapper.
@@ -129,6 +131,8 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         cid = owned_container(invoke, token)
         if cid is None:
             raise RuntimeError("Routing builder not found after launch")
+        if record_id is not None:
+            record_id(token, cid)
         deadline = time.monotonic() + seconds
         try:
             if stream is not None:
@@ -155,3 +159,7 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
             invoke("rm", "-f", target, timeout=30)
             if owned_container(invoke, token) is not None:
                 raise RuntimeError("Routing builder cleanup not confirmed")
+        # A known successful launch or an actually removed matching container
+        # settles ownership. Unknown launch with no visible container does not.
+        if clear_token is not None and (cid is not None or target is not None):
+            clear_token(token)

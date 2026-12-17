@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from routing_builder_lifecycle import LABEL, NAME, follow_logs, reconcile_builder, run_builder
+from worker.routing_builder_lifecycle import LABEL, NAME, follow_logs, reconcile_builder, run_builder
 
 IMAGE = "ghcr.io/valhalla/valhalla:3.9.3"
 
