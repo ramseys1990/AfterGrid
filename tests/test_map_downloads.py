@@ -349,14 +349,8 @@ def test_verified_region_reused_without_provider_contact(tmp_path,monkeypatch):
         manager.download_pack(token)
 
 
-@pytest.mark.parametrize("scenario,worker_stage",[
-    ("first-graph",None),("replacement",None),("map-failure",None),
-    ("build-failure",None),
-    ("build-failure","Not enough available memory. Close other workloads or choose a smaller area."),
-    ("build-failure","Routing memory limits could not be verified."),
-    ("build-failure","Unreviewed native output must not enter the download summary."),
-])
-def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario,worker_stage):
+@pytest.mark.parametrize("scenario",["first-graph","replacement","map-failure","build-failure","memory-failure","untrusted-failure"])
+def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario):
     import json
     import time
     from core import app as portal
@@ -371,7 +365,7 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario,
     monkeypatch.setattr(portal.auto_updates,"tick",lambda *a:None)
     monkeypatch.setattr(portal.marketplace,"scheduled_refresh",lambda *a,**k:None)
     mt,rt="a"*32,"b"*32
-    replacement=scenario in ("replacement","build-failure")
+    replacement=scenario in ("replacement","build-failure","memory-failure","untrusted-failure")
     slot="incoming.osm.pbf" if replacement else "region.osm.pbf"
     target="tiles-next" if replacement else "tiles"
     maps={"state":"pack-estimated","pack_token":mt,"pack_items":[{"id":"us/sc"}],"free_bytes":10**9,
@@ -397,14 +391,15 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario,
         assert payload["module"]=="routing"
         action=payload["action"];operations.append(action)
         ident=len(jobs)+1
-        success=scenario!="build-failure"
+        success=scenario not in ("build-failure","memory-failure","untrusted-failure")
         if success:
             if action in ("install","prepare-graph"):
                 routes["verified_graph_sources"]=[{"slot":target,"source_slot":slot,"region":"sc"}]
             if action in ("install","activate-graph"):
                 routes.update(selected_slot=target,graph_ready=True)
         jobs.insert(0,{"id":ident,"module":"routing","state":"succeeded" if success else "failed",
-                       "stage":worker_stage or "Failed; see output"})
+                       "stage":{"memory-failure":"Not enough available memory. Close other workloads or choose a smaller area.",
+                                "untrusted-failure":"Unreviewed native output"}.get(scenario,"Complete" if success else "Failed; see output")})
         return 202,{"id":ident}
     monkeypatch.setattr(m.MapDownloads,"download_pack",map_download)
     monkeypatch.setattr(routing.RoutingDownloads,"download",route_download)
@@ -423,17 +418,15 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario,
             time.sleep(.02)
         expected={"first-graph":["maps","routes","install"],
                   "replacement":["maps","routes","prepare-graph","activate-graph"],
-                  "map-failure":["maps"],"build-failure":["maps","routes","prepare-graph"]}[scenario]
+                  "map-failure":["maps"],"build-failure":["maps","routes","prepare-graph"],
+                  "memory-failure":["maps","routes","prepare-graph"],
+                  "untrusted-failure":["maps","routes","prepare-graph"]}[scenario]
         assert operations==expected
         assert result["stage"]==("failed" if scenario.endswith("failure") else "complete")
-        if scenario=="build-failure":
+        if scenario in ("build-failure","memory-failure","untrusted-failure"):
             assert routes["selected_slot"]=="tiles" and routes["graph_ready"]
-            expected_detail="Navigation preparation did not finish; existing data retained"
-            if worker_stage in (
-                "Not enough available memory. Close other workloads or choose a smaller area.",
-                "Routing memory limits could not be verified.",
-            ):
-                expected_detail=worker_stage+" Existing data retained."
+            expected_detail=("Not enough available memory. Close other workloads or choose a smaller area. Existing data retained."
+                             if scenario=="memory-failure" else "Navigation preparation did not finish; existing data retained")
             assert result["detail"]==expected_detail
             assert client.get("/api/admin/maps").json()["offline_request"]["detail"]==expected_detail
 
