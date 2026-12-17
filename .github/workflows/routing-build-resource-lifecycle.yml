@@ -12,6 +12,10 @@ jobs:
   lifecycle:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        budget: [2, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,4 +23,4 @@ jobs:
       - name: Check syntax
         run: bash -n tests/routing_build_resource_lifecycle.sh
       - name: Exercise existing Compose service with build-only resource override
-        run: bash tests/routing_build_resource_lifecycle.sh
+        run: bash tests/routing_build_resource_lifecycle.sh ${{ matrix.budget }}
