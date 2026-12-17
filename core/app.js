@@ -394,6 +394,21 @@ async function refresh(){
     await refreshHouseholds();
   }
 }
+function chooseRoutingRegion(){
+  selectResource("maps");
+  window.dispatchEvent(new Event("aftergrid-choose-routing-region"));
+}
+async function routingNeedsRegion(){
+  const data=await api("/api/admin/routing-data");
+  return data.needs_region===true;
+}
+async function installApplication(id){
+  if(id==="routing"&&await routingNeedsRegion()){
+    chooseRoutingRegion();
+    return;
+  }
+  await api("/api/admin/modules/"+id+"/install",{});
+}
 async function renderModules(){
     const roleAtRequest=!!status?.admin;
     const modules=await api("/api/modules");
@@ -444,7 +459,7 @@ async function renderModules(){
       if(status.admin && mod.installable){
         const maintenance=document.createElement("div");maintenance.dataset.agAppSection="maintenance";card.append(maintenance);
         const advanced=document.createElement("div");advanced.dataset.agAppSection="advanced";card.append(advanced);
-        if(mod.setup_note){const note=document.createElement("p");note.textContent=mod.setup_note;service.append(note);}
+        if(mod.setup_note){const note=document.createElement("p");note.textContent=mod.id==="routing"?"Choose a region to download routes. Existing routing data is reused.":mod.setup_note;service.append(note);}
         if(["homebox","grocy","media","kolibri","notes"].includes(mod.id) && mod.status==="running" && !mod.shared){
           const setup=document.createElement("a");setup.href="/native-setup/"+mod.id;setup.textContent="Set up native account";service.append(setup);
         }
@@ -630,7 +645,11 @@ async function renderModules(){
             if(action==="unshare"&&!await confirmPortalAction("Return to loopback-only access? This recreates and starts the application while keeping its data."))return;
             if(action==="uninstall"&&!await confirmPortalAction("Remove this application's containers? Its data will be retained."))return;
             b.disabled=true;error("");
-            try{await api("/api/admin/modules/"+mod.id+"/"+action,{});await renderJobs();await renderModules();}
+            try{
+              if(action==="install")await installApplication(mod.id);
+              else await api("/api/admin/modules/"+mod.id+"/"+action,{});
+              await renderJobs();await renderModules();
+            }
             catch(e){error(e.message);}finally{b.disabled=false;}
           });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:controls).append(b);
         }
@@ -1491,7 +1510,7 @@ function renderWizard(modules){
     const input=document.createElement("input");input.type="checkbox";input.value=mod.id;input.checked=checked.has(mod.id);
     const description=document.createElement("span");
     const name=document.createElement("strong");name.textContent=mod.name;
-    const detail=document.createElement("small");detail.textContent=mod.description;
+    const detail=document.createElement("small");detail.textContent=mod.id==="routing"?"If you need routing data, choose a region after setup.":mod.description;
     description.append(name,detail);label.append(input,description);root.append(label);
   }
   const hasCatalog=modules.some(m=>m.installable);
@@ -1513,21 +1532,29 @@ function reviewWizard(modules){
 async function submitWizard(modules){
   if(submittingWizard||!status?.admin||!status.selection_pending)return;
   if(wizardSaved())modules=[...status.submitted_selection];
+  let chooseRegion=false;
   submittingWizard=true;error("");showWizardStep("review");
   $("wizard-message").textContent="Submitting selection. Do not close this page until the response is received.";
   try{
+    // Never alter a saved batch on retry. A new route download needs its own storage confirmation.
+    if(!wizardSaved()&&modules.includes("routing")&&await routingNeedsRegion()){
+      chooseRegion=true;
+      modules=modules.filter(id=>id!=="routing");
+    }
     await api("/api/admin/first-run",{modules});
     await refresh();
     if(status?.admin&&!status.selection_pending){
       wizardStep="select";wizardReview=[];
-      if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
+      if(chooseRegion)chooseRoutingRegion();
+      else if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
       else selectPortalSection("home",true);
     }
   }catch(e){
     try{await refresh();}catch(_){/* preserve original submission error */}
     if(status?.admin&&!status.selection_pending){
       wizardStep="select";wizardReview=[];
-      if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
+      if(chooseRegion)chooseRoutingRegion();
+      else if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
       else selectPortalSection("home",true);
     }else $("wizard-message").textContent="Submission not confirmed. Review the saved selection or retry after reconnecting.";
     error(e.message);
@@ -1729,7 +1756,7 @@ async function renderInstallationSummary(){
         b.addEventListener("click",async()=>{
           if(!await confirmPortalAction("Retry "+item.name+" using existing data?"))return;
           b.disabled=true;
-          try{await api("/api/admin/modules/"+item.module+"/install",{});await renderJobs();await renderInstallationSummary();await renderModules();}
+          try{await installApplication(item.module);await renderJobs();await renderInstallationSummary();await renderModules();}
           catch(e){error(e.message);b.disabled=false;}
         });row.append(b);
       }
@@ -1762,7 +1789,7 @@ async function renderJobs(){
     const stage=document.createElement("p");stage.textContent=job.stage;row.append(stage);
     if(job.action==="install"&&["failed","interrupted"].includes(job.state)&&!pending.has(job.module)&&jobs.find(j=>j.module===job.module)?.id===job.id&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance){
       const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="retry-"+job.id;retry.textContent="Retry this application";
-      retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await api("/api/admin/modules/"+job.module+"/install",{});await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
+      retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await installApplication(job.module);await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
     }
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
     const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);

@@ -1651,7 +1651,7 @@ def create_app(data_dir=None):
     @api.get("/api/admin/routing-data")
     def routing_data_status(request: Request):
         require_admin(request)
-        return routing_data.status()
+        return {**routing_data.status(), "needs_region": routing_data.needs_region()}
 
     @api.post("/api/admin/routing-data/estimate",status_code=202)
     def routing_data_estimate(payload: RoutingEstimate,request: Request):
@@ -2763,6 +2763,8 @@ def create_app(data_dir=None):
         same_origin(request)
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", ident) or action not in {"install","start","stop","restart","update","uninstall","share","unshare","prepare-graph","activate-graph","rollback-graph","archive-original","archive-replacement"} or (action in {"prepare-graph","activate-graph","rollback-graph","archive-original","archive-replacement"} and ident!="routing"):
             raise HTTPException(400, "Unsupported module or action")
+        if ident=="routing" and action=="install" and routing_data.needs_region():
+            raise HTTPException(409, "Choose a region in Offline Maps and download Routes first.")
         payload={"module":ident,"action":action}
         if action=="update":
             if recovery_core_only or recovery_offline or ident=="routing" or ident not in module_releases.SOURCES:

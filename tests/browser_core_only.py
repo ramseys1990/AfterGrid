@@ -134,6 +134,42 @@ def main():
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
                     shot("mobile-core-only-overview")
+                    # New installations use the existing region picker, including setup.
+                    fresh=context.new_page()
+                    fresh.on("pageerror",lambda exc:errors.append(str(exc)))
+                    fixture_status={**page.request.get(BASE+"/api/status").json(),"selection_pending":True}
+                    batches=[]
+                    installs=[]
+                    def submit_fixture(route):
+                        batches.append(route.request.post_data_json)
+                        fixture_status["selection_pending"]=False
+                        route.fulfill(json={},status=202)
+                    def install_fixture(route):
+                        installs.append(route.request.url)
+                        route.fulfill(json={},status=202)
+                    fresh.route("**/api/status",lambda r:r.fulfill(json=fixture_status))
+                    fresh.route("**/api/modules",lambda r:r.fulfill(json=[
+                        {"id":key,"name":key,"category":"Navigation","description":key,"port":8002,
+                         "installable":True,"status":"not installed"} for key in ("maps","routing")]))
+                    fresh.route("**/api/admin/first-run",submit_fixture)
+                    fresh.route("**/api/admin/modules/routing/install",install_fixture)
+                    fresh.goto(BASE)
+                    fresh.locator('#wizard-options input[value="maps"]').check()
+                    fresh.locator('#wizard-options input[value="routing"]').check()
+                    fresh.locator('#wizard-form button[type="submit"]').click()
+                    fresh.locator("#ag-wizard-submit").click()
+                    search=fresh.locator('#geography-search input[name="q"]')
+                    expect(search).to_be_visible()
+                    expect(fresh.locator("#geography-download-type")).to_have_value("routes")
+                    assert batches==[{"modules":["maps"]}]
+                    fresh.reload()
+                    fresh.locator('[data-ag-section="apps"]').click()
+                    fresh.locator('[data-ag-open-app="routing"]').click()
+                    fresh.locator("#app-routing").get_by_role("button",name="install",exact=True).click()
+                    expect(search).to_be_visible()
+                    expect(fresh.locator("#geography-download-type")).to_have_value("routes")
+                    assert not installs
+                    fresh.close()
                     # Personal layout uses existing cards and only browser-local IDs.
                     customize=page.locator("#ag-dashboard-customize")
                     customize.locator("summary").click()
