@@ -1944,6 +1944,9 @@ def create_app(data_dir=None):
                 raise HTTPException(409, "Initial selection already submitted; retry that selection or use the catalog after it completes")
             if saved["result"] is not None:
                 return json.loads(saved["result"])
+            # Keep exact retries of previously saved batches valid after an upgrade.
+            if saved["selection"] is None and "routing" in selected and routing_data.needs_region():
+                raise HTTPException(409, "Choose a region in Offline Maps and download Routes first.")
             con.execute("UPDATE first_run SET selection=? WHERE id=1", (canonical,))
         if selected:
             try:
