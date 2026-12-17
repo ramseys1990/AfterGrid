@@ -9,12 +9,13 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0,"/app")
+CORE=Path("/app") if Path(__file__).resolve()==Path("/smoke.py") else Path(__file__).resolve().parents[1]/"core"
+sys.path.insert(0,str(CORE))
 from routing_downloads import RoutingDownloads, url_for
 
 REGION=os.environ.get("AFTERGRID_ROUTING_REGION","liechtenstein")
-assert REGION in {"liechtenstein","us-pacific"}
-CAP=(512 if REGION=="us-pacific" else 32)*1024**2
+assert REGION in {"liechtenstein","us-pacific","us-northeast"}
+CAP={"liechtenstein":32*1024**2,"us-pacific":512*1024**2,"us-northeast":2*1024**3}[REGION]
 
 def estimate_region(routing):
     if REGION=="liechtenstein":
@@ -31,13 +32,14 @@ def estimate_region(routing):
         except (OSError,ValueError,TimeoutError):
             # The released core ships the validated snapshot. Discovery only:
             # live provider size/checksum admission still occurs in the native queue.
-            directory=Path("/review-geography")
+            directory=CORE/"geography"
             meta=parse((directory/"snapshot.json").read_bytes(),4096)
             size=validate_snapshot_manifest(meta)
             with (directory/"index.json").open("rb") as stream:
                 retrieved,rows,_=validate_snapshot(meta,stream.read(size+1))
             origin="bundled:"+retrieved.isoformat()
-    matches=[r for r in rows if r["id"]==REGION and r["name"]=="US Pacific" and r["path"]]
+    label={"us-pacific":"US Pacific","us-northeast":"US Northeast"}[REGION]
+    matches=[r for r in rows if r["id"]==REGION and r["name"]==label and r["path"]]
     assert len(matches)==1,"Official combined region unavailable"
     print("Combined discovery origin:",origin,flush=True)
     return routing.estimate_catalog(matches[0])
@@ -73,11 +75,11 @@ def prepare_routing(root):
                 time.sleep(5*(attempt+1))
         assert 0<estimate["size_bytes"]<=CAP,estimate
         free=shutil.disk_usage(root/"routing").free
-        if REGION=="us-pacific":
-            assert free>=4*estimate["size_bytes"]+512*1024**2+1024
+        if REGION!="liechtenstein":
+            assert free>=4*estimate["size_bytes"]+512*1024**2+1024, "Native graph free-space floor not met"
         started=time.monotonic()
         routing.download()
-        wait(routing,"complete",seconds=1200 if REGION=="us-pacific" else 360)
+        wait(routing,"complete",seconds={"liechtenstein":360,"us-pacific":1200,"us-northeast":3660}[REGION])
         print(json.dumps({"region":REGION,"source_url":estimate["source_url"],
             "source_bytes":estimate["size_bytes"],"published_md5":estimate["digest"],
             "download_seconds":round(time.monotonic()-started,1),"free_before_bytes":free}),flush=True)
@@ -90,7 +92,7 @@ def verify_routing(root):
     assert {name for _,name in socket.if_nameindex()}=={"lo"}
     _,routing=managers(root)
     source=root/"routing"/"region.osm.pbf"
-    subprocess.run(["osmium","fileinfo","-e",str(source)],check=True,timeout=180)
+    subprocess.run(["osmium","fileinfo","-e",str(source)],check=True,timeout=600 if REGION=="us-northeast" else 180)
     job=routing.read()
     with source.open("rb") as stream:
         assert hashlib.file_digest(stream,lambda:hashlib.md5(usedforsecurity=False)).hexdigest()==job["digest"]

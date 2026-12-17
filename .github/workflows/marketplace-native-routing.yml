@@ -5,8 +5,13 @@ on:
       region:
         description: Official extract to test
         type: choice
-        options: [liechtenstein, us-pacific]
+        options: [liechtenstein, us-pacific, us-northeast]
         default: liechtenstein
+      acquisition_environment:
+        description: Run the packaged core or the same native source on disposable Ubuntu
+        type: choice
+        options: [packaged, host]
+        default: packaged
   pull_request:
     paths:
       - tests/marketplace_native_routing_smoke.py
@@ -16,43 +21,86 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 110
     env:
-      AFTERGRID_ROUTING_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || 'us-pacific' }}
+      AFTERGRID_ROUTING_REGION: ${{ github.event_name == 'workflow_dispatch' && inputs.region || 'us-northeast' }}
+      AFTERGRID_ROUTING_ACQUISITION: ${{ github.event_name == 'workflow_dispatch' && inputs.acquisition_environment || 'host' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Build existing native core
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'packaged'
         run: docker build -t aftergrid-m2-routing:smoke core
+      - name: Prepare disposable source-only acquisition environment
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'host'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          /usr/bin/python3 --version
+          curl --version
+          osmium --version
+          # Fail early if an unprivileged, network-isolated check cannot run.
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs /usr/bin/python3 -c 'import os,socket; assert os.getuid()!=0 and {name for _,name in socket.if_nameindex()}=={"lo"}'
+      - name: Pull existing native routing image before acquiring PBF
+        run: docker pull ghcr.io/valhalla/valhalla:3.9.3
       - name: Diagnose official provider connectivity (no credentials)
         run: |
           getent ahosts download.geofabrik.de || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 10 --max-time 20 -4 -I https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf || true
           curl --disable --noproxy '*' --proto '=https' --connect-timeout 10 --max-time 20 -6 -I https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf || true
       - name: Acquire actual official PBF with native metadata and integrity checks
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'packaged'
         run: |
           mkdir "$RUNNER_TEMP/m2-routing"
           docker run --rm --network host -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
-            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/core/geography:/review-geography:ro" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
+            -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py prepare /fixture
       - name: Verify actual PBF without external networking
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'packaged'
         run: |
           docker run --rm --network none -e AFTERGRID_ROUTING_REGION --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing:/fixture" -v "$PWD/tests/marketplace_native_routing_smoke.py:/smoke.py:ro" \
             aftergrid-m2-routing:smoke python /smoke.py verify /fixture
+      - name: Acquire official PBF using unchanged native source
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'host'
+        run: |
+          mkdir "$RUNNER_TEMP/m2-routing"
+          /usr/bin/python3 tests/marketplace_native_routing_smoke.py prepare "$RUNNER_TEMP/m2-routing"
+      - name: Verify official PBF in isolated unprivileged network namespace
+        if: env.AFTERGRID_ROUTING_ACQUISITION == 'host'
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs \
+            env AFTERGRID_ROUTING_REGION="$AFTERGRID_ROUTING_REGION" /usr/bin/python3 tests/marketplace_native_routing_smoke.py verify "$RUNNER_TEMP/m2-routing"
       - name: Build graph and calculate routes offline from actual verified PBF
         run: |
           set -euo pipefail
           image=ghcr.io/valhalla/valhalla:3.9.3
-          docker pull "$image"
           start=$(date +%s)
-          df -B1 "$RUNNER_TEMP/m2-routing/routing"
+          routing="$RUNNER_TEMP/m2-routing/routing"
+          free -b
+          df -B1 "$routing"
+          # Sample the disposable runner filesystem, including transient build
+          # files. This is a sampled high-water observation, not an exact peak.
+          samples=$(mktemp "$RUNNER_TEMP/routing-free.XXXXXX")
+          available() { df -B1 --output=avail "$routing" | awk 'NR==2 {print $1}'; }
+          available > "$samples"
+          (while sleep 1; do available >> "$samples"; done) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true; rm -f "$samples"' EXIT
+          rc=0
           docker run --rm --network none --pull never --read-only --tmpfs /tmp \
             --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             -v "$RUNNER_TEMP/m2-routing/routing:/routing" -v "$PWD/modules/routing:/aftergrid:ro" \
-            --entrypoint /bin/sh "$image" -ec '/bin/sh /aftergrid/build.sh initial; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi '
+            --entrypoint /bin/sh "$image" -ec 'rc=0; /bin/sh /aftergrid/build.sh initial || rc=$?; if test -r /sys/fs/cgroup/memory.peak; then printf "Build cgroup memory peak bytes: "; cat /sys/fs/cgroup/memory.peak; else echo "Build cgroup memory peak unavailable"; fi; if test -r /sys/fs/cgroup/memory.max; then printf "Build cgroup memory limit: "; cat /sys/fs/cgroup/memory.max; fi; exit "$rc"' || rc=$?
+          kill "$sampler" 2>/dev/null || true
+          wait "$sampler" 2>/dev/null || true
+          available >> "$samples"
+          awk 'NR==1 {first=$1; min=$1} $1<min {min=$1} END {printf "Graph build sampled filesystem consumption bytes: %.0f (start free %.0f; minimum observed free %.0f; %d samples)\n",first-min,first,min,NR}' "$samples"
+          rm -f "$samples"
+          trap - EXIT
           echo "Graph build seconds: $(($(date +%s)-start))"
+          test "$rc" -eq 0 || exit "$rc"
           du -sb "$RUNNER_TEMP/m2-routing/routing/tiles"
           df -B1 "$RUNNER_TEMP/m2-routing/routing"
           container=aftergrid-m2-routing-acceptance
@@ -72,18 +120,23 @@ jobs:
                   break
               except OSError:time.sleep(1)
           else:raise RuntimeError("Offline Valhalla not ready")
-          # Local routes only, never claim coverage between disconnected islands.
-          locations=([{"lon":-157.8575,"lat":21.3069},{"lon":-157.8553,"lat":21.3090}]
-                     if os.environ["AFTERGRID_ROUTING_REGION"]=="us-pacific" else
-                     [{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}])
+          # Northeast spans RI/MA; use surface-street route candidates near
+          # Pawtucket and South Attleboro. Pacific remains an island-local check.
+          region=os.environ["AFTERGRID_ROUTING_REGION"]
+          locations={
+              "liechtenstein":[{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}],
+              "us-pacific":[{"lon":-157.8575,"lat":21.3069},{"lon":-157.8553,"lat":21.3090}],
+              "us-northeast":[{"lon":-71.3826,"lat":41.8787},{"lon":-71.3549,"lat":41.8978}],
+          }[region]
           for mode in ("auto","pedestrian","bicycle"):
               body=json.dumps({"locations":locations,"costing":mode,"units":"kilometers"}).encode()
               request=urllib.request.Request(base+"/route",data=body,headers={"Content-Type":"application/json"})
               with urllib.request.urlopen(request,timeout=30) as response:
                   trip=json.load(response)["trip"]
-              assert trip["summary"]["length"]>0 and trip["summary"]["time"]>0
+              assert trip["summary"]["length"]>(1 if region=="us-northeast" else 0) and trip["summary"]["time"]>0
               assert trip["legs"] and trip["legs"][0]["maneuvers"]
-              print("Actual provider PBF offline routing passed:",mode)
+              print("Actual provider PBF offline routing passed:",mode,
+                    "km",trip["summary"]["length"],"seconds",trip["summary"]["time"])
           PY
       - name: Clean disposable fixture
         if: always()
