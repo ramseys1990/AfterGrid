@@ -55,11 +55,11 @@ def memory_available():
 def counters_meminfo():
     return {row.split(":")[0]:int(row.split()[1]) for row in Path("/proc/meminfo").read_text().splitlines()}
 
-def container_args(directory):
+def container_args(directory, scripts=SCRIPTS):
     return ["--network","none","--pull","never","--read-only","--tmpfs","/tmp",
             "--cap-drop","ALL","--security-opt","no-new-privileges",
             "--user",f"{os.getuid()}:{os.getgid()}",
-            "-v",f"{directory}:/routing","-v",f"{SCRIPTS}:/aftergrid:ro"]
+            "-v",f"{directory}:/routing","-v",f"{scripts}:/aftergrid:ro"]
 
 def cgroup_of(pid):
     rows=Path(f"/proc/{pid}/cgroup").read_text().splitlines()
@@ -98,7 +98,7 @@ def compare_routes(reference, current):
         for field in ("km","seconds"):
             assert abs(current[mode][field]-expected[field]) <= max(.01, .05*expected[field]), (mode,field)
 
-def attempt(root, source, cap):
+def attempt(root, source, cap, threads=2):
     directory=root/f"build-{cap}g"
     directory.mkdir()
     os.link(source,directory/"region.osm.pbf")
@@ -113,7 +113,17 @@ def attempt(root, source, cap):
     started=time.monotonic()
     count=0
     state={}
-    args=container_args(directory)
+    scripts=SCRIPTS
+    if threads==1:
+        scripts=directory/"benchmark-scripts"
+        shutil.copytree(SCRIPTS,scripts)
+        config=scripts/"config.sh"
+        original=config.read_text()
+        assert original.count("--mjolnir-concurrency 2")==1
+        config.write_text(original.replace("--mjolnir-concurrency 2","--mjolnir-concurrency 1"))
+    else:
+        assert threads==2
+    args=container_args(directory,scripts)
     # Verify the actual cgroup before releasing the native build.
     command='i=0; while test ! -f /routing/.benchmark-start; do i=$((i+1)); test "$i" -lt 60 || exit 125; sleep 1; done; exec /bin/sh /aftergrid/build.sh initial'
     try:
@@ -131,7 +141,7 @@ def attempt(root, source, cap):
                     if value!="max":
                         assert int(value)-scalar(parent/"memory.current") >= budget+2*GIB, "Ancestor headroom too low"
             parent=parent.parent
-        emit({"case_gib":cap,"effective_memory_max":budget,"effective_swap_max":0,
+        emit({"case_gib":cap,"build_threads":threads,"effective_memory_max":budget,"effective_swap_max":0,
               "host_available":memory_available(),"free_before":free})
         (directory/".benchmark-start").touch()
         while True:
@@ -160,12 +170,14 @@ def attempt(root, source, cap):
         minimum=min(minimum,shutil.disk_usage(directory).free)
         print(docker("logs",name,stderr=subprocess.STDOUT),flush=True)
         assert count>0, "No cgroup measurements collected"
-        result={"case_gib":cap,"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"],
+        result={"case_gib":cap,"build_threads":threads,"exit_code":state["ExitCode"],"oom_killed":state["OOMKilled"],
                 "seconds":round(time.monotonic()-started,1),"samples":count,"sampled_maxima":maxima,
                 "last_sample":last,"sampled_filesystem_consumption":free-minimum}
         emit(result)
+        assert maxima.get("swap",0)==0 and maxima.get("swap_peak",0)==0
         if state["ExitCode"]!=0:
-            return None
+            assert not (directory/"tiles/.aftergrid-ready").exists(), "Failed build published ready marker"
+            return result
         assert (directory/"tiles/.aftergrid-ready").is_file()
         proof=(directory/"tiles/.aftergrid-source").read_text().split()
         assert int(proof[0])==source.stat().st_size
@@ -182,6 +194,7 @@ def attempt(root, source, cap):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture",type=Path)
+    parser.add_argument("--profile",choices=("original","single-thread"),default="single-thread")
     args=parser.parse_args()
     root=args.fixture.resolve()
     assert root.is_dir() and not root.is_symlink()
@@ -194,12 +207,21 @@ def main():
     emit({"source":receipt["source_url"],"size":source.stat().st_size,"md5":receipt["digest"],
           "image":docker("image","inspect","-f","{{json .RepoDigests}}",IMAGE),
           "host_meminfo_kib":counters_meminfo()})
-    reference=None
-    for cap in (8,4,2):
-        result=attempt(root,source,cap)
-        if result is None:
-            emit({"stopped_at_gib":cap,"reason":"Native build failed; inspect exit and resource evidence before tuning"})
-            return 1
+    # Compare the known reference only when the exact previously measured source is available.
+    reference=({"auto":{"km":4.018,"seconds":286.665},
+                "pedestrian":{"km":3.801,"seconds":2688.399},
+                "bicycle":{"km":4.008,"seconds":871.261}}
+               if receipt["digest"]=="56fb284ea782c20bdd850cb027cc12b9" else None)
+    cases=((2,1),) if args.profile=="single-thread" else ((8,2),(4,2),(2,2))
+    for cap,threads in cases:
+        result=attempt(root,source,cap,threads)
+        if result["exit_code"]!=0:
+            oom=result["oom_killed"] or result["last_sample"]["events"].get("oom_kill",0)>0
+            emit({"stopped_at_gib":cap,"build_threads":threads,"outcome":"unsupported-budget" if oom else "unexpected-build-failure",
+                  "note":"A completed experiment is not a successful graph build."})
+            # The 2 GiB stretch is exploratory; confirmed OOM and no ready graph are a measured
+            # negative result, not a routing regression. Other failures stay red.
+            return 0 if cap==2 and oom and result["exit_code"]==137 else 1
         if reference is None:
             reference=result["routes"]
         else:

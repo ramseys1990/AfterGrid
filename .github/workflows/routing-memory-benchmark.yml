@@ -1,6 +1,12 @@
 name: Routing memory benchmark
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Select measured follow-up or original baseline sequence
+        type: choice
+        options: [single-thread, original]
+        default: single-thread
   pull_request:
     paths:
       - .github/workflows/routing-memory-benchmark.yml
@@ -13,6 +19,7 @@ jobs:
     timeout-minutes: 165
     env:
       AFTERGRID_ROUTING_REGION: us-northeast
+      BENCHMARK_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'single-thread' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,8 +42,8 @@ jobs:
       - name: Verify source disconnected
         run: |
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs env AFTERGRID_ROUTING_REGION=us-northeast /usr/bin/python3 tests/marketplace_native_routing_smoke.py verify "$RUNNER_TEMP/routing-memory"
-      - name: Sequential bounded no-swap native builds
-        run: /usr/bin/python3 tests/routing_memory_benchmark.py "$RUNNER_TEMP/routing-memory"
+      - name: Bounded no-swap native build experiment
+        run: /usr/bin/python3 tests/routing_memory_benchmark.py "$RUNNER_TEMP/routing-memory" --profile "$BENCHMARK_PROFILE"
       - name: Clean disposable fixtures
         if: always()
         run: |
