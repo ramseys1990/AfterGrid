@@ -268,7 +268,21 @@ def create_app(data_dir=None):
                 worker=next((j for j in jobs if j.get("id")==job["worker_id"] and j.get("module")=="routing"),None)
                 if not worker:raise ValueError("Navigation preparation status unavailable")
                 if worker["state"] in {"queued","running"}:return
-                if worker["state"]!="succeeded":raise ValueError("Navigation preparation did not finish; existing data retained")
+                if worker["state"]!="succeeded":
+                    # Only fixed, reviewed routing admission reasons cross
+                    # into the guided download summary; native logs stay in Jobs.
+                    reasons={
+                        "Routing memory limits could not be verified.",
+                        "Not enough available memory. Close other workloads or choose a smaller area.",
+                        "Routing source changed. Review the area and retry.",
+                        "This area exceeds the tested routing memory range. Choose a smaller area.",
+                        "Routing exceeded its memory budget. Choose a smaller area.",
+                        "Routing source could not be inspected. Review the downloaded data.",
+                    }
+                    reason=worker.get("stage")
+                    if stage=="prepare" and reason in reasons:
+                        raise ValueError(reason+" Existing data retained.")
+                    raise ValueError("Navigation preparation did not finish; existing data retained")
                 # Read graph proof after the worker reports success, not before.
                 r=routing_data.status()
                 if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")

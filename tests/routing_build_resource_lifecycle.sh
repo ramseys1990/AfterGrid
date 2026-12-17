@@ -2,6 +2,17 @@
 # Disposable CI only. Exercise the existing Compose service with an ephemeral
 # build-only resource override; never use a household appliance or its data.
 set -euo pipefail
+test "${GITHUB_ACTIONS:-}" = true || { echo "Hosted CI fixture only" >&2; exit 1; }
+budget_gib=${1:-4}
+case "$budget_gib" in 2|4) ;; *) echo "Unsupported test budget" >&2; exit 1;; esac
+export ROUTING_TEST_BUDGET=$((budget_gib * 1024 * 1024 * 1024))
+# Refuse before installing a cleanup trap that could remove foreign resources.
+test -z "$(docker ps -aq --filter label=com.docker.compose.project=aftergrid-routing-budget-test)"
+test -z "$(docker ps -aq --filter name=^/aftergrid-routing-budget-test-builder$)"
+if docker network inspect aftergrid-apps >/dev/null 2>&1; then
+  echo "Existing network; refusing non-disposable environment" >&2
+  exit 1
+fi
 root=$(mktemp -d "${RUNNER_TEMP:?}/routing-lifecycle.XXXXXX")
 export AFTERGRID_ROOT="$root"
 project=aftergrid-routing-budget-test
@@ -33,15 +44,15 @@ curl --fail --silent --show-error --location --max-time 60 https://raw.githubuse
 test "$(git hash-object "$root/content/routing/region.osm.pbf")" = 2c5877699db20b0b5bdab999586528c3ddb0ae63
 cp "$root/content/routing/region.osm.pbf" "$root/content/routing/incoming.osm.pbf"
 sudo chown -R 10001:10001 "$root/content/routing"
-printf '%s\n' '{"services":{"routing":{"mem_limit":"4g","memswap_limit":"4g"}}}' > "$root/build-only.json"
+printf '{"services":{"routing":{"mem_limit":"%sg","memswap_limit":"%sg","restart":"no"}}}\n' "$budget_gib" "$budget_gib" > "$root/build-only.json"
 "${limited[@]}" config -q
 
 build() {
   local slot=$1 mode=${2:-normal}
   "${limited[@]}" run -d --no-deps --pull never --name "$builder" --entrypoint /bin/sh routing -ec '
-    test "$(cat /sys/fs/cgroup/memory.max)" = 4294967296
+    test "$(cat /sys/fs/cgroup/memory.max)" = "$3"
     test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
-    echo "Verified effective 4 GiB memory and zero swap"
+    echo "Verified effective $3 byte memory cap and zero swap"
     # Bounded gate allows the test to probe the active service before the
     # candidate starts. The graph builder itself is unchanged.
     i=0; while test ! -f /routing/.budget-test-start; do
@@ -49,14 +60,15 @@ build() {
     done
     if test "$2" = interrupt; then export PATH=/aftergrid/test-bin:$PATH; fi
     exec /bin/sh /aftergrid/build.sh "$1"
-  ' sh "$slot" "$mode" >/dev/null
-  test "$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$builder")" = "4294967296 4294967296"
+  ' sh "$slot" "$mode" "$ROUTING_TEST_BUDGET" >/dev/null
+  test "$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$builder")" = "$ROUTING_TEST_BUDGET $ROUTING_TEST_BUDGET"
 }
 finish_build() {
   local code
   code=$(timeout 180 docker wait "$builder")
   docker logs "$builder"
   test "$code" = 0
+  test "$(docker inspect -f '{{.State.OOMKilled}}' "$builder")" = false
   docker rm "$builder" >/dev/null
   sudo rm -f "$root/content/routing/.budget-test-start"
 }
@@ -102,6 +114,12 @@ for i in $(seq 1 30); do
   sleep 1
 done
 probe
+# A second builder must refuse without deleting the paused builder's staging.
+"${limited[@]}" run --rm --no-deps --pull never --entrypoint /bin/sh routing -ec '
+  /bin/sh /aftergrid/build.sh candidate
+' > "$root/concurrent.log" 2>&1 && { echo "Concurrent build unexpectedly succeeded"; exit 1; }
+grep -F "Another routing graph build is active" "$root/concurrent.log"
+sudo test -d "$root/content/routing/.aftergrid-build-work/tiles"
 docker kill "$builder" >/dev/null
 test "$(timeout 30 docker wait "$builder")" = 137
 docker rm "$builder" >/dev/null
@@ -111,11 +129,12 @@ test ! -e "$root/content/routing/active-slot"
 test "$before" = "$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-source")"
 test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")"
 probe
-# A hard kill can leave staging files: record them without touching them.
-# Normal retry must not depend on deleting unrelated data. Entire disposable
-# fixture is removed by CI cleanup, not by a new production cleanup routine.
-echo "Staging directories remaining after forced interruption:"
-sudo find "$root/content/routing" -maxdepth 1 -type d -name '.build-*' -print
+# Confirm the hard kill left only the known workspace staging; simulate
+# unrelated historical data to prove retries do not sweep old directories.
+sudo test -d "$root/content/routing/.aftergrid-build-work/tiles"
+sudo touch "$root/content/routing/.aftergrid-build-work/tiles/abandoned-fixture"
+sudo mkdir "$root/content/routing/.build-legacy"
+sudo touch "$root/content/routing/.build-legacy/preserve"
 echo "Interrupted candidate never published; active graph and service retained."
 build candidate
 probe
@@ -131,5 +150,8 @@ test "$before" = "$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-sourc
 test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")"
 test ! -e "$root/content/routing/active-slot"
 sudo test -f "$root/content/routing/tiles-next/.aftergrid-ready"
+sudo test ! -e "$root/content/routing/.aftergrid-build-work/tiles"
+sudo test ! -e "$root/content/routing/tiles-next/abandoned-fixture"
+sudo test -f "$root/content/routing/.build-legacy/preserve"
 test "$(docker inspect -f '{{.HostConfig.Memory}}' "$service_name")" = 0
-echo "Build-only cap, interrupted candidate, successful native retry, retained active graph and unchanged serving container passed."
+echo "$budget_gib GiB build-only cap, interrupted candidate, successful native retry, retained active graph and unchanged serving container passed."

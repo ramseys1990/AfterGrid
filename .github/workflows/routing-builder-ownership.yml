@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - tests/routing_builder_lifecycle.py
+      - modules/routing/check-build-memory.py
+      - tests/test_routing_capacity_admission.py
+      - worker/routing_builder_lifecycle.py
+      - worker/worker.py
+      - tests/test_routing_worker_integration.py
       - tests/test_routing_builder_lifecycle.py
       - tests/routing_builder_native.py
       - .github/workflows/routing-builder-ownership.yml
@@ -13,10 +17,13 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -p test_routing_builder_lifecycle.py
+      - run: python3 -m unittest discover -s tests -p test_routing_capacity_admission.py
       - name: Verify exact ownership and timeout using native Compose
         run: python3 tests/routing_builder_native.py
