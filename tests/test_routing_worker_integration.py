@@ -13,10 +13,12 @@ def routing_job(tmp_path,monkeypatch):
 
 def test_worker_dispatches_only_fixed_builder(monkeypatch):
     calls=[]
-    monkeypatch.setattr(worker,"run_routing_builder",lambda job,slot:calls.append((job,slot)))
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
+    monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
+    monkeypatch.setattr(worker,"run_routing_builder",lambda job,slot,**kw:calls.append((job,slot,kw["budget"])))
     for slot in ("initial","candidate"):
         worker.run(9,"routing",*worker.routing_command("build.sh",slot))
-    assert calls==[(9,"initial"),(9,"candidate")]
+    assert calls==[(9,"initial","auto"),(9,"candidate","auto")]
 
 
 def test_durable_ownership_and_clear(routing_job,monkeypatch):

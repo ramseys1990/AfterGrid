@@ -25,6 +25,13 @@ case "${1:-initial}" in
 esac
 test ! -e "/routing/$target" && test ! -L "/routing/$target" || { echo "Graph slot occupied; never overwrite a retained graph"; exit 1; }
 test -f "$source" && test ! -L "$source" || { echo "Required local PBF missing"; exit 1; }
+# Recheck the inspected byte count under the shared lock, before staging
+# is touched. Legacy explicit script callers can omit the size argument.
+bytes=$(stat -c %s "$source")
+if [ "$#" -gt 1 ]; then
+  test "$#" -eq 2 && test "$bytes" = "$2" ||
+    { echo "Routing source changed after inspection; retry preparation"; exit 1; }
+fi
 # Only reclaim the dedicated, marked workspace of a previous build under
 # the exclusive lock. Never remove legacy .build-* or retained graph slots.
 work=/routing/.aftergrid-build-work
@@ -46,7 +53,6 @@ if test -e "$tmp"; then
   echo "Reclaimed interrupted graph build staging"
 fi
 # Conservative minimum only; native build size depends on the road network.
-bytes=$(stat -c %s "$source")
 free_kb=$(df -Pk /routing | awk 'END {print $4}')
 test "$bytes" -gt 0 && test "$free_kb" -gt "$((3 * bytes / 1024 + 524288))" || { echo "Insufficient graph build headroom (3x PBF plus 512 MiB minimum)"; exit 1; }
 mkdir -m 700 "$tmp"

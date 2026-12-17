@@ -821,6 +821,12 @@ def routing_builder_invoke(*args, timeout=15):
                                    text=True,timeout=timeout,stderr=subprocess.STDOUT)
 
 
+def routing_source_invoke(*args, timeout=30):
+    # Compose status messages are stderr; the inspector contract is stdout.
+    return subprocess.check_output(["docker",*args],env=compose_env("routing"),
+                                   text=True,timeout=timeout,stderr=subprocess.PIPE)
+
+
 def clear_routing_builder(token):
     with db() as conn:
         deleted=conn.execute("DELETE FROM routing_builder WHERE singleton=1 AND token=?",(token,))
@@ -869,12 +875,12 @@ def run_routing_builder(job,slot,*,budget=None):
     options=dict(persist_token=persist,record_id=record,clear_token=clear_routing_builder,stream=stream)
     if budget is None:
         return routing_builder_lifecycle.run_builder(prefix,routing_builder_invoke,output,slot,**options)
-    # Internal trial path only; do not expose a new user setting or enable
-    # automatically before capacity admission and physical acceptance.
+    # Normal online appliance builds use this measured, bounded trial.
+    # No browser-controlled budget or additional persistent configuration.
     if budget=="auto":
         if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
             raise RuntimeError("Automatic routing build trial unavailable during recovery")
-        source_bytes=routing_budget_selection.inspect_source(prefix,routing_builder_invoke,STATE,slot)
+        source_bytes=routing_budget_selection.inspect_source(prefix,routing_source_invoke,STATE,slot)
         if source_bytes is None:
             output("Existing selected graph retained.\n")
             return
@@ -896,7 +902,9 @@ def run(job, ident, *args, image_override=None):
     if ident=="routing" and image_override is None:
         for slot in ("initial","candidate"):
             if args==routing_command("build.sh",slot):
-                return run_routing_builder(job,slot)
+                # Preserve the existing isolated recovery contract. Normal
+                # appliance builds always use the capped admission path.
+                return run_routing_builder(job,slot,budget=None if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY else "auto")
     # Fixed argv, no shell, no arbitrary parameters from the browser.
     env=compose_env(ident,create=not RECOVERY_OFFLINE)
     if ident.startswith("community-"):

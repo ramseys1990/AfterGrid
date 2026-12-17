@@ -151,6 +151,7 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
             )
             source_gate = ""
             extra = ()
+            build_command = 'exec /bin/sh /aftergrid/build.sh "$2"'
             if source_bytes is not None:
                 # Host cgroup namespace exposes the visible parent limits.
                 # Refuse unknown hierarchy or insufficient headroom before
@@ -161,11 +162,11 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
                     '{ echo "Routing source changed after inspection; retry preparation"; exit 1; }; '
                 )
                 extra = (str(source_bytes),)
+                build_command = 'exec /bin/sh /aftergrid/build.sh "$2" "$3"'
             script = ("-ec",
                 cap_gate +
                 'echo "Routing build memory cap verified: $1 bytes; swap disabled"; '
-                + source_gate +
-                'exec /bin/sh /aftergrid/build.sh "$2"',
+                + source_gate + build_command,
                 "aftergrid-routing-budget", str(budget), slot, *extra)
         invoke(*compose, "run", "-d", "--no-deps", "--pull", "never",
                "--name", NAME, "--label", LABEL + "=" + token,
