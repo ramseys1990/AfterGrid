@@ -1,19 +1,19 @@
-"""Conservative routing memory profile selection (development evidence only).
+"""Development-only advisory budget policy; not a production admission gate.
 
-A measured graph envelope is tied to reviewed source identity, not just PBF
-size. Unknown regions must not be silently assigned an unvalidated low cap.
+PBF size is a coarse trial allocation hint, never a bound on graph complexity.
+Only exact measured inputs have verified cap evidence. Other inputs within
+the observed envelope may attempt a bounded build; failure must be safe.
 """
 import re
 
 GIB=1024**3
 RESERVE=2*GIB
-# Exact native acceptance observations. Pacific was unrestricted, so its
-# measured peak is not yet a successful capped build.
+# Exact measured Northeast source. The smaller fixture has a pinned Git
+# blob identity, not a native provider MD5 receipt.
 NORTHEAST_MD5="56fb284ea782c20bdd850cb027cc12b9"
 PACIFIC_MD5="d3d4f652fc16d0e4c3297a26c312eda4"
-PROFILES={
-    ("us-northeast",1819005534,NORTHEAST_MD5):4*GIB,
-}
+SMALL_FIXTURE_BYTES=1323403  # Valhalla 3.9.3 blob 2c587769; 2 GiB matrix passed.
+STANDARD_ENVELOPE_BYTES=1819005534  # Native Northeast at 4 GiB.
 
 
 def select_profile(region, size, digest, available, ancestor_headrooms, *, already_ready=False):
@@ -28,10 +28,16 @@ def select_profile(region, size, digest, available, ancestor_headrooms, *, alrea
             or any(type(v) is not int or v<0 for v in ancestor_headrooms)):
         return {"state":"capacity-unknown","budget_bytes":None}
     effective=min([available,*ancestor_headrooms])
-    budget=PROFILES.get((region,size,digest))
-    if budget is None:
+    if size>STANDARD_ENVELOPE_BYTES:
         return {"state":"profile-unverified","budget_bytes":None,
                 "effective_available_bytes":effective}
-    return {"state":"ready" if effective>=budget+RESERVE else "insufficient-headroom",
-            "budget_bytes":budget,"effective_available_bytes":effective,
-            "reserve_bytes":RESERVE}
+    exact=(region,size,digest)==("us-northeast",STANDARD_ENVELOPE_BYTES,NORTHEAST_MD5)
+    # Keep the small allocation narrowly bounded to the measured fixture
+    # size. Other extracts may have different density/complexity. Never
+    # assign 2 GiB to a larger source merely because available RAM is low.
+    budget=2*GIB if size<=SMALL_FIXTURE_BYTES else 4*GIB
+    state="ready" if exact else "trial"
+    if effective<budget+RESERVE:
+        state="insufficient-headroom"
+    return {"state":state,"budget_bytes":budget,"effective_available_bytes":effective,
+            "reserve_bytes":RESERVE,"evidence":"verified" if exact else "size-envelope-trial"}
