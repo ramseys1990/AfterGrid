@@ -456,3 +456,78 @@ def test_fresh_install_uses_reviewed_build_when_index_unavailable(tmp_path,monke
     monkeypatch.setattr(m,"available_build",lambda build:False)
     with pytest.raises(ValueError,match="temporarily unavailable"):
         m.latest_build(tmp_path)
+
+
+def test_routing_first_install_requires_a_region_before_queueing(tmp_path, monkeypatch):
+    from core import app as portal
+
+    (tmp_path/"setup-token").write_text("token")
+    routes=tmp_path/"routing"
+    routes.mkdir()
+    monkeypatch.setenv("AFTERGRID_ROUTING_CONTENT",str(routes))
+    queued=[]
+    def call(path,payload=None,**kwargs):
+        if path=="/jobs" and payload:
+            queued.append(payload)
+            return 202,{"id":len(queued)}
+        return 200,[]
+    monkeypatch.setattr(portal,"call",call)
+    origin={"Origin":"http://testserver"}
+    endpoint="/api/admin/modules/routing/install"
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={"token":"token","username":"admin","password":"long test password"},headers=origin).status_code==201
+        assert client.get("/api/admin/routing-data").json()["needs_region"]
+        result=client.post(endpoint,json={},headers=origin)
+        assert result.status_code==409 and "Choose a region" in result.json()["detail"]
+        assert queued==[]
+        source=routes/"region.osm.pbf"
+        source.write_bytes(b"existing source")
+        assert not client.get("/api/admin/routing-data").json()["needs_region"]
+        assert client.post(endpoint,json={},headers=origin).status_code==202
+        source.unlink()
+        (routes/"tiles").mkdir()
+        (routes/"tiles"/".aftergrid-ready").touch()
+        assert client.post(endpoint,json={},headers=origin).status_code==202
+        assert queued==[{"module":"routing","action":"install"}]*2
+
+
+def test_first_run_routing_requires_region_and_preserves_saved_retry(tmp_path, monkeypatch):
+    from core import app as portal
+
+    (tmp_path/"setup-token").write_text("token")
+    routes=tmp_path/"routing"
+    routes.mkdir()
+    monkeypatch.setenv("AFTERGRID_ROUTING_CONTENT",str(routes))
+    batches=[]
+    def call(path,payload=None,**kwargs):
+        if path=="/jobs/batch":
+            batches.append(payload)
+            if len(batches)==1:
+                raise portal.WorkerUnavailable("lost response")
+            return 202,{"ids":[1,2]}
+        return 200,[]
+    monkeypatch.setattr(portal,"call",call)
+    origin={"Origin":"http://testserver"}
+    endpoint="/api/admin/first-run"
+    selection={"modules":["routing","kiwix"]}
+    creds={"username":"admin","password":"long test password"}
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/setup",json={**creds,"token":"token"},headers=origin).status_code==201
+        result=client.post(endpoint,json=selection,headers=origin)
+        assert result.status_code==409 and "Choose a region" in result.json()["detail"]
+        status=client.get("/api/status").json()
+        assert status["selection_pending"] and status["submitted_selection"] is None
+        assert batches==[]
+        source=routes/"region.osm.pbf"
+        source.write_bytes(b"existing source")
+        assert client.post(endpoint,json=selection,headers=origin).status_code==503
+        assert client.get("/api/status").json()["submitted_selection"]==["kiwix","routing"]
+        source.unlink()
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.post("/api/login",json=creds,headers=origin).status_code==200
+        assert client.post(endpoint,json={"modules":["kiwix"]},headers=origin).status_code==409
+        assert client.post(endpoint,json=selection,headers=origin).json()=={"ids":[1,2]}
+        assert batches[0]==batches[1]
+        assert client.post(endpoint,json=selection,headers=origin).json()=={"ids":[1,2]}
+        assert len(batches)==2
+        assert not client.get("/api/status").json()["selection_pending"]
