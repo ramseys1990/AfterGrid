@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Disposable CI only. Exercise the existing Compose service with an ephemeral
+# build-only resource override; never use a household appliance or its data.
+set -euo pipefail
+root=$(mktemp -d "${RUNNER_TEMP:?}/routing-lifecycle.XXXXXX")
+export AFTERGRID_ROOT="$root"
+project=aftergrid-routing-budget-test
+service_name=aftergrid-routing-budget-test-routing-1
+builder=aftergrid-routing-budget-test-builder
+network=aftergrid-apps
+base=(docker compose --project-name "$project" --project-directory "$root/modules/routing" --file "$root/modules/routing/compose.yaml")
+limited=("${base[@]}" --file "$root/build-only.json")
+created_network=0
+cleanup() {
+  docker rm -f "$builder" >/dev/null 2>&1 || true
+  "${base[@]}" down >/dev/null 2>&1 || true
+  if [ "$created_network" -eq 1 ]; then docker network rm "$network" >/dev/null 2>&1 || true; fi
+  sudo rm -rf -- "$root"
+}
+trap cleanup EXIT
+mkdir -p "$root/modules" "$root/content/routing"
+cp -a modules/routing "$root/modules/"
+# No overwrite or sharing an existing network. This workflow runs only on a
+# fresh disposable runner, with the reviewed fixture and native image.
+if docker network inspect "$network" >/dev/null 2>&1; then
+  echo "Existing network; refusing non-disposable environment" >&2
+  exit 1
+fi
+docker network create --internal "$network" >/dev/null
+created_network=1
+docker pull ghcr.io/valhalla/valhalla:3.9.3
+curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/valhalla/valhalla/3.9.3/test/data/liechtenstein-latest.osm.pbf -o "$root/content/routing/region.osm.pbf"
+test "$(git hash-object "$root/content/routing/region.osm.pbf")" = 2c5877699db20b0b5bdab999586528c3ddb0ae63
+cp "$root/content/routing/region.osm.pbf" "$root/content/routing/incoming.osm.pbf"
+sudo chown -R 10001:10001 "$root/content/routing"
+printf '%s\n' '{"services":{"routing":{"mem_limit":"4g","memswap_limit":"4g"}}}' > "$root/build-only.json"
+"${limited[@]}" config -q
+
+build() {
+  local slot=$1
+  "${limited[@]}" run -d --no-deps --pull never --name "$builder" --entrypoint /bin/sh routing -ec '
+    test "$(cat /sys/fs/cgroup/memory.max)" = 4294967296
+    test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+    echo "Verified effective 4 GiB memory and zero swap"
+    # Bounded gate allows the test to probe the active service before the
+    # candidate starts. The graph builder itself is unchanged.
+    i=0; while test ! -f /routing/.budget-test-start; do
+      i=$((i+1)); test "$i" -lt 30 || exit 125; sleep 1
+    done
+    exec /bin/sh /aftergrid/build.sh "$1"
+  ' sh "$slot" >/dev/null
+  test "$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$builder")" = "4294967296 4294967296"
+}
+finish_build() {
+  local code
+  code=$(timeout 180 docker wait "$builder")
+  docker logs "$builder"
+  test "$code" = 0
+  docker rm "$builder" >/dev/null
+  sudo rm -f "$root/content/routing/.budget-test-start"
+}
+probe() {
+  docker exec "$service_name" python3 -c '
+import json,urllib.request
+for mode in ("auto","pedestrian","bicycle"):
+    body=json.dumps({"locations":[{"lon":9.5209,"lat":47.1394},{"lon":9.5238,"lat":47.1417}],"costing":mode,"units":"kilometers"}).encode()
+    req=urllib.request.Request("http://127.0.0.1:8002/route",data=body,headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(req,timeout=10) as response:
+        trip=json.load(response)["trip"]
+    assert trip["summary"]["length"]>0 and trip["legs"][0]["maneuvers"]
+'
+}
+build initial
+sudo touch "$root/content/routing/.budget-test-start"
+finish_build
+# Start the normal service from the original Compose file, NOT the override.
+"${base[@]}" up -d --pull never
+test "$(docker inspect -f '{{.HostConfig.Memory}}' "$service_name")" = 0
+for i in $(seq 1 60); do
+  if probe; then break; fi
+  test "$i" -lt 60
+  sleep 1
+done
+before=$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-source")
+service_id=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")
+build candidate
+probe
+sudo touch "$root/content/routing/.budget-test-start"
+# Probe while candidate runs; at least one probe before release and one after.
+while [ "$(docker inspect -f '{{.State.Running}}' "$builder")" = true ]; do
+  probe
+  sleep 1
+done
+finish_build
+probe
+test "$before" = "$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-source")"
+test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")"
+test ! -e "$root/content/routing/active-slot"
+sudo test -f "$root/content/routing/tiles-next/.aftergrid-ready"
+test "$(docker inspect -f '{{.HostConfig.Memory}}' "$service_name")" = 0
+echo "Build-only cap, retained active graph, three costing modes and unchanged serving container passed."
