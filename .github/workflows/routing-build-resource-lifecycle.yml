@@ -1,0 +1,21 @@
+name: Routing build resource lifecycle
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/routing_build_resource_lifecycle.sh
+      - .github/workflows/routing-build-resource-lifecycle.yml
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check syntax
+        run: bash -n tests/routing_build_resource_lifecycle.sh
+      - name: Exercise existing Compose service with build-only resource override
+        run: bash tests/routing_build_resource_lifecycle.sh
