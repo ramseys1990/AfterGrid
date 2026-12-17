@@ -1,6 +1,12 @@
 name: Routing build resource lifecycle
 on:
   workflow_dispatch:
+  push:
+    branches: [review/routing-staging-reclamation]
+    paths:
+      - modules/routing/build.sh
+      - tests/routing_build_resource_lifecycle.sh
+      - .github/workflows/routing-build-resource-lifecycle.yml
   pull_request:
     paths:
       - modules/routing/build.sh

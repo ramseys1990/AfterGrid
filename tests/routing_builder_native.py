@@ -1,0 +1,82 @@
+"""Disposable native Compose ownership and timeout checks; no provider download."""
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from routing_builder_lifecycle import LABEL, NAME, follow_logs, reconcile_builder, run_builder
+
+IMAGE = "ghcr.io/valhalla/valhalla:3.9.3"
+
+
+def docker(*args, timeout=15):
+    return subprocess.check_output(["docker", *args], text=True, timeout=timeout).strip()
+
+
+def main():
+    # A fresh hosted runner only. The serving service is a distinct container.
+    assert not docker("ps", "-aq")
+    docker("pull", IMAGE, timeout=180)
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        # This fixture isolates lifecycle ownership, not routing graph correctness.
+        script = root / "build.sh"
+        script.write_text('#!/bin/sh\nset -eu\necho "native-lifecycle-$1"\ncase "$1" in initial) exit 0;; candidate) sleep 120;; *) exit 2;; esac\n')
+        compose_file = root / "compose.json"
+        compose_file.write_text(json.dumps({"services":{"routing":{
+            "image":IMAGE,"entrypoint":["/bin/sh","-c","exec sleep 180"],
+            "network_mode":"none","read_only":True,"cap_drop":["ALL"],
+            "security_opt":["no-new-privileges:true"],
+            "user":f"{os.getuid()}:{os.getgid()}",
+            "volumes":[f"{script}:/aftergrid/build.sh:ro"]}}}))
+        compose = ("compose","--project-name","aftergrid-routing","--file",str(compose_file))
+        docker(*compose,"up","-d","--pull","never",timeout=60)
+        try:
+            serving = docker(*compose,"ps","-q","routing")
+            assert serving
+            before = docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
+            run_builder(compose,docker,print,"initial",seconds=30)
+            assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            live=[]
+            def capture(text):
+                print(text,flush=True)
+                if "native-lifecycle-candidate" in text:
+                    assert docker("inspect","-f","{{.State.Running}}",NAME)=="true"
+                    live.append(text)
+            try:
+                run_builder(compose,docker,capture,"candidate",seconds=5,stream=follow_logs)
+            except subprocess.TimeoutExpired:
+                print("Native builder deadline expired as intended")
+            else:
+                raise AssertionError("Expected timeout")
+            assert live, "No live progress before deadline"
+            assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
+            assert docker("inspect","-f","{{.State.Running}}",serving) == "true"
+            run_builder(compose,docker,print,"initial",seconds=30)
+            # Simulate the original worker disappearing after a durable token
+            # and a detached launch. A fresh worker reads the stored identity.
+            journal = root / "interrupted-token"
+            journal.write_text("b" * 32)
+            docker(*compose,"run","-d","--no-deps","--pull","never","--name",NAME,
+                   "--label",LABEL+"="+journal.read_text(),"--entrypoint","/bin/sh",
+                   "routing","/aftergrid/build.sh","candidate",timeout=60)
+            try:
+                reconcile_builder(docker,"c"*32)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Foreign token was accepted")
+            assert docker("inspect","-f","{{.State.Running}}",NAME) == "true"
+            assert reconcile_builder(docker,journal.read_text())
+            assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
+            run_builder(compose,docker,print,"initial",seconds=30)
+            print("Native ownership, timeout cleanup, restart reconciliation, retry and unchanged service passed")
+        finally:
+            docker(*compose,"down",timeout=30)
+
+
+if __name__ == "__main__":
+    main()
