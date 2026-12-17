@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 
-from routing_builder_lifecycle import ID, LABEL, NAME, run_builder
+from routing_builder_lifecycle import ID, LABEL, NAME, reconcile_builder, run_builder
 
 CID = "a" * 64
 
@@ -75,3 +75,33 @@ class BuilderLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_builder(("compose",),fake,lambda _:None,"../other")
         self.assertEqual(fake.calls,[])
+
+    def test_restart_reconciliation(self):
+        fake=FakeDocker(occupied=True)
+        fake.token="b"*32
+        self.assertTrue(reconcile_builder(fake,fake.token))
+        self.assertEqual(fake.removed,[CID])
+        self.assertFalse(reconcile_builder(fake,fake.token))
+        fake.present=True
+        with self.assertRaises(RuntimeError):
+            reconcile_builder(fake,"c"*32)
+        self.assertEqual(fake.removed,[CID])
+        with self.assertRaises(ValueError):
+            reconcile_builder(fake,"invalid")
+
+    def test_persist_before_launch(self):
+        fake=FakeDocker()
+        recorded=[]
+        def persist(token):
+            self.assertFalse(fake.present)
+            self.assertEqual(len(token),32)
+            recorded.append(token)
+        run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,persist_token=persist)
+        self.assertEqual(recorded,[fake.token])
+        fake=FakeDocker()
+        def unavailable(token):
+            raise OSError("journal unavailable")
+        with self.assertRaises(OSError):
+            run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,persist_token=unavailable)
+        self.assertFalse(fake.present)
+        self.assertEqual(fake.removed,[])

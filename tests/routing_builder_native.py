@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from routing_builder_lifecycle import NAME, run_builder
+from routing_builder_lifecycle import LABEL, NAME, reconcile_builder, run_builder
 
 IMAGE = "ghcr.io/valhalla/valhalla:3.9.3"
 
@@ -48,7 +48,25 @@ def main():
             assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
             assert docker("inspect","-f","{{.State.Running}}",serving) == "true"
             run_builder(compose,docker,print,"initial",seconds=30)
-            print("Native ownership, timeout cleanup, retry and unchanged service passed")
+            # Simulate the original worker disappearing after a durable token
+            # and a detached launch. A fresh worker reads the stored identity.
+            journal = root / "interrupted-token"
+            journal.write_text("b" * 32)
+            docker(*compose,"run","-d","--no-deps","--pull","never","--name",NAME,
+                   "--label",LABEL+"="+journal.read_text(),"--entrypoint","/bin/sh",
+                   "routing","/aftergrid/build.sh","candidate",timeout=60)
+            try:
+                reconcile_builder(docker,"c"*32)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Foreign token was accepted")
+            assert docker("inspect","-f","{{.State.Running}}",NAME) == "true"
+            assert reconcile_builder(docker,journal.read_text())
+            assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
+            run_builder(compose,docker,print,"initial",seconds=30)
+            print("Native ownership, timeout cleanup, restart reconciliation, retry and unchanged service passed")
         finally:
             docker(*compose,"down",timeout=30)
 

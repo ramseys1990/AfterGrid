@@ -33,7 +33,26 @@ def owned_container(invoke, token):
     return ids[0]
 
 
-def run_builder(compose, invoke, log, slot, *, seconds=1800):
+def reconcile_builder(invoke, token):
+    """Reclaim the exact builder associated with a durable interrupted job.
+
+    Caller must have exclusive worker authority and a previously persisted
+    token. Never infer ownership from name, age, or a container's own label.
+    An absent container is not proof that an interrupted launch request has
+    settled; caller must resolve that state before clearing its journal.
+    """
+    if not re.fullmatch(r"[a-f0-9]{32}", token):
+        raise ValueError("Invalid persisted routing build token")
+    target = owned_container(invoke, token)
+    if target is None:
+        return False
+    invoke("rm", "-f", target, timeout=30)
+    if owned_container(invoke, token) is not None:
+        raise RuntimeError("Interrupted builder cleanup not confirmed")
+    return True
+
+
+def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None):
     """Use reviewed Compose prefix, fixed slot, exact container cleanup.
 
     invoke(*args, timeout=...) is a bounded Docker CLI wrapper.
@@ -48,6 +67,10 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800):
     # reconciliation contract is required before integrating this prototype.
     if invoke("ps", "-aq", "--no-trunc", "--filter", "name=^/" + NAME + "$").strip():
         raise RuntimeError("Previous routing builder exists; inspect before retry")
+    # Persistence must succeed before the first Docker launch request.
+    # Production can use the existing job database; no new service required.
+    if persist_token is not None:
+        persist_token(token)
     cid = None
     try:
         invoke(*compose, "run", "-d", "--no-deps", "--pull", "never",
