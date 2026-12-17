@@ -648,6 +648,44 @@ def main():
                     map_state.pop("pack_items",None)
                     map_state.pop("completed",None)
                     map_state["state"]="idle"
+                    # Exercise the exact native smoke failure path without
+                    # depending on a live catalog, download or long lifecycle.
+                    # Keep real production UI event handling and responsiveness.
+                    pnw_members=[
+                        {"id":"us/"+code,"name":name,"hierarchy":["North America","United States"],
+                         "path":"/north-america/us/"+name.lower()+"/"+name.lower()+"-latest.osm.pbf",
+                         "local_map_state":"missing","pack_names":["Pacific Northwest"]}
+                        for code,name in (("wa","Washington"),("or","Oregon"),("id","Idaho"))
+                    ]
+                    pnw={"id":"pnw","name":"Pacific Northwest","members":pnw_members,
+                         "missing":[],"ambiguous":[],"complete":True}
+                    def pnw_search(route):
+                        assert "q=PNW&" in route.request.url
+                        route.fulfill(json={"total":0,"offset":0,"regions":[],
+                            "matching_presets":[pnw],"source":"cached","refresh_allowed":True})
+                    page.unroute("**/api/admin/geography?q=**")
+                    page.route("**/api/admin/geography?q=**",pnw_search)
+                    # No WAN estimate; retain the production review flow.
+                    page.route("**/api/admin/maps/pack-estimate",
+                        lambda route:route.fulfill(status=409,json={"detail":"Disposable estimate unavailable"}))
+                    page.locator("#geography-download-type").select_option("maps")
+                    page.locator("#geography-change").click()
+                    page.set_viewport_size({"width":1280,"height":900})
+                    query.fill("PNW")
+                    query.press("Enter")
+                    pack=page.locator("#geography-results").get_by_role("button",name="Select Pacific Northwest Pack",exact=True)
+                    expect(pack).to_be_visible()
+                    page.set_viewport_size({"width":390,"height":844})
+                    expect(pack).to_be_visible()
+                    pack.click()
+                    expect(page.locator("#geography-area-name")).to_have_text("Pacific Northwest Pack · 3 areas")
+                    expect(page.locator("#geography-search")).to_be_hidden()
+                    page.locator("#geography-area-details summary").click()
+                    expect(page.locator("#geography-selected button")).to_have_count(3)
+                    page.locator("#geography-clear").click()
+                    expect(query).to_be_focused()
+                    expect(page.locator("#geography-review")).to_be_hidden()
+                    page.unroute("**/api/admin/maps/pack-estimate")
                     page.unroute("**/api/admin/geography/packs?id=**")
                     page.unroute("**/api/admin/geography/presets")
                     page.unroute("**/api/admin/geography?q=**")
