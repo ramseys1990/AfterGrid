@@ -668,7 +668,8 @@ def main():
                     # No WAN estimate; retain the production review flow.
                     page.route("**/api/admin/maps/pack-estimate",
                         lambda route:route.fulfill(status=409,json={"detail":"Disposable estimate unavailable"}))
-                    page.locator("#geography-download-type").select_option("maps")
+                    page.route("**/api/admin/geography/routing-pack-estimate",
+                        lambda route:route.fulfill(status=409,json={"detail":"Disposable estimate unavailable"}))
                     page.locator("#geography-change").click()
                     page.set_viewport_size({"width":1280,"height":900})
                     query.fill("PNW")
@@ -680,11 +681,13 @@ def main():
                     pack.click()
                     expect(page.locator("#geography-area-name")).to_have_text("Pacific Northwest Pack · 3 areas")
                     expect(page.locator("#geography-search")).to_be_hidden()
+                    page.locator("#geography-download-type").select_option("maps")
                     page.locator("#geography-area-details summary").click()
                     expect(page.locator("#geography-selected button")).to_have_count(3)
                     page.locator("#geography-clear").click()
                     expect(query).to_be_focused()
                     expect(page.locator("#geography-review")).to_be_hidden()
+                    page.unroute("**/api/admin/geography/routing-pack-estimate")
                     page.unroute("**/api/admin/maps/pack-estimate")
                     page.unroute("**/api/admin/geography/packs?id=**")
                     page.unroute("**/api/admin/geography/presets")
