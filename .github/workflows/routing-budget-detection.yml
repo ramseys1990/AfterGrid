@@ -1,0 +1,35 @@
+name: Routing budget detection
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/routing_budget_probe.py
+      - tests/test_routing_budget_probe.py
+      - .github/workflows/routing-budget-detection.yml
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise capacity policy
+        run: python3 -m unittest discover -s tests -p test_routing_budget_probe.py
+      - name: Read actual builder limits and visible ancestors
+        run: |
+          set -euo pipefail
+          image=ghcr.io/valhalla/valhalla:3.9.3
+          docker pull "$image"
+          args=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --cgroupns host -v "$PWD/tests/routing_budget_probe.py:/probe.py:ro" --entrypoint python3)
+          docker run "${args[@]}" --memory 4g --memory-swap 4g "$image" /probe.py
+          # A mismatched actual cap must fail, even on a large host.
+          rc=0
+          docker run "${args[@]}" --memory 3g --memory-swap 3g "$image" /probe.py || rc=$?
+          test "$rc" = 1
+          # The normal private namespace cannot show parent limits; refuse.
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --cgroupns private --memory 4g --memory-swap 4g -v "$PWD/tests/routing_budget_probe.py:/probe.py:ro" --entrypoint python3 "$image" /probe.py || rc=$?
+          test "$rc" = 1

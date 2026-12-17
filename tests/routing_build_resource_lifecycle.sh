@@ -37,7 +37,7 @@ printf '%s\n' '{"services":{"routing":{"mem_limit":"4g","memswap_limit":"4g"}}}'
 "${limited[@]}" config -q
 
 build() {
-  local slot=$1
+  local slot=$1 mode=${2:-normal}
   "${limited[@]}" run -d --no-deps --pull never --name "$builder" --entrypoint /bin/sh routing -ec '
     test "$(cat /sys/fs/cgroup/memory.max)" = 4294967296
     test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
@@ -47,8 +47,9 @@ build() {
     i=0; while test ! -f /routing/.budget-test-start; do
       i=$((i+1)); test "$i" -lt 30 || exit 125; sleep 1
     done
+    if test "$2" = interrupt; then export PATH=/aftergrid/test-bin:$PATH; fi
     exec /bin/sh /aftergrid/build.sh "$1"
-  ' sh "$slot" >/dev/null
+  ' sh "$slot" "$mode" >/dev/null
   test "$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$builder")" = "4294967296 4294967296"
 }
 finish_build() {
@@ -83,6 +84,39 @@ for i in $(seq 1 60); do
 done
 before=$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-source")
 service_id=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")
+# Inject a deterministic stall only at the native tile tool invocation, after
+# build.sh has created its staging directory and hashed the real fixture.
+mkdir "$root/modules/routing/test-bin"
+cat > "$root/modules/routing/test-bin/valhalla_build_tiles" <<'SH'
+#!/bin/sh
+set -eu
+touch /routing/.budget-test-interrupt-ready
+exec sleep 60
+SH
+chmod +x "$root/modules/routing/test-bin/valhalla_build_tiles"
+build candidate interrupt
+sudo touch "$root/content/routing/.budget-test-start"
+for i in $(seq 1 30); do
+  if test -f "$root/content/routing/.budget-test-interrupt-ready"; then break; fi
+  test "$i" -lt 30
+  sleep 1
+done
+probe
+docker kill "$builder" >/dev/null
+test "$(timeout 30 docker wait "$builder")" = 137
+docker rm "$builder" >/dev/null
+sudo rm -f "$root/content/routing/.budget-test-start" "$root/content/routing/.budget-test-interrupt-ready"
+sudo test ! -e "$root/content/routing/tiles-next"
+test ! -e "$root/content/routing/active-slot"
+test "$before" = "$(sudo sha256sum "$root/content/routing/tiles/.aftergrid-source")"
+test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$service_name")"
+probe
+# A hard kill can leave staging files: record them without touching them.
+# Normal retry must not depend on deleting unrelated data. Entire disposable
+# fixture is removed by CI cleanup, not by a new production cleanup routine.
+echo "Staging directories remaining after forced interruption:"
+sudo find "$root/content/routing" -maxdepth 1 -type d -name '.build-*' -print
+echo "Interrupted candidate never published; active graph and service retained."
 build candidate
 probe
 sudo touch "$root/content/routing/.budget-test-start"
@@ -98,4 +132,4 @@ test "$service_id" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$servi
 test ! -e "$root/content/routing/active-slot"
 sudo test -f "$root/content/routing/tiles-next/.aftergrid-ready"
 test "$(docker inspect -f '{{.HostConfig.Memory}}' "$service_name")" = 0
-echo "Build-only cap, retained active graph, three costing modes and unchanged serving container passed."
+echo "Build-only cap, interrupted candidate, successful native retry, retained active graph and unchanged serving container passed."
