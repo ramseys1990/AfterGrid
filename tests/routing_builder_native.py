@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from routing_builder_lifecycle import LABEL, NAME, reconcile_builder, run_builder
+from routing_builder_lifecycle import LABEL, NAME, follow_logs, reconcile_builder, run_builder
 
 IMAGE = "ghcr.io/valhalla/valhalla:3.9.3"
 
@@ -38,12 +38,19 @@ def main():
             before = docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
             run_builder(compose,docker,print,"initial",seconds=30)
             assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            live=[]
+            def capture(text):
+                print(text,flush=True)
+                if "native-lifecycle-candidate" in text:
+                    assert docker("inspect","-f","{{.State.Running}}",NAME)=="true"
+                    live.append(text)
             try:
-                run_builder(compose,docker,print,"candidate",seconds=3)
+                run_builder(compose,docker,capture,"candidate",seconds=5,stream=follow_logs)
             except subprocess.TimeoutExpired:
                 print("Native builder deadline expired as intended")
             else:
                 raise AssertionError("Expected timeout")
+            assert live, "No live progress before deadline"
             assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
             assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
             assert docker("inspect","-f","{{.State.Running}}",serving) == "true"

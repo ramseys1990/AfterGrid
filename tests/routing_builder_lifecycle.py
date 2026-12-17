@@ -2,9 +2,13 @@
 
 Development only. No production worker call site until native acceptance.
 """
+import codecs
 import json
+import os
 import re
+import selectors
 import subprocess
+import time
 import uuid
 
 NAME = "aftergrid-routing-graph-builder"
@@ -52,7 +56,52 @@ def reconcile_builder(invoke, token):
     return True
 
 
-def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None):
+def follow_logs(cid, log, seconds, *, env=None):
+    """Forward output during execution, with bounded local CLI cleanup.
+
+    This observes logs only. The caller still owns and removes the actual
+    builder container, and checks its exit status independently.
+    """
+    if not ID.fullmatch(cid):
+        raise ValueError("Invalid routing builder ID")
+    argv = ["docker", "logs", "--follow", cid]
+    deadline = time.monotonic() + seconds
+    proc = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(argv, seconds)
+                if not selector.select(remaining):
+                    raise subprocess.TimeoutExpired(argv, seconds)
+                chunk = os.read(proc.stdout.fileno(), 8192)
+                if not chunk:
+                    tail = decoder.decode(b"", final=True)
+                    if tail:
+                        log(tail)
+                    break
+                text = decoder.decode(chunk)
+                if text:
+                    log(text)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(argv, seconds)
+        code = proc.wait(timeout=remaining)
+        if code:
+            raise RuntimeError("Docker log follow exited with code " + str(code))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        proc.stdout.close()
+
+
+def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
+                stream=None):
     """Use reviewed Compose prefix, fixed slot, exact container cleanup.
 
     invoke(*args, timeout=...) is a bounded Docker CLI wrapper.
@@ -80,15 +129,20 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None)
         cid = owned_container(invoke, token)
         if cid is None:
             raise RuntimeError("Routing builder not found after launch")
+        deadline = time.monotonic() + seconds
         try:
-            code = int(invoke("wait", cid, timeout=seconds).strip())
+            if stream is not None:
+                stream(cid, log, seconds)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(["docker", "wait", cid], seconds)
+            code = int(invoke("wait", cid, timeout=remaining).strip())
         except subprocess.TimeoutExpired:
             log("Routing graph builder deadline exceeded; removing exact temporary container.")
             raise
         finally:
-            # Bounded log collection; streaming/progress integration is a separate
-            # requirement before replacing the worker's existing live logging.
-            log(invoke("logs", "--tail", "200", cid, timeout=15))
+            if stream is None:
+                log(invoke("logs", "--tail", "200", cid, timeout=15))
         if code != 0:
             raise RuntimeError("Routing builder exited with code " + str(code))
     finally:

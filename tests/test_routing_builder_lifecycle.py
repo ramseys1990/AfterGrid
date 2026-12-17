@@ -105,3 +105,23 @@ class BuilderLifecycleTests(unittest.TestCase):
             run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,persist_token=unavailable)
         self.assertFalse(fake.present)
         self.assertEqual(fake.removed,[])
+
+    def test_stream_before_wait(self):
+        fake=FakeDocker()
+        output=[]
+        def stream(cid, log, seconds):
+            self.assertEqual(cid,CID)
+            self.assertFalse(any(call[0]=="wait" for call in fake.calls))
+            log("live progress")
+        run_builder(("compose",),fake,output.append,"candidate",seconds=1,stream=stream)
+        self.assertEqual(output,["live progress"])
+        self.assertEqual(fake.removed,[CID])
+        self.assertFalse(any(call[0]=="logs" for call in fake.calls))
+
+    def test_stream_failure_removes_builder(self):
+        fake=FakeDocker()
+        def stream(cid, log, seconds):
+            raise subprocess.TimeoutExpired(["docker","logs"],seconds)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,stream=stream)
+        self.assertEqual(fake.removed,[CID])
