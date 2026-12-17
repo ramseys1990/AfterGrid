@@ -1,0 +1,19 @@
+name: Routing budget selection
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - worker/routing_budget_selection.py
+      - tests/test_routing_budget_selection.py
+      - .github/workflows/routing-budget-selection.yml
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_routing_budget_selection.py
