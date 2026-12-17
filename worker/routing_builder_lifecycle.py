@@ -16,6 +16,21 @@ LABEL = "org.aftergrid.routing-build-token"
 ID = re.compile(r"[a-f0-9]{64}")
 GIB = 1024**3
 BUILD_BUDGETS = {2 * GIB, 4 * GIB}
+# Fixed user-facing reasons, not arbitrary native output.
+ADMISSION_MESSAGES = {
+    71: "Routing memory limits could not be verified.",
+    72: "Not enough available memory. Close other workloads or choose a smaller area.",
+    73: "Routing source changed. Review the area and retry.",
+    74: "This area exceeds the tested routing memory range. Choose a smaller area.",
+    75: "Routing exceeded its memory budget. Choose a smaller area.",
+    76: "Routing source could not be inspected. Review the downloaded data.",
+}
+
+
+class RoutingAdmissionError(RuntimeError):
+    def __init__(self, code):
+        super().__init__(ADMISSION_MESSAGES[code])
+
 
 
 def budget_override(budget, *, visible_capacity=False):
@@ -159,10 +174,11 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
                 cap_gate = 'python3 /aftergrid/check-build-memory.py "$1"; '
                 source_gate = (
                     'test "$(/bin/sh /aftergrid/inspect-build.sh "$2")" = "build $3" || '
-                    '{ echo "Routing source changed after inspection; retry preparation"; exit 1; }; '
+                    '{ echo "Routing source changed after inspection; retry preparation"; exit 73; }; '
                 )
                 extra = (str(source_bytes),)
-                build_command = 'exec /bin/sh /aftergrid/build.sh "$2" "$3"'
+                # Reserve admission exit codes for the gates, not Valhalla.
+                build_command = '/bin/sh /aftergrid/build.sh "$2" "$3" || exit 1'
             script = ("-ec",
                 cap_gate +
                 'echo "Routing build memory cap verified: $1 bytes; swap disabled"; '
@@ -200,6 +216,11 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
             if stream is None:
                 log(invoke("logs", "--tail", "200", cid, timeout=15))
         if code != 0:
+            if source_bytes is not None and code in (71,72,73):
+                raise RoutingAdmissionError(code)
+            if budget is not None and code==137:
+                if invoke("inspect","-f","{{.State.OOMKilled}}",cid).strip()=="true":
+                    raise RoutingAdmissionError(75)
             raise RuntimeError("Routing builder exited with code " + str(code))
     finally:
         # Launch itself can fail after Docker creates the container. Look up

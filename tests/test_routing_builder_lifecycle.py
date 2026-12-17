@@ -31,6 +31,8 @@ class FakeDocker:
             return CID
         if args[0] == "inspect":
             if args[1] == "-f":
+                if "State.OOMKilled" in args[2]:
+                    return "true" if self.exit_code==137 else "false"
                 if "HostConfig.Memory" in args[2]:
                     return f"{4*GIB} {4*GIB}"
                 return self.restart_policy
@@ -149,3 +151,15 @@ class BuilderLifecycleTests(unittest.TestCase):
         self.assertIn("memory.swap.max",launch[-4])
         self.assertEqual(launch[-2:],(str(4*GIB),"candidate"))
         self.assertEqual(fake.removed,[CID])
+
+
+    def test_fixed_admission_reasons_and_cleanup(self):
+        from worker.routing_builder_lifecycle import RoutingAdmissionError, ADMISSION_MESSAGES
+        for code in (71,72,73,137):
+            fake=FakeDocker(exit_code=code)
+            expected=ADMISSION_MESSAGES[75 if code==137 else code]
+            with self.assertRaises(RoutingAdmissionError) as exc:
+                run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,
+                            budget=4*GIB,source_bytes=7)
+            self.assertEqual(str(exc.exception),expected)
+            self.assertEqual(fake.removed,[CID])

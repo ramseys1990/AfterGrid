@@ -85,12 +85,12 @@ def main():
                                int((builder / "memory.swap.max").read_text()),budget)
     except (OSError, ValueError, IndexError) as exc:
         print(json.dumps({"ready": False, "reason": str(exc)}))
-        return 1
+        return 71
     result["scope"]="visible cgroup hierarchy; outer limits may be hidden"
     print(json.dumps(result, sort_keys=True))
     if not result["ready"]:
         print("Not enough visible memory headroom; close other workloads or choose a smaller area.")
-    return 0 if result["ready"] else 1
+    return 0 if result["ready"] else 72
 
 
 if __name__ == "__main__":

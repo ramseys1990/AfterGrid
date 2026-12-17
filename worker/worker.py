@@ -880,11 +880,17 @@ def run_routing_builder(job,slot,*,budget=None):
     if budget=="auto":
         if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
             raise RuntimeError("Automatic routing build trial unavailable during recovery")
-        source_bytes=routing_budget_selection.inspect_source(prefix,routing_source_invoke,STATE,slot)
+        try:
+            source_bytes=routing_budget_selection.inspect_source(prefix,routing_source_invoke,STATE,slot)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            raise routing_builder_lifecycle.RoutingAdmissionError(76) from None
         if source_bytes is None:
             output("Existing selected graph retained.\n")
             return
-        budget=routing_budget_selection.trial_budget(source_bytes)
+        try:
+            budget=routing_budget_selection.trial_budget(source_bytes)
+        except ValueError:
+            raise routing_builder_lifecycle.RoutingAdmissionError(74) from None
         options["source_bytes"]=source_bytes
         output("Selected trial routing memory budget from inspected local source size.\n")
     # Compose reads this local temporary file; it is not a Docker bind mount.
@@ -2488,7 +2494,7 @@ def execute(row):
             except Exception:
                 log(job,"\nCould not confirm containers stopped; inspect Docker immediately.\n")
         log(job, "\n" + str(exc) + "\n")
-        change(job, state="failed", stage=str(exc) if isinstance(exc,PublishedPortConflict) else "Failed; see output")
+        change(job, state="failed", stage=str(exc) if isinstance(exc,(PublishedPortConflict,routing_builder_lifecycle.RoutingAdmissionError)) else "Failed; see output")
 
 def process():
     if RECOVERY_CORE_ONLY:return
