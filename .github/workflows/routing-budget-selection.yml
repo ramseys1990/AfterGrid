@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - modules/routing/inspect-build.sh
+      - modules/routing/slot.sh
+      - tests/routing_source_inspection_native.py
       - worker/routing_budget_selection.py
       - tests/test_routing_budget_selection.py
       - .github/workflows/routing-budget-selection.yml
@@ -17,3 +20,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -p test_routing_budget_selection.py
+      - name: Inspect fixed routing source and slot using reviewed native image
+        run: python3 tests/routing_source_inspection_native.py
