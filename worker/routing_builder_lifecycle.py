@@ -14,6 +14,14 @@ import uuid
 NAME = "aftergrid-routing-graph-builder"
 LABEL = "org.aftergrid.routing-build-token"
 ID = re.compile(r"[a-f0-9]{64}")
+GIB = 1024**3
+BUILD_BUDGETS = {2 * GIB, 4 * GIB}
+
+
+def budget_override(budget):
+    if type(budget) is not int or budget not in BUILD_BUDGETS:
+        raise ValueError("Unsupported routing build memory budget")
+    return {"services":{"routing":{"mem_limit":budget,"memswap_limit":budget,"restart":"no"}}}
 
 
 def owned_container(invoke, token):
@@ -103,7 +111,7 @@ def follow_logs(cid, log, seconds, *, env=None):
 
 
 def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
-                stream=None, record_id=None, clear_token=None):
+                stream=None, record_id=None, clear_token=None, budget=None):
     """Use reviewed Compose prefix, fixed slot, exact container cleanup.
 
     invoke(*args, timeout=...) is a bounded Docker CLI wrapper.
@@ -113,6 +121,8 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         raise ValueError("Invalid routing build slot")
     if not 0 < seconds <= 1800:
         raise ValueError("Invalid routing builder deadline")
+    if budget is not None:
+        budget_override(budget)
     token = uuid.uuid4().hex
     # Never remove a pre-existing container of unknown ownership. A restart
     # reconciliation contract is required before integrating this prototype.
@@ -124,9 +134,20 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         persist_token(token)
     cid = None
     try:
+        script = ("/aftergrid/build.sh", slot)
+        if budget is not None:
+            # Verify the effective private cgroup before the native process
+            # begins. No graph modification on unsupported/unlimited/swap cap.
+            script = ("-ec",
+                'test "$(cat /sys/fs/cgroup/memory.max)" = "$1" && '
+                'test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0 || '
+                '{ echo "Routing build memory enforcement unavailable"; exit 1; }; '
+                'echo "Routing build memory cap verified: $1 bytes; swap disabled"; '
+                'exec /bin/sh /aftergrid/build.sh "$2"',
+                "aftergrid-routing-budget", str(budget), slot)
         invoke(*compose, "run", "-d", "--no-deps", "--pull", "never",
                "--name", NAME, "--label", LABEL + "=" + token,
-               "--entrypoint", "/bin/sh", "routing", "/aftergrid/build.sh", slot,
+               "--entrypoint", "/bin/sh", "routing", *script,
                timeout=60)
         cid = owned_container(invoke, token)
         if cid is None:
@@ -136,6 +157,11 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         restart_policy = invoke("inspect", "-f", "{{.HostConfig.RestartPolicy.Name}}", cid).strip()
         if restart_policy not in ("", "no"):
             raise RuntimeError("Temporary routing builder must not restart automatically")
+        if budget is not None:
+            configured = invoke("inspect", "-f",
+                "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}", cid).strip()
+            if configured != f"{budget} {budget}":
+                raise RuntimeError("Routing builder memory limit not configured")
         deadline = time.monotonic() + seconds
         try:
             if stream is not None:

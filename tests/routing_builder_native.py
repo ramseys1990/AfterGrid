@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from worker.routing_builder_lifecycle import LABEL, NAME, follow_logs, reconcile_builder, run_builder
+from worker.routing_builder_lifecycle import GIB, LABEL, NAME, budget_override, follow_logs, reconcile_builder, run_builder
 
 IMAGE = "ghcr.io/valhalla/valhalla:3.9.3"
 
@@ -76,7 +76,31 @@ def main():
             assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
             assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
             run_builder(compose,docker,print,"initial",seconds=30)
-            print("Native ownership, timeout cleanup, restart reconciliation, retry and unchanged service passed")
+            # Test both supported caps with the same disposable lifecycle
+            # fixture. This is enforcement evidence, not a 2 GiB graph pass.
+            for budget in (4*GIB,2*GIB):
+                override=root/"budget.json"
+                override.write_text(json.dumps(budget_override(budget)))
+                messages=[]
+                run_builder((*compose,"--file",str(override)),docker,messages.append,
+                            "initial",seconds=30,budget=budget,stream=follow_logs)
+                assert "Routing build memory cap verified: "+str(budget)+" bytes" in "".join(messages)
+                assert "native-lifecycle-initial" in "".join(messages)
+                assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            # An actual mismatch must never invoke the native command.
+            messages=[]
+            try:
+                run_builder((*compose,"--file",str(override)),docker,messages.append,
+                            "initial",seconds=30,budget=4*GIB,stream=follow_logs)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Mismatched cap was accepted")
+            assert "native-lifecycle-initial" not in "".join(messages)
+            assert not docker("ps","-aq","--filter","name=^/"+NAME+"$")
+            assert before == docker("inspect","-f","{{.Id}} {{.State.StartedAt}}",serving)
+            assert docker("inspect","-f","{{.HostConfig.Memory}}",serving) == "0"
+            print("Native ownership, timeout cleanup, restart reconciliation, build-only caps, retry and unchanged service passed")
         finally:
             docker(*compose,"down",timeout=30)
 

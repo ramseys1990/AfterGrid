@@ -59,3 +59,22 @@ def test_restart_reconciliation_requires_settled_launch(routing_job,monkeypatch)
     assert calls==[(token,None),(token,cid)]
     with worker.db() as conn:
         assert conn.execute("SELECT count(*) FROM routing_builder").fetchone()[0]==0
+
+
+def test_build_only_override_is_ephemeral(routing_job,monkeypatch):
+    import json
+    from pathlib import Path
+    from worker.routing_builder_lifecycle import GIB
+    monkeypatch.setattr(worker,"command",lambda ident:["docker","compose","--file","reviewed-image.json"])
+    monkeypatch.setattr(worker,"compose_env",lambda *a,**k:{})
+    seen=[]
+    def run(compose,invoke,output,slot,**options):
+        path=Path(compose[-1])
+        assert compose[:-2]==("compose","--file","reviewed-image.json")
+        assert compose[-2]=="--file"
+        assert json.loads(path.read_text())=={"services":{"routing":{"mem_limit":4*GIB,"memswap_limit":4*GIB,"restart":"no"}}}
+        assert options["budget"]==4*GIB
+        seen.append(path)
+    monkeypatch.setattr(worker.routing_builder_lifecycle,"run_builder",run)
+    worker.run_routing_builder(routing_job,"candidate",budget=4*GIB)
+    assert len(seen)==1 and not seen[0].exists()

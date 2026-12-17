@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 
-from worker.routing_builder_lifecycle import ID, LABEL, NAME, reconcile_builder, run_builder
+from worker.routing_builder_lifecycle import GIB, ID, LABEL, NAME, budget_override, reconcile_builder, run_builder
 
 CID = "a" * 64
 
@@ -31,6 +31,8 @@ class FakeDocker:
             return CID
         if args[0] == "inspect":
             if args[1] == "-f":
+                if "HostConfig.Memory" in args[2]:
+                    return f"{4*GIB} {4*GIB}"
                 return self.restart_policy
             return json.dumps([{"Id":CID,"Name":"/"+NAME,"Config":{"Labels":{
                 LABEL:"foreign" if self.wrong_label else self.token,
@@ -133,4 +135,17 @@ class BuilderLifecycleTests(unittest.TestCase):
         fake=FakeDocker(restart_policy="unless-stopped")
         with self.assertRaisesRegex(RuntimeError,"must not restart"):
             self.run_case(fake)
+        self.assertEqual(fake.removed,[CID])
+
+    def test_budget_fixed_and_gate_precedes_native_build(self):
+        self.assertEqual(budget_override(4*GIB)["services"]["routing"],
+                         {"mem_limit":4*GIB,"memswap_limit":4*GIB,"restart":"no"})
+        for bad in (0,3*GIB,-1,"4g",True):
+            with self.assertRaises(ValueError):
+                budget_override(bad)
+        fake=FakeDocker()
+        run_builder(("compose",),fake,lambda _:None,"candidate",seconds=1,budget=4*GIB)
+        launch=next(call for call in fake.calls if call[0]=="compose")
+        self.assertIn("memory.swap.max",launch[-4])
+        self.assertEqual(launch[-2:],(str(4*GIB),"candidate"))
         self.assertEqual(fake.removed,[CID])

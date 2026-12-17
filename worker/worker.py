@@ -848,7 +848,7 @@ def reconcile_routing_builder():
     log(pending["job"],"\nInterrupted routing builder reconciled; safe to retry.\n")
 
 
-def run_routing_builder(job,slot):
+def run_routing_builder(job,slot,*,budget=None):
     reconcile_routing_builder()
     env=compose_env("routing",create=not RECOVERY_OFFLINE)
     def persist(token):
@@ -865,9 +865,19 @@ def run_routing_builder(job,slot):
             log(job,text[offset:offset+4096])
     def stream(cid,emit,seconds):
         routing_builder_lifecycle.follow_logs(cid,emit,seconds,env=env)
-    routing_builder_lifecycle.run_builder(tuple(command("routing")[1:]),
-        routing_builder_invoke,output,slot,persist_token=persist,
-        record_id=record,clear_token=clear_routing_builder,stream=stream)
+    prefix=tuple(command("routing")[1:])
+    options=dict(persist_token=persist,record_id=record,clear_token=clear_routing_builder,stream=stream)
+    if budget is None:
+        return routing_builder_lifecycle.run_builder(prefix,routing_builder_invoke,output,slot,**options)
+    # Compose reads this local temporary file; it is not a Docker bind mount.
+    # Append after reviewed image overrides so the selected image is unchanged.
+    override=routing_builder_lifecycle.budget_override(budget)
+    with tempfile.TemporaryDirectory(dir=STATE) as temp:
+        path=Path(temp)/"routing-build-budget.json"
+        path.write_text(json.dumps(override))
+        output("Preparing routing with a build-only memory cap of "+str(budget//(1024**3))+" GiB; swap disabled.\n")
+        return routing_builder_lifecycle.run_builder((*prefix,"--file",str(path)),
+            routing_builder_invoke,output,slot,budget=budget,**options)
 
 
 def run(job, ident, *args, image_override=None):
