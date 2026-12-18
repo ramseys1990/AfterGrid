@@ -1203,7 +1203,8 @@ $("backup-health-refresh").addEventListener("click",async()=>{
     const excluded=report.sources.length-supported.length;
     const attention=supported.filter(s=>["failed","interrupted","unknown","dispatching"].includes(s.schedule.result)||[s.latest_attempt,s.latest_verification_attempt].some(a=>a&&["failed","interrupted"].includes(a.state))||s.repository_at_inventory==="unavailable");
     const due=supported.filter(s=>s.schedule.enabled&&s.schedule.next_due<=report.observed_at);
-    line(root,supported.filter(s=>s.verified).length+" of "+supported.length+" reviewed sources have recorded verification of their latest successful capture. "+attention.length+" need review; "+due.length+" schedules due (may be deferred). The total includes supported optional sources even if they are not installed. "+excluded+" unsupported sources are excluded.");
+    line(root,"Latest successful backup verified for "+supported.filter(s=>s.verified).length+" of "+supported.length+" sources. "+attention.length+" need review. "+due.length+" schedules due.");
+    line(root,"Includes optional apps even if not installed."+(excluded?" "+excluded+" unsupported sources excluded.":""));
     if(report.maintenance_active||!report.managed_execution_enabled)line(root,"Managed scheduling deferred or disabled by recovery mode.");
     if(report.latest_retention_attempt)line(root,"Last retention operation: "+attempt(report.latest_retention_attempt));
     for(const s of report.sources){
@@ -1245,7 +1246,7 @@ $("backup-policy-sources").addEventListener("click",async()=>{
     for(const key of keys){const option=document.createElement("option");option.value=key;option.textContent=key;select.append(option);}
     if(keys.includes("global"))select.value="global";
     select.disabled=!keys.length;$("backup-policy-check").disabled=!keys.length;
-    root.textContent="Select a reviewed source to inspect native policy.";
+    root.textContent="Choose a backup source to see its policy.";
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
@@ -1495,7 +1496,7 @@ function wizardSaved(){return Array.isArray(status?.submitted_selection);}
 function chosenWizardModules(){return [...$("wizard-options").querySelectorAll("input:checked")].map(i=>i.value);}
 function syncWizardCount(){
   const count=chosenWizardModules().length;
-  $("ag-wizard-count").textContent=count?count+" optional application"+(count===1?"":"s")+" selected.":"Core only · no optional applications selected.";
+  $("ag-wizard-count").textContent=count?count+" app"+(count===1?"":"s")+" selected":"Core only";
   const locked=wizardSaved()||submittingWizard, options=$("wizard-options").querySelectorAll("input");
   $("essentials").disabled=locked||options.length===0;
   $("ag-wizard-clear").disabled=locked||count===0;
@@ -1509,7 +1510,7 @@ function showWizardStep(step,focus=false){
   $("ag-wizard-step-select").removeAttribute("aria-current");
   $("ag-wizard-step-review").removeAttribute("aria-current");
   $(review?"ag-wizard-step-review":"ag-wizard-step-select").setAttribute("aria-current","step");
-  $("ag-wizard-title").textContent=review?"Review your installation":"Choose your optional applications";
+  $("ag-wizard-title").textContent=review?"Review installation":"Choose apps";
   if(review){
     for(const note of $("ag-wizard-review").querySelectorAll(".ag-wizard-app-note"))note.hidden=wizardReview.length===0;
     const list=$("ag-wizard-review-list");list.replaceChildren();
@@ -1529,7 +1530,7 @@ function renderWizard(modules){
   wizardNames=new Map(modules.map(m=>[m.id,m.name]));
   if(wizardSaved()){
     wizardReview=[...status.submitted_selection];root.replaceChildren();
-    $("wizard-message").textContent="Submission not yet confirmed. Retry exactly this saved selection; applications already queued will not be queued twice.";
+    $("wizard-message").textContent="Setup is unconfirmed. Retry the saved selection. Queued apps won’t be added twice.";
     showWizardStep("review");return;
   }
   const checked=new Set(chosenWizardModules());
@@ -1549,7 +1550,7 @@ function renderWizard(modules){
     const available=new Set([...root.querySelectorAll("input")].map(i=>i.value));
     if(wizardReview.some(id=>!available.has(id))){
       wizardReview=[];wizardStep="select";
-      $("wizard-message").textContent="Available applications changed. Review your selection again before submitting.";
+      $("wizard-message").textContent="The app list changed. Check your selection again.";
     }
   }
   syncWizardCount();showWizardStep(wizardStep);
@@ -1563,7 +1564,7 @@ async function submitWizard(modules){
   if(wizardSaved())modules=[...status.submitted_selection];
   let chooseRegion=false;
   submittingWizard=true;error("");showWizardStep("review");
-  $("wizard-message").textContent="Submitting selection. Do not close this page until the response is received.";
+  $("wizard-message").textContent="Saving your selection. Keep this page open.";
   try{
     // Never alter a saved batch on retry. A new route download needs its own storage confirmation.
     if(!wizardSaved()&&modules.includes("routing")&&await routingNeedsRegion()){
@@ -1585,7 +1586,7 @@ async function submitWizard(modules){
       if(chooseRegion)chooseRoutingRegion();
       else if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
       else selectPortalSection("home",true);
-    }else $("wizard-message").textContent="Submission not confirmed. Review the saved selection or retry after reconnecting.";
+    }else $("wizard-message").textContent="Setup is unconfirmed. Reconnect and check your saved selection.";
     error(e.message);
   }finally{
     submittingWizard=false;

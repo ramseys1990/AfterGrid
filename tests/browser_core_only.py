@@ -354,6 +354,15 @@ def main():
 
                     page.locator("#marketplace-search").fill("missing")
                     expect(page.locator("#marketplace-list")).to_contain_text("No matching listings")
+                    page.locator("#marketplace-category").select_option("theme")
+                    page.locator("#marketplace-filter").select_option("installed")
+                    clear_filters=page.locator("#marketplace-list").get_by_role("button",name="Clear filters")
+                    clear_filters.click()
+                    for field in ("search","category","filter"):
+                        expect(page.locator("#marketplace-"+field)).to_have_value("")
+                    expect(page.locator("#marketplace-search")).to_be_focused()
+                    expect(clear_filters).to_have_count(0)
+                    expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     page.locator("#marketplace-search").fill("Expedition")
                     page.get_by_text("Package details",exact=True).click()
                     expect(page.locator("#marketplace-list")).to_contain_text("Fixture publisher")
