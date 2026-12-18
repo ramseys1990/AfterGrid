@@ -1498,9 +1498,13 @@ function syncWizardCount(){
   const count=chosenWizardModules().length;
   $("ag-wizard-count").textContent=count?count+" app"+(count===1?"":"s")+" selected":"Core only";
   const locked=wizardSaved()||submittingWizard, options=$("wizard-options").querySelectorAll("input");
+  const review=$("wizard-form").querySelector('button[type="submit"]');
+  for(const control of [$("essentials"),$("ag-wizard-clear"),review,$("ag-wizard-count")]){
+    control.hidden=options.length===0;
+  }
   $("essentials").disabled=locked||options.length===0;
   $("ag-wizard-clear").disabled=locked||count===0;
-  $("wizard-form").querySelector('button[type="submit"]').disabled=locked||count===0;
+  review.disabled=locked||count===0;
 }
 function showWizardStep(step,focus=false){
   const saved=wizardSaved();wizardStep=saved?"review":step;
@@ -1545,7 +1549,7 @@ function renderWizard(modules){
   }
   const hasCatalog=modules.some(m=>m.installable);
   $("ag-wizard-refresh").hidden=hasCatalog;
-  if(!root.children.length)root.textContent=hasCatalog?"No optional apps to install.":"App catalog unavailable. Refresh or continue with core only.";
+  if(!root.children.length)root.textContent=hasCatalog?"No optional apps to install.":"App catalog unavailable.";
   if(wizardStep==="review"&&!submittingWizard){
     const available=new Set([...root.querySelectorAll("input")].map(i=>i.value));
     if(wizardReview.some(id=>!available.has(id))){

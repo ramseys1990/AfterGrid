@@ -124,6 +124,9 @@ def main():
                     page.locator("#ag-wizard-refresh").click()
                     expect(page.locator("#ag-wizard-refresh")).to_be_enabled()
                     expect(page.locator("#wizard-options")).to_contain_text("App catalog unavailable")
+                    for selector in ("#essentials","#ag-wizard-clear","#ag-wizard-count",'#wizard-form button[type="submit"]'):
+                        expect(page.locator(selector)).to_be_hidden()
+                    expect(page.locator("#skip-wizard")).to_be_visible()
                     shot("mobile-core-only-selection")
                     page.locator("#skip-wizard").click()
                     expect(page.locator("#ag-wizard-review-list")).to_contain_text("Core only")
