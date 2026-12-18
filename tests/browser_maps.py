@@ -137,7 +137,7 @@ def browser_maps():
             page.goto(BASE)
             expect(page.locator("#dashboard")).to_be_visible(timeout=30000)
 
-            expect(page.locator("#prep-navigation")).to_contain_text("Routing graph marker present",timeout=60000)
+            expect(page.locator("#prep-navigation")).to_contain_text("Route data marked as prepared",timeout=60000)
             expect(page.locator("#prep-communications")).to_contain_text("PACE plans")
             # Guest sees shared navigation only; presentation does not grant admin access.
             expect(page.locator("#ag-navigation")).to_be_visible()
@@ -173,7 +173,7 @@ def browser_maps():
             expect(page.locator('[data-ag-section="home"]')).to_have_attribute("aria-pressed","true")
             expect(page.locator("#preparedness")).to_be_visible()
             expect(page.locator("#catalog")).to_be_hidden()
-            expect(page.locator("#prep-navigation")).to_contain_text("Routing graph marker present",timeout=60000)
+            expect(page.locator("#prep-navigation")).to_contain_text("Route data marked as prepared",timeout=60000)
             expect(page.locator("#ag-launch-summary")).not_to_have_text("Not checked")
             capture(page,"native-mobile-household")
             page.locator('[data-ag-section="apps"]').click()
@@ -199,6 +199,7 @@ def browser_maps():
             page.locator('[data-ag-section="resources"]').click()
             expect(page.locator("#households")).to_be_visible()
             expect(page.locator("#household-editor")).to_be_hidden()
+            expect(page.locator("#ag-resource-tabs")).to_be_hidden()
             expect(page.locator('[data-ag-resource-tab="directory"]')).to_have_attribute("aria-pressed","true")
             expect(page.locator('[data-ag-resource-tab="inventory"]')).to_have_count(0)
             expect(page.locator('[data-ag-resource-tab="connections"]')).to_have_count(0)
@@ -363,6 +364,7 @@ def browser_maps():
             page.locator('[data-ag-section="all"]').click()
             expect(page.locator('#app-kiwix [data-ag-app-section="service"]')).to_be_visible()
             page.set_viewport_size({"width":390,"height":844})
+            page.locator("#ag-more").click()
             page.locator('[data-ag-section="activity"]').click()
             expect(page.locator("#jobs")).to_be_visible()
             expect(page.locator("#backup-manager")).to_be_hidden()
