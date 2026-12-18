@@ -1340,7 +1340,7 @@ def main():
                     expect(page.locator("#ag-applications")).to_be_visible()
                     expect(page.locator("#catalog article")).to_have_count(0)
                     expect(page.locator("#ag-catalog-count")).to_have_text("No accessible apps yet.")
-                    expect(page.locator(".ag-catalog-filters")).to_be_hidden()
+                    expect(page.locator("#ag-applications .ag-catalog-filters")).to_be_hidden()
                     expect(page.locator("#ag-catalog-refresh")).to_be_visible()
                     shot("household-empty-apps")
                     page.set_viewport_size({"width":1440,"height":900})
