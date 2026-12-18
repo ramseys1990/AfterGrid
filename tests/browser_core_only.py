@@ -1049,6 +1049,8 @@ def main():
                         shot("mobile-account-"+app)
                         page.locator("#mode").select_option("verify")
                         expect(page.locator("#password-confirm")).to_be_hidden()
+                        expect(page.locator("#guidance")).to_contain_text("Verification won’t change your password")
+                        expect(page.locator("#submit")).to_have_text("Verify account")
                         if app=="media":
                             page.locator("#mode").select_option("finish-setup")
                             expect(page.locator("#submit")).to_have_text("Finish interrupted setup")
