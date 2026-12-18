@@ -144,6 +144,12 @@ def main():
                     shot("mobile-core-only-overview")
                     page.set_viewport_size({"width":320,"height":640})
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==1
+                    labels=page.locator("#ag-navigation .ag-nav-label:visible")
+                    assert labels.evaluate_all("""nodes => nodes.length === 3 && nodes.every(node => {
+                        const range = document.createRange();
+                        range.selectNodeContents(node);
+                        return range.getClientRects().length === 1;
+                    })""")
                     shot("small-phone-home")
                     page.set_viewport_size({"width":390,"height":844})
                     more=page.locator("#ag-more")

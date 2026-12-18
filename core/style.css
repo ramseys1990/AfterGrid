@@ -442,6 +442,7 @@ button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-
   #ag-navigation #ag-more ~ button{grid-column:span 2}
 }
 @media(max-width:360px){
+  .ag-portal #ag-navigation{grid-template-columns:1fr 1fr 1.5fr 1fr}
   .ag-portal #preparedness-grid{grid-template-columns:1fr}
   #preparedness-grid article{min-height:0}
 }
