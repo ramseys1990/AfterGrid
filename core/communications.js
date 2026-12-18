@@ -34,10 +34,10 @@
       const m=modules.find(x=>x.id===id),card=document.createElement("article");
       add(card,"h3",m?.name||id);add(card,"p","Server: "+(m?.status||"unavailable"));
       if(m?.status==="running"&&m.shared&&m.lan_url){
-        if(id==="meshmonitor"){const link=add(card,"a","Open native MeshMonitor");link.href=m.lan_url;link.rel="noopener noreferrer";}
+        if(id==="meshmonitor"){const link=add(card,"a","Open MeshMonitor");link.href=m.lan_url;link.rel="noopener noreferrer";}
         else{const host=new URL(m.lan_url).hostname;add(card,"p",host+":8446 enrollment TLS · :8443 Marti mTLS · :8089 CoT mTLS");}
       }else add(card,"p","Not shared on LAN or not running. Manage from the portal.");
-      add(card,"small","Device connectivity: not measured here");$("services").append(card);
+      $("services").append(card);
     }
     for(const p of data.plans){
       const card=document.createElement("article");add(card,"h3",p.name);add(card,"p",p.scope||"Shared plan");
@@ -53,7 +53,7 @@
     for(const d of data.devices){
       const card=document.createElement("article");add(card,"h3",d.label);add(card,"p",[d.method,d.assigned,d.callsign].filter(Boolean).join(" · "));add(card,"p",d.notes);
       add(card,"small",d.checked?"Manually checked "+new Date(d.checked*1000).toLocaleString():"Not manually checked");
-      if(canEdit){button(card,"Edit",()=>edit("device",d));button(card,"Record manual check",async()=>{if(await confirmPortalAction("Confirm you have actually checked this device outside AfterGrid?")){await api("/api/admin/communications/checked",{id:d.id});await refresh();}});button(card,"Delete",()=>remove("device",d.id),"danger");}$("devices").append(card);
+      if(canEdit){button(card,"Edit",()=>edit("device",d));button(card,"Record manual check",async()=>{if(await confirmPortalAction("Have you checked this device? This saves the current time.")){await api("/api/admin/communications/checked",{id:d.id});await refresh();}});button(card,"Delete",()=>remove("device",d.id),"danger");}$("devices").append(card);
     }
     if(!data.plans.length)add($("plans"),"p","No shared PACE plans.");
     if(!data.devices.length)add($("devices"),"p","No registered devices.");

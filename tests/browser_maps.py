@@ -488,6 +488,12 @@ def browser_maps():
             expect(page.locator("#map canvas.maplibregl-canvas")).to_be_visible()
             capture(page,"native-desktop-map")
             assert 206 in range_responses,range_responses
+            page.locator("#route-start").click()
+            page.locator("#map canvas.maplibregl-canvas").click()
+            point=page.locator("#route-form [name=start]").input_value()
+            lon,lat=map(float,point.split(","))
+            assert -180 <= lon <= 180 and -90 <= lat <= 90,point
+            expect(page.locator("#coordinates")).to_have_text("Lon, lat: "+point)
             page.locator("#route-form [name=start]").fill("9.5209,47.1394")
             page.locator("#route-form [name=end]").fill("9.5238,47.1417")
             page.set_viewport_size({"width":390,"height":844})
