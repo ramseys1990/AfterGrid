@@ -142,6 +142,10 @@ def main():
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
                     shot("mobile-core-only-overview")
+                    page.set_viewport_size({"width":320,"height":640})
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==1
+                    shot("small-phone-home")
+                    page.set_viewport_size({"width":390,"height":844})
                     more=page.locator("#ag-more")
                     expect(more).to_be_visible()
                     expect(page.locator("#ag-navigation button:visible")).to_have_count(4)
