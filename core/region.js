@@ -483,5 +483,26 @@
   });
   // Local search is explicit; no WAN contact merely by opening Maps.
   draw();
-  fetch("/map-assets/land.geojson").then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{if(!Array.isArray(data.features))throw Error();land=data.features;draw();}).catch(()=>{document.getElementById("region-help").textContent="Local overview unavailable. Use numeric fields or presets; selection still works on the coordinate grid.";});
+  async function loadLand(){
+    try{
+      const response=await fetch("/map-assets/land.geojson");
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(!Array.isArray(data.features))throw Error();
+      land=data.features;
+      draw();
+    }catch{
+      document.getElementById("region-help").textContent="Local overview unavailable. Use numeric fields or presets; selection still works on the coordinate grid.";
+    }
+  }
+  if(typeof IntersectionObserver==="undefined"){
+    loadLand();
+  }else{
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return;
+      observer.disconnect();
+      loadLand();
+    });
+    observer.observe(canvas);
+  }
 })();

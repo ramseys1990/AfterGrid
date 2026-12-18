@@ -71,6 +71,14 @@ def main():
                               lambda route:route.fulfill(json={"type":"FeatureCollection","features":[]}))
                 page=context.new_page()
                 page.on("pageerror",lambda e:errors.append(str(e)))
+                def open_section(section):
+                    button=page.locator(f'[data-ag-section="{section}"]')
+                    more=page.locator("#ag-more")
+                    if more.is_visible() and not button.is_visible():
+                        more.click()
+                    button.click()
+                    expect(button).to_have_attribute("aria-pressed","true")
+
                 def shot(name):
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),name
                     page.screenshot(path=str(screenshots/(name+".png")),full_page=True,animations="disabled")
@@ -134,6 +142,19 @@ def main():
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
                     shot("mobile-core-only-overview")
+                    more=page.locator("#ag-more")
+                    expect(more).to_be_visible()
+                    expect(page.locator("#ag-navigation button:visible")).to_have_count(4)
+                    more.click()
+                    expect(page.locator('[data-ag-section="system"]')).to_be_visible()
+                    shot("mobile-more")
+                    page.keyboard.press("Escape")
+                    expect(more).to_be_focused()
+                    expect(more).to_have_attribute("aria-expanded","false")
+                    page.locator("#ag-search-open").click()
+                    page.locator("#ag-search-query").fill("maps")
+                    expect(page.locator("#ag-search-results button").first).to_contain_text("Maps and route planner")
+                    page.keyboard.press("Escape")
                     # New installations use the existing region picker, including setup.
                     fresh=context.new_page()
                     fresh.on("pageerror",lambda exc:errors.append(str(exc)))
@@ -253,7 +274,7 @@ def main():
                     page.route("**/api/admin/marketplace/content/refresh",content_fixture)
                     page.route("**/api/admin/marketplace", marketplace_fixture)
                     page.route("**/api/admin/marketplace/refresh", marketplace_fixture)
-                    page.locator('[data-ag-section="marketplace"]').click()
+                    open_section("marketplace")
                     expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     expect(page.locator("#marketplace-status")).to_contain_text("Saved catalog")
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
@@ -363,7 +384,7 @@ def main():
                         "status":"planned","admin_only":True}
                     page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed,planned_tailscale]))
                     page.locator('[data-ag-section="apps"]').click()
-                    page.locator('[data-ag-section="marketplace"]').click()
+                    open_section("marketplace")
                     page.locator("#marketplace-search").fill("")
                     page.locator("#marketplace-category").select_option("application")
                     expect(page.locator("#marketplace-list")).to_contain_text("Reviewed fixture app")
@@ -389,7 +410,7 @@ def main():
                     tailscale["status"]="not installed"
                     page.route("**/api/modules",lambda route:route.fulfill(json=[tailscale]))
                     page.route("**/api/admin/tailscale/status",tailscale_connection)
-                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    open_section("marketplace")
                     page.locator("#marketplace-category").select_option("application")
                     listing=page.locator("#marketplace-list")
                     expect(listing).to_contain_text("Tailscale")
@@ -398,7 +419,7 @@ def main():
                     expect(page.locator("#app-tailscale").get_by_role("button",name="install",exact=True)).to_be_visible()
                     assert not connection_calls
                     tailscale["status"]="running"
-                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    open_section("marketplace")
                     listing.get_by_role("button",name="Manage Tailscale").click()
                     card=page.locator("#app-tailscale")
                     expect(card).to_be_visible()
@@ -479,7 +500,7 @@ def main():
                     page.unroute("**/api/admin/tailscale/route/*")
                     page.unroute("**/api/admin/tailscale/status")
                     page.unroute("**/api/modules")
-                    page.locator('[data-ag-section="marketplace"]').click()
+                    open_section("marketplace")
                     page.locator("#marketplace-category").select_option("")
 
 
@@ -701,7 +722,7 @@ def main():
                     page.unroute("**/api/admin/routing-data")
                     page.set_viewport_size({"width":390,"height":844})
 
-                    page.locator('[data-ag-section="system"]').click()
+                    open_section("system")
                     page.locator('[data-ag-system-tab="health"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
@@ -792,7 +813,7 @@ def main():
                     assert primary.evaluate("e => getComputedStyle(e).backgroundColor") != secondary.evaluate("e => getComputedStyle(e).backgroundColor")
                     assert secondary.evaluate("e => getComputedStyle(e).textTransform") == "none"
                     shot("mobile-central-updates")
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     page.locator("#ag-update-notices summary").click()
                     expect(page.locator("#ag-update-notice-release")).to_contain_text("Not yet approved")
@@ -932,7 +953,7 @@ def main():
                             "release_versions":{release:"1.1.0"},"installed_version":"1.0.0",
                             "phase":"idle","maintenance_active":False,**auto_state})
                     page.route("**/api/admin/core-update/status",automatic_status)
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator("#ag-update-notice-core")).to_contain_text("Preparing reviewed update",timeout=15000)
                     failed_notice={"notification_id":"f"*64,"notification_time":1796160000,
@@ -973,7 +994,7 @@ def main():
                     # Retained receipts still populate the feed after cleanup.
                     auto_state.update(prepare_state=None,apply_state=None,outcome=None,phase="idle",maintenance_active=False,
                                       notifications=[success_notice,{"notification_id":"c"*64,"notification_time":1796160000,"outcome":"rolled_back"}])
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator('[data-notification-id="'+"d"*64+'"]')).to_contain_text("AfterGrid update installed")
                     expect(page.locator('[data-notification-id="'+"c"*64+'"]')).to_contain_text("The update was not installed",timeout=20000)
@@ -1218,12 +1239,13 @@ def main():
                     expect(page.locator("#theme-message")).to_have_text("Theme removed.")
                     expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
                     page.goto(BASE)
-                    expect(page.locator('[data-ag-section="system"]')).to_be_visible(timeout=20000)
+                    expect(page.locator("#ag-navigation")).to_be_visible(timeout=20000)
+                    open_section("system")
                     job = {"id": 1, "module": "kiwix", "action": "install", "state": "failed",
                            "stage": "Initial failure", "log": "Original log", "total": 2, "completed": 1,
                            "created": 1780000000, "notification_id": "e"*64}
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[job]))
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     feed=page.locator("#ag-notification-list")
                     expect(feed).to_contain_text("Initial failure")
@@ -1234,7 +1256,7 @@ def main():
                     expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
                     assert "e"*64 in page.evaluate("JSON.parse(localStorage.getItem('aftergrid-notification-read-v1'))")
                     page.reload()
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(feed).to_contain_text("Initial failure")
                     expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
@@ -1265,7 +1287,7 @@ def main():
                     page.route("**/api/admin/maps", lambda route: route.fulfill(json={
                         "state":"failed","detail":"Map fixture failed","notification_id":"a"*64,
                         "notification_time":1780000001,"files":[],"free_bytes":1000}))
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator("#ag-notification-list")).to_contain_text("Map fixture failed")
                     expect(page.locator("#ag-notification-status")).to_contain_text("job history")
@@ -1386,7 +1408,7 @@ def main():
                     page.locator("#ag-appearance summary").click()
                     page.locator("#ag-appearance-reset").click()
                     page.keyboard.press("Escape")
-                    page.locator('[data-ag-section="all"]').click()
+                    open_section("all")
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
                     for width,height,label in ((390,844,"mobile"),(768,1024,"tablet"),(1440,900,"desktop")):
@@ -1414,7 +1436,7 @@ def main():
                     page.emulate_media(color_scheme="light")
                     expect(page.locator("html")).to_have_attribute("data-ag-mode", "light")
                     page.keyboard.press("Escape")
-                    search = page.get_by_role("button", name="Search portal pages")
+                    search = page.get_by_role("button", name="Search pages and apps")
                     search.focus()
                     page.keyboard.press("Enter")
                     expect(page.locator("#ag-search-query")).to_be_focused()
