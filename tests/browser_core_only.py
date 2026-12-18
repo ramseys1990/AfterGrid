@@ -1000,7 +1000,14 @@ def main():
                     expect(page.locator("#core-update-log-text")).to_have_value(re.compile("Update failed.*ran out of storage space"))
                     expect(page.locator("#core-update-log-copy")).to_be_enabled()
                     page.locator("#core-update-log-current").click()
+                    expect(page.locator("#core-update-log-text")).to_be_focused()
                     expect(page.locator("#core-update-result")).to_contain_text("Update preparation failed")
+                    expect(page.locator("#core-update-help")).to_be_visible()
+                    with page.expect_popup() as guide:
+                        page.locator("#core-update-help").click()
+                    expect(guide.value.locator("#update-troubleshooting")).to_be_visible()
+                    guide.value.close()
+                    shot("update-failure-help")
                     expect(install).to_be_hidden()
                     # A local read error is not an update failure. Reconnect without retrying a mutation.
                     page.unroute("**/api/admin/core-update/status")
@@ -1016,6 +1023,7 @@ def main():
                     auto_state.update(status_available=True,prepare_state="finished",apply_state="finished",outcome="promoted",installed_version="1.1.0",phase="sealed",maintenance_active=True,notifications=[success_notice])
                     page.route("**/api/admin/core-update/status",automatic_status)
                     expect(page.locator("#core-update-result")).to_contain_text("Reviewed update installed",timeout=20000)
+                    expect(page.locator("#core-update-help")).to_be_hidden()
                     expect(page.locator("#version")).to_have_text("1.1.0")
                     # Retained receipts still populate the feed after cleanup.
                     auto_state.update(prepare_state=None,apply_state=None,outcome=None,phase="idle",maintenance_active=False,

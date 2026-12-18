@@ -407,7 +407,7 @@ async function refresh(){
   $("version").textContent=status.version;
   $("admin").hidden=!status.admin;
   $("wizard").hidden=!(status.admin && status.selection_pending);
-  if(!status.admin){resetNotificationFeed();renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;coreStatusWatch=false;coreStatusError=null;currentCoreLog=[];selectedCoreLog=null;$("core-update-log").open=false;renderCoreLog();pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
+  if(!status.admin){resetNotificationFeed();renderModuleUpdateDashboard([]);closeCoreUpdateChoice();reviewedUpdate=null;coreStatusWatch=false;coreStatusError=null;currentCoreLog=[];selectedCoreLog=null;$("core-update-log").open=false;renderCoreLog();pollStatus.hidden=true;pollStatus.textContent="";$("core-update-result").textContent="Not checked.";$("core-update-help").hidden=true;$("core-release-status").textContent="";$("core-release-notes").hidden=true;$("core-release-notes-text").textContent="";$("backup-health-result").replaceChildren();$("kopia-repository-result").textContent="";$("kopia-initialize").disabled=true;$("backup-policy-source").replaceChildren();$("backup-policy-source").disabled=true;$("backup-policy-check").disabled=true;$("backup-policy-result").replaceChildren();$("backup-retention-controls").replaceChildren();$("backup-schedule-source").replaceChildren();$("backup-schedule-source").disabled=true;$("backup-schedule-interval").disabled=true;$("backup-schedule-enable").disabled=true;$("backup-schedule-disable").disabled=true;$("backup-protected-create").disabled=true;$("backup-schedule-result").replaceChildren();$("backup-core-result").replaceChildren();pending.clear();jobSignature="";jobRenderSignature="";installationRenderSignature="";downloadRenderSignature="";$("jobs").replaceChildren();$("installation-summary").replaceChildren();$("local-inventory").replaceChildren();$("content-results").replaceChildren();$("downloads").replaceChildren();$("map-status").replaceChildren();$("map-download").hidden=true;$("routing-status").replaceChildren();$("routing-graph-controls").replaceChildren();$("routing-download").hidden=true;$("content-message").textContent="";}
   view(status.setup_required?"setup":"dashboard");
   if(!status.setup_required){
     if(status.admin){
@@ -666,13 +666,13 @@ async function renderModules(){
         else if(mod.share_available&&mod.status==="running")actions.push("share");
         const controls=document.createElement("div");controls.className="controls";const removalControls=document.createElement("div");removalControls.className="controls";
         for(const action of actions){
-          const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action;b.addEventListener("click",async()=>{
+          const b=document.createElement("button");b.textContent=action==="share"?"Share on LAN":action==="unshare"?"Return to local-only":action==="uninstall"?"Uninstall":action;b.addEventListener("click",async()=>{
             if(action==="share"){
               const warning=mod.id==="homebox"?"Confirm you created your Homebox account. Sharing closes public registration.":mod.id==="grocy"?"Confirm you changed Grocy's default administrator password.":mod.id==="meshmonitor"?"MeshMonitor has a generated administrator password and disables anonymous access. Save the initial credentials (or use your existing native password), then sign in after sharing. Review native users and permissions before adding radios.":mod.id==="tak"?"Confirm native administrator enrollment and secure storage of the CA and credentials. Only authenticated TLS endpoints will be shared.":mod.id==="kolibri"?"Confirm Kolibri facility and administrator setup is complete and learner permissions are configured.":mod.id==="media"?"Confirm Jellyfin setup is complete, administrator password is set, remote access is disabled and local library permissions are configured.":mod.id==="notes"?"Confirm DokuWiki native setup is complete, ACLs are enabled, Closed Wiki is selected, public registration is disabled and users have appropriate access.":mod.community_review?"This reviewed application has no native account. Anyone on the trusted LAN can open it.":"Kopia uses its generated native administrator password. Keep it private.";
               if(!await confirmPortalAction(warning+" "+(mod.lan_dns?"Confirm local DNS is configured. ":"")+(mod.id==="tak"?"Continue only on a trusted LAN?":"LAN HTTP is unencrypted. Continue only on a trusted LAN?")))return;
             }
-            if(action==="unshare"&&!await confirmPortalAction("Return to loopback-only access? This recreates and starts the application while keeping its data."))return;
-            if(action==="uninstall"&&!await confirmPortalAction("Remove this application's containers? Its data will be retained."))return;
+            if(action==="unshare"&&!await confirmPortalAction("Restart "+mod.name+" for local access only? Other devices will lose access. App data will be kept.","Return to local-only",b))return;
+            if(action==="uninstall"&&!await confirmPortalAction("Uninstall "+mod.name+"? Its data will stay on this server.","Uninstall",b))return;
             b.disabled=true;error("");
             try{
               if(action==="install")await installApplication(mod.id);
@@ -683,7 +683,7 @@ async function renderModules(){
           });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:controls).append(b);
         }
         service.append(controls);
-        if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Remove application containers only. Existing application data is retained.";advanced.append(warning,removalControls);}else advanced.remove();
+        if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Uninstalling keeps your app data on this server.";advanced.append(warning,removalControls);}else advanced.remove();
       }
       for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
       $("catalog").append(card);
@@ -897,7 +897,10 @@ function renderCoreLog(){
   const lines=(Array.isArray(rows)?rows:[]).filter(row=>row&&Number.isSafeInteger(row.time)&&row.time>0&&Object.hasOwn(coreLogLabels,row.step)).map(row=>
     new Date(row.time*1000).toLocaleString()+"  "+coreLogLabels[row.step]+(Object.hasOwn(coreFailureMessages,row.reason)?" — "+coreFailureMessages[row.reason]:""));
   const field=$("core-update-log-text"),value=lines.join("\n");
-  if(field.value!==value)field.value=value;
+  if(field.value!==value){
+    field.value=value;
+    $("core-update-log-message").textContent="";
+  }
   $("core-update-log-title").textContent=selectedCoreLog===null?"Current update":selectedCoreLogTitle;
   $("core-update-log-copy").disabled=!lines.length;
   $("core-update-log-current").hidden=selectedCoreLog===null;
@@ -919,7 +922,12 @@ function showCoreLog(item){
   $("core-update-log").scrollIntoView({block:"nearest"});
   $("core-update-log-text").focus({preventScroll:true});
 }
-$("core-update-log-current").addEventListener("click",()=>{selectedCoreLog=null;$("core-update-log-message").textContent="";renderCoreLog();});
+$("core-update-log-current").addEventListener("click",()=>{
+  selectedCoreLog=null;
+  $("core-update-log-message").textContent="";
+  renderCoreLog();
+  $("core-update-log-text").focus();
+});
 $("core-update-log-copy").addEventListener("click",async()=>{
   const field=$("core-update-log-text");
   if(!status?.admin||!field.value)return;
@@ -1002,21 +1010,23 @@ async function readCoreUpdateStatus(automatic){
       :r.outcome==="promoted"?"Reviewed update installed. Finish maintenance to resume administration."
       :r.outcome==="rolled_back"?"Previous version restored. Finish maintenance after reviewing the outcome."
       :r.prepare_state==="running"?"Preparing reviewed update… Status updates automatically."
-      :r.prepare_state==="failed"?"Update preparation failed. Do not retry; the prepared release was not confirmed."
-      :r.apply_state==="failed"?"Update installation failed. Do not retry; inspect the retained update state."
-      :r.outcome==="requires_inspection"?"Update outcome needs inspection. Do not retry."
+      :r.prepare_state==="failed"?"Update preparation failed. Do not retry. Review the update log."
+      :r.apply_state==="failed"?"Update installation failed. Do not retry. Review the update log."
+      :r.outcome==="requires_inspection"?"Update outcome unknown. Do not retry. Review the update log."
       :r.phase==="sealed"&&r.candidate?"Protected recovery inventory sealed. Review and install the prepared update."
       :r.maintenance_active?"Recovery maintenance is active. Finish or inspect the current capture."
       :r.candidate?"Update ready. Select Install update to continue."
       :r.activation_enabled?(releases.length?"Choose a version to install.":"No versioned update is available from this installed updater."):"No approved core update is available. Your applications remain independently managed.";
     const reason=coreFailureMessage(r);
+    const needsReview=r.host_reconciliation_required||r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection";
+    $("core-update-help").hidden=!needsReview;
     const shown=reason?message+" "+reason:coreStatusError?.message||message;
     if(result.textContent!==shown)result.textContent=shown;
     const changed=!updateNotices.core?.startsWith(shown+" · Checked ");
     setUpdateNotice("core",shown);
-    if(changed&&(terminal||r.host_reconciliation_required||r.prepare_state==="failed"||r.apply_state==="failed"||r.outcome==="requires_inspection"))$("ag-update-notices").open=true;
+    if(changed&&(terminal||needsReview))$("ag-update-notices").open=true;
     setNotificationSource("updates",Array.isArray(r.notifications)?r.notifications:[]);
-  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){coreStatusWatch=true;result.textContent="Core update status unavailable. Reconnecting automatically; do not retry a possibly submitted update.";if(!updateNotices.core)setUpdateNotice("core",result.textContent);}}
+  }catch(e){reviewedUpdate=null;$("core-update-controls").hidden=true;if(status?.admin){coreStatusWatch=true;$("core-update-help").hidden=false;result.textContent="Core update status unavailable. Reconnecting automatically; do not retry a possibly submitted update.";if(!updateNotices.core)setUpdateNotice("core",result.textContent);}}
   finally{button.disabled=coreUpdateBusy;}
 }
 $("core-update-refresh").addEventListener("click",()=>refreshCoreUpdate());
@@ -1404,7 +1414,7 @@ $("backup-manifest-download").addEventListener("click",async()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
     const link=document.createElement("a");link.href=url;link.download="aftergrid-recovery-inventory-"+result.manifest_job+".json";link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
-    root.textContent="Inventory from job "+result.manifest_job+": "+result.records.filter(x=>x.repository_status==="present").length+" of "+result.records.length+" reviewed sources present at generation. Keep it off-server; not a complete recovery package.";
+    root.textContent="Inventory "+result.manifest_job+" listed "+result.records.filter(x=>x.repository_status==="present").length+" of "+result.records.length+" sources as present when generated. Save the file off this server. It contains records only.";
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
