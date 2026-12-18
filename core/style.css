@@ -446,3 +446,17 @@ button.ag-action-danger{background:var(--ag-panel);color:var(--ag-error);border-
   .ag-portal #preparedness-grid{grid-template-columns:1fr}
   #preparedness-grid article{min-height:0}
 }
+
+#ag-all-sections{margin-top:16px;min-height:44px}
+#ag-all-sections[aria-pressed=true]{border-color:var(--ag-accent)}
+#preparedness:not(:has(#ag-dashboard-customize[open])) .ag-auto-layout .ag-empty:not(:has(.ag-launch-link)){display:none}
+.ag-portal .ag-overview-heading{padding:12px 16px}
+.ag-portal .ag-overview-heading h1{font-size:clamp(1.25rem,2vw,1.65rem)}
+.ag-local-note::before{content:"";display:inline-block;width:.5em;height:.5em;margin-right:.45em;background:var(--ag-accent);border-radius:50%}
+@media(min-width:851px){
+  #preparedness:not(:has(#ag-dashboard-customize[open])) #preparedness-grid.ag-auto-layout:has([data-ag-tile="knowledge"].ag-empty):has([data-ag-tile="learning"].ag-empty):not(:has(#prep-knowledge-apps a)){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:850px){
+  .ag-portal #ag-navigation:not(:has(#ag-more)){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ag-portal .ag-overview-heading{padding:10px}
+}

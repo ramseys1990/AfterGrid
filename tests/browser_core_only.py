@@ -146,6 +146,9 @@ def main():
                     expect(page.locator(".ag-comms-short")).to_be_visible()
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
+                    expect(page.locator("#ag-navigation [data-ag-section=all]")).to_have_count(0)
+                    expect(page.locator("#ag-all-sections")).to_be_visible()
+                    expect(page.locator('#preparedness-grid article:visible')).to_have_count(4)
                     shot("mobile-core-only-overview")
                     page.set_viewport_size({"width":320,"height":640})
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==1
@@ -1395,7 +1398,8 @@ def main():
                     expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
-                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
+                    expect(page.locator('#preparedness-grid article:visible')).to_have_count(4)
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                     expect(page.locator(".ag-comms-long")).to_be_visible()
                     expect(page.locator(".ag-comms-short")).to_be_hidden()
                     modules = [
@@ -1415,6 +1419,8 @@ def main():
                     favorite.click()
                     expect(favorite).to_have_attribute("aria-pressed", "true")
                     page.locator('[data-ag-section="home"]').click()
+                    expect(page.locator('[data-ag-tile="knowledge"]')).to_be_visible()
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
                     shortcut = page.locator("#ag-favorites").get_by_role("link", name="Offline library")
                     expect(shortcut).to_have_attribute("href", "http://127.0.0.1:8081/")
                     page.reload()

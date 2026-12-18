@@ -13,7 +13,7 @@ const portalSections=[
   ["system","System","Updates and backup"],
   ["activity","Activity","Installation and activity"],
   ["setup","Setup","Optional application setup"],
-  ["all","All","All accessible sections"]
+  ["all","All sections","Combined view"]
 ];
 let portalSelection=null,portalRole=null,portalModules=[],resourceSelection=null;
 const resourceSections=[["library","Library",true],["maps","Offline Maps",true],["routing","Routing",true],["downloads","Downloads",true],["directory","Households",false],["inventory","Live inventory",true],["connections","Connections",true],["all","All",false]];
@@ -186,10 +186,12 @@ const dashboardLayoutKey="aftergrid-dashboard-layout-v1";
 const dashboardCards=new Map([...$("preparedness-grid").querySelectorAll("[data-ag-tile]")].map(card=>[card.dataset.agTile,card]));
 const dashboardTitles={knowledge:"Knowledge",navigation:"Maps",communications:"Communications",resources:"Supplies",learning:"Learning & notes",apps:"Applications"};
 const dashboardDefault=[...dashboardCards.keys()];
+let customLayout=false;
 let dashboardOrder=[...dashboardDefault],dashboardHidden=new Set();
 try{
   const saved=JSON.parse(localStorage.getItem(dashboardLayoutKey));
   if(saved&&Array.isArray(saved.order)&&Array.isArray(saved.hidden)){
+    customLayout=saved.custom!==false;
     dashboardOrder=[...new Set(saved.order.filter(id=>dashboardCards.has(id))),...dashboardDefault.filter(id=>!saved.order.includes(id))];
     dashboardHidden=new Set(saved.hidden.filter(id=>dashboardCards.has(id)));
     if(dashboardHidden.size===dashboardCards.size)dashboardHidden.clear();
@@ -197,6 +199,7 @@ try{
 }catch{}
 const dashboardRows=new Map();
 function applyDashboardLayout(){
+  $("preparedness-grid").classList.toggle("ag-auto-layout",!customLayout);
   for(const id of dashboardOrder){
     const card=dashboardCards.get(id),row=dashboardRows.get(id);
     card.hidden=dashboardHidden.has(id);
@@ -212,7 +215,7 @@ function applyDashboardLayout(){
 }
 function saveDashboardLayout(message){
   try{
-    localStorage.setItem(dashboardLayoutKey,JSON.stringify({order:dashboardOrder,hidden:[...dashboardHidden]}));
+    localStorage.setItem(dashboardLayoutKey,JSON.stringify({order:dashboardOrder,hidden:[...dashboardHidden],custom:customLayout}));
     $("ag-dashboard-feedback").textContent=message;
   }catch{
     $("ag-dashboard-feedback").textContent=message+" Browser storage is unavailable; changes may not survive reload.";
@@ -223,6 +226,7 @@ for(const id of dashboardDefault){
   row.className="ag-dashboard-option";row.dataset.agDashboardOption=id;
   label.className="ag-check-row";check.type="checkbox";label.append(check,document.createTextNode(title));row.append(label);
   check.addEventListener("change",()=>{
+    customLayout=true;
     if(check.checked)dashboardHidden.delete(id);
     else if(dashboardHidden.size<dashboardCards.size-1)dashboardHidden.add(id);
     applyDashboardLayout();
@@ -238,6 +242,7 @@ for(const id of dashboardDefault){
     button.addEventListener("click",()=>{
       const index=dashboardOrder.indexOf(id),next=index+delta;
       if(next<0||next>=dashboardOrder.length)return;
+      customLayout=true;
       [dashboardOrder[index],dashboardOrder[next]]=[dashboardOrder[next],dashboardOrder[index]];
       applyDashboardLayout();
       (button.disabled?row.querySelector("button:not(:disabled)"):button)?.focus({preventScroll:true});
@@ -249,7 +254,7 @@ for(const id of dashboardDefault){
 }
 applyDashboardLayout();
 $("ag-dashboard-reset").addEventListener("click",()=>{
-  dashboardOrder=[...dashboardDefault];dashboardHidden.clear();applyDashboardLayout();
+  customLayout=false;dashboardOrder=[...dashboardDefault];dashboardHidden.clear();applyDashboardLayout();
   saveDashboardLayout("Default layout restored.");
 });
 $("ag-dashboard-done").addEventListener("click",()=>{
@@ -326,6 +331,7 @@ const portalAvailable=(admin,pending)=>portalSections.filter(([id])=>!["system",
 function portalDefault(){
   return status?.admin&&status.selection_pending?"setup":"home";
 }
+$("ag-all-sections").addEventListener("click",()=>selectPortalSection("all",true));
 function closeMore(){
   $("ag-more")?.setAttribute("aria-expanded","false");
 }
@@ -344,7 +350,9 @@ function selectPortalSection(id,moveFocus=false,keepApplication=false){
 
   const allowed=portalAvailable(!!status?.admin,!!status?.selection_pending);
   if(!allowed.some(([key])=>key===id))id=portalDefault();
+  if(id!==portalSelection)nextPanelCheck=0;
   portalSelection=id;
+  $("ag-all-sections").setAttribute("aria-pressed",String(id==="all"));
   const adminOnly=new Set(["system","activity","setup","marketplace"]);
   for(const node of $("dashboard").querySelectorAll("[data-ag-group]")){
     const group=node.dataset.agGroup;
@@ -374,6 +382,7 @@ function syncPortal(name){
   if(nav.dataset.signature!==signature){
     nav.dataset.signature=signature;nav.replaceChildren();
     for(const [id,label,description] of allowed){
+      if(id==="all")continue;
       if(id==="marketplace"){
         const more=document.createElement("button");
         more.type="button";more.id="ag-more";
@@ -395,6 +404,7 @@ window.addEventListener("hashchange",()=>{if(!$("dashboard").hidden){const secti
 function view(name){ if(name!=="dashboard"){clearRevealedCredentials();window.dispatchEvent(new CustomEvent("aftergrid-marketplace-view",{detail:{admin:false,active:false,restricted:true}}));}for(const id of ["setup","login","dashboard"]) $(id).hidden=id!==name; syncPortal(name); }
 async function api(path,body){
   const response=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(body!==undefined)nextPanelCheck=0;
   const result=await response.json();
   if(!response.ok) throw Error(typeof result.detail==="string"?result.detail:"Request failed");
   return result;
@@ -1477,6 +1487,7 @@ function renderPreparednessApps(modules){
   const count=modules.filter(launchable).length;
   const available=modules.some(m=>m.installable);
   $("ag-launch-summary").textContent=available?count+" accessible app"+(count===1?"":"s"):"App status unavailable";
+  dashboardCards.get("learning").classList.toggle("ag-empty",!$("prep-learning-apps").childElementCount);
   $("ag-learning-state").textContent=!available?"App status unavailable":$("prep-learning-apps").children.length?$("prep-learning-apps").children.length+" accessible":"No accessible apps";
 }
 async function refreshPreparedness(){
@@ -1485,12 +1496,14 @@ async function refreshPreparedness(){
   try{
     const data=await api("/api/preparedness");
     const k=data.knowledge,n=data.navigation,c=data.communications,r=data.resources;
+    dashboardCards.get("knowledge").classList.toggle("ag-empty",!!k&&!k.indexed&&!k.unindexed);
     $("prep-knowledge").textContent=k?k.indexed+" indexed"+(k.unindexed?" · "+k.unindexed+" unindexed":""):"Library unavailable";
     $("prep-navigation").textContent=n?n.map_archives+(n.map_archives===1?" offline map":" offline maps")+" · "+(n.routing_graph_prepared?"Route data marked as prepared":"No prepared route data"):"Map status unavailable";
     $("prep-communications").textContent=c?c.pace_plans+" PACE plans · "+c.device_records+" devices":"Records unavailable";
     $("prep-resources").textContent=r?r.households+" households · "+r.mapped_locations+" locations":"Directory unavailable";
     $("preparedness-message").textContent="";
   }catch(e){
+    dashboardCards.get("knowledge").classList.remove("ag-empty");
     for(const id of ["knowledge","navigation","communications","resources"])$("prep-"+id).textContent="Not checked.";
     $("preparedness-message").textContent=e.message;
   }finally{button.disabled=false;}
@@ -1992,8 +2005,16 @@ function renderNotifications(){
 }
 $("ag-notification-read-all").addEventListener("click",()=>{if(status?.admin)markNotificationRead(notificationItems().map(x=>x.id));});
 
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)maybeRefreshCoreUpdate(true);});
-let polling=false;
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden){nextPanelCheck=0;maybeRefreshCoreUpdate(true);}
+});
+let polling=false,nextPanelCheck=0;
+function needsFrequentChecks(){
+  if(!pollStatus.hidden||coreStatusWatch||pending.size)return true;
+  if(["activity","all"].includes(portalSelection))return true;
+  return ["maps","routing","downloads"].some(source=>notificationSources[source]?.some(row=>
+    ["running","queued","downloading","verifying","estimating","preparing","building"].includes(row?.state)));
+}
 const pollStatus=document.createElement("p");
 pollStatus.id="ag-poll-status";
 pollStatus.className="ag-refresh-notice";
@@ -2003,8 +2024,11 @@ $("error").after(pollStatus);
 const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
 setInterval(async()=>{
   if(document.hidden||polling||!status?.admin||$("dashboard").hidden||document.getElementById("ag-action-confirmation")?.open)return;
-  polling=true;
   maybeRefreshCoreUpdate();
+  const now=Date.now();
+  if(now<nextPanelCheck&&!needsFrequentChecks())return;
+  nextPanelCheck=now+30000;
+  polling=true;
   const failures=[];
   try{
     for(const [label,refreshPanel] of [
