@@ -107,6 +107,8 @@ def main():
                     expect(page.locator("#help-empty")).to_be_visible()
                     page.locator("#help-search").fill("")
                     page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator("#maps-guide")).to_contain_text("Resources > Offline Maps")
+                    expect(page.locator("#setup-guide")).to_contain_text("Continue without apps")
                     shot("desktop-offline-help")
                     page.set_viewport_size({"width":390,"height":844})
                     page.get_by_role("link",name="AfterGrid home").click()
@@ -1037,6 +1039,22 @@ def main():
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
                     page.set_viewport_size({"width":390,"height":844})
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
+                    # Exercise account forms without creating or changing credentials.
+                    for app in ("homebox","grocy","media","kolibri","notes"):
+                        page.goto(BASE+"/native-setup/"+app)
+                        check_tool_header("Account setup")
+                        expect(page.locator("#back-to-app")).to_have_attribute("href","/#app-"+app)
+                        expect(page.locator("#password-confirm")).to_be_visible()
+                        expect(page.locator("#confirmed")).not_to_be_checked()
+                        shot("mobile-account-"+app)
+                        page.locator("#mode").select_option("verify")
+                        expect(page.locator("#password-confirm")).to_be_hidden()
+                        if app=="media":
+                            page.locator("#mode").select_option("finish-setup")
+                            expect(page.locator("#submit")).to_have_text("Finish interrupted setup")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        shot("desktop-account-"+app)
+                        page.set_viewport_size({"width":390,"height":844})
                     # Custom appearance must survive unrelated preference changes.
                     import json
                     page.goto(BASE+"/contribute")
