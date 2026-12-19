@@ -2122,12 +2122,12 @@ function renderDirectory(){
     const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p"),ref=document.createElement("small");
     title.textContent=l.label+" · "+l.module;
     detail.textContent="Ownership: "+(l.owner_name||"Shared / unassigned")+" · Stored at: "+(l.storage_name||"Shared / unassigned");
-    ref.textContent="Native location ID: "+l.native_id;card.append(title,detail,ref);
+    ref.textContent="Location ID: "+l.native_id;card.append(title,detail,ref);
     if(admin){
       directoryButton(card,"Edit reference",()=>{const form=$("location-form");for(const key of ["id","module","native_id","label","owner_id","storage_id"])form.elements[key].value=l[key]??"";form.elements.label.focus();});
       const report=document.createElement("div");
       directoryButton(card,"Live inventory",async()=>{
-        report.textContent="Reading native inventory…";
+        report.textContent="Checking inventory…";
         try{
           const r=await api("/api/admin/inventory/report/"+l.id);
           report.replaceChildren();
@@ -2137,7 +2137,7 @@ function renderDirectory(){
         }catch(e){report.textContent=e.message;}
       });
       card.append(report);
-      directoryButton(card,"Remove reference",async()=>{if(await confirmPortalAction("Remove this AfterGrid reference only? Native inventory is not changed."))await changeDirectory("/locations/delete",{id:l.id});});
+      directoryButton(card,"Remove reference",async()=>{if(await confirmPortalAction("Remove this AfterGrid reference only? Items in the inventory app will stay in place."))await changeDirectory("/locations/delete",{id:l.id});});
     }
     locations.append(card);
   }
@@ -2163,6 +2163,8 @@ function clearOverview(){
   overviewGeneration++;
   overviewOffset=0;overviewNext=null;
   $("inventory-overview-results").replaceChildren();
+  $("inventory-overview-pages").hidden=true;
+  $("inventory-overview-status").hidden=true;
   $("inventory-overview-prev").disabled=true;
   $("inventory-overview-next").disabled=true;
   $("inventory-overview-form").querySelector("button").disabled=false;
@@ -2174,13 +2176,17 @@ async function loadOverview(offset){
   const household=$("inventory-overview-household").value;
   const q=new URLSearchParams({basis:$("inventory-overview-basis").value,offset:String(offset)});
   if(household!=="")q.set("household",household);
-  root.textContent="Reading native inventory…";
+  const notice=$("inventory-overview-status");
+  notice.hidden=false;
+  notice.textContent="Checking inventory…";
   form.querySelector("button").disabled=true;
   $("inventory-overview-prev").disabled=true;$("inventory-overview-next").disabled=true;
   try{
     const result=await api("/api/admin/inventory/overview?"+q);
     if(generation!==overviewGeneration||!status?.admin)return;
+    notice.hidden=true;
     overviewOffset=result.offset;overviewNext=result.next_offset;
+    $("inventory-overview-pages").hidden=overviewOffset===0&&overviewNext===null;
     root.replaceChildren();
     const summary=document.createElement("p");
     summary.textContent=result.locations.length?
@@ -2208,7 +2214,13 @@ async function loadOverview(offset){
     }
     $("inventory-overview-prev").disabled=offset===0;
     $("inventory-overview-next").disabled=overviewNext===null;
-  }catch(e){if(generation===overviewGeneration&&status?.admin){root.textContent=e.message;$("inventory-overview-prev").disabled=overviewOffset===0;}}
+  }catch(e){
+    if(generation!==overviewGeneration||!status?.admin)return;
+    notice.hidden=false;
+    notice.textContent=(root.childElementCount?"Showing previous results. ":"")+e.message;
+    $("inventory-overview-prev").disabled=overviewOffset===0;
+    $("inventory-overview-next").disabled=overviewNext===null;
+  }
   finally{if(generation===overviewGeneration)form.querySelector("button").disabled=false;}
 }
 $("inventory-overview-form").addEventListener("submit",event=>{event.preventDefault();loadOverview(0);});
@@ -2244,7 +2256,7 @@ async function refreshInventoryConnections(){
     if(connected){
       directoryButton(row,"Discover locations",async()=>showNativeLocations(module,(await api("/api/admin/inventory/locations/"+module)).locations));
       directoryButton(row,"Disconnect",async()=>{
-        if(!await confirmPortalAction("Forget the saved API key? Native inventory and location mappings remain unchanged."))return;
+        if(!await confirmPortalAction("Forget the saved API key? Your inventory and linked locations will stay in place."))return;
         await api("/api/admin/inventory/disconnect",{module});clearOverview();$("native-locations").replaceChildren();await refreshInventoryConnections();
       });
     }

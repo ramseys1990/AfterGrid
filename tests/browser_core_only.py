@@ -545,6 +545,34 @@ def main():
                     page.unroute("**/api/admin/marketplace/content")
                     page.unroute("**/api/admin/marketplace/content/refresh")
 
+                    # An interrupted page change keeps the current inventory and allows retry.
+                    open_section("resources")
+                    page.locator('[data-ag-resource-tab="inventory"]').click()
+                    overview_url="**/api/admin/inventory/overview?**"
+                    batch={"offset":0,"next_offset":8,"total_locations":9,"available_locations":8,
+                           "unavailable_locations":0,"homebox_item_records":8,
+                           "locations":[dict(label=f"Shelf {i}",module="homebox",state="available",
+                                             item_records=1,native_label="Pantry") for i in range(1,9)]}
+                    page.route(overview_url,lambda route:route.fulfill(json=batch))
+                    pages=page.locator("#inventory-overview-pages")
+                    expect(pages).to_be_hidden()
+                    page.locator("#inventory-overview-form button").click()
+                    forward=page.locator("#inventory-overview-next")
+                    expect(forward).to_be_enabled()
+                    page.route(overview_url,lambda route:route.abort(),times=1)
+                    forward.click()
+                    expect(page.locator("#inventory-overview-status")).to_contain_text("Showing previous results")
+                    expect(page.locator("#inventory-overview-results")).to_contain_text("Shelf 8")
+                    expect(forward).to_be_enabled()
+                    batch.update(offset=8,next_offset=None,available_locations=1,homebox_item_records=1,
+                                 locations=[dict(batch["locations"][0],label="Shelf 9")])
+                    forward.click()
+                    expect(page.locator("#inventory-overview-results")).to_contain_text("Shelf 9")
+                    expect(page.locator("#inventory-overview-status")).to_be_hidden()
+                    page.locator("#inventory-overview-basis").select_option("storage")
+                    expect(pages).to_be_hidden()
+                    page.unroute(overview_url)
+
                     # Geographic coverage stays independent of the current selection and graph readiness.
                     page.locator('[data-ag-section="resources"]').click()
                     page.locator('[data-ag-resource-tab="maps"]').click()
