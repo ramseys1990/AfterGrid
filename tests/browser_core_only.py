@@ -71,6 +71,14 @@ def main():
                               lambda route:route.fulfill(json={"type":"FeatureCollection","features":[]}))
                 page=context.new_page()
                 page.on("pageerror",lambda e:errors.append(str(e)))
+                def open_section(section):
+                    button=page.locator(f'[data-ag-section="{section}"]')
+                    more=page.locator("#ag-more")
+                    if more.is_visible() and not button.is_visible():
+                        more.click()
+                    button.click()
+                    expect(button).to_have_attribute("aria-pressed","true")
+
                 def shot(name):
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),name
                     page.screenshot(path=str(screenshots/(name+".png")),full_page=True,animations="disabled")
@@ -99,6 +107,8 @@ def main():
                     expect(page.locator("#help-empty")).to_be_visible()
                     page.locator("#help-search").fill("")
                     page.set_viewport_size({"width":1440,"height":900})
+                    expect(page.locator("#maps-guide")).to_contain_text("Resources > Offline Maps")
+                    expect(page.locator("#setup-guide")).to_contain_text("Continue without apps")
                     shot("desktop-offline-help")
                     page.set_viewport_size({"width":390,"height":844})
                     page.get_by_role("link",name="AfterGrid home").click()
@@ -116,6 +126,9 @@ def main():
                     page.locator("#ag-wizard-refresh").click()
                     expect(page.locator("#ag-wizard-refresh")).to_be_enabled()
                     expect(page.locator("#wizard-options")).to_contain_text("App catalog unavailable")
+                    for selector in ("#essentials","#ag-wizard-clear","#ag-wizard-count",'#wizard-form button[type="submit"]'):
+                        expect(page.locator(selector)).to_be_hidden()
+                    expect(page.locator("#skip-wizard")).to_be_visible()
                     shot("mobile-core-only-selection")
                     page.locator("#skip-wizard").click()
                     expect(page.locator("#ag-wizard-review-list")).to_contain_text("Core only")
@@ -133,7 +146,41 @@ def main():
                     expect(page.locator(".ag-comms-short")).to_be_visible()
                     expect(page.locator(".ag-comms-long")).to_be_hidden()
                     assert page.locator("#ag-search-open").evaluate("e => e.getBoundingClientRect().width") == 44
+                    expect(page.locator("#ag-navigation [data-ag-section=all]")).to_have_count(0)
+                    expect(page.locator("#ag-all-sections")).to_be_visible()
+                    expect(page.locator('#preparedness-grid article:visible')).to_have_count(4)
+                    # Starting a new record must never submit the previous edit's hidden ID.
+                    for kind in ("household","location"):
+                        form=page.locator(f"#{kind}-form")
+                        form.evaluate("f => f.elements.id.value='42'")
+                        page.locator(f"#{kind}-reset").evaluate("button => button.click()")
+                        assert form.evaluate("f => new FormData(f).get('id')")==""
                     shot("mobile-core-only-overview")
+                    page.set_viewport_size({"width":320,"height":640})
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==1
+                    labels=page.locator("#ag-navigation .ag-nav-label:visible")
+                    assert labels.evaluate_all("""nodes => nodes.length === 3 && nodes.every(node => {
+                        const range = document.createRange();
+                        range.selectNodeContents(node);
+                        return range.getClientRects().length === 1;
+                    })""")
+                    shot("small-phone-home")
+                    page.set_viewport_size({"width":390,"height":844})
+                    more=page.locator("#ag-more")
+                    expect(more).to_be_visible()
+                    expect(page.locator("#ag-navigation button:visible")).to_have_count(4)
+                    more.click()
+                    expect(page.locator('[data-ag-section="system"]')).to_be_visible()
+                    shot("mobile-more")
+                    page.keyboard.press("Escape")
+                    expect(more).to_be_focused()
+                    expect(more).to_have_attribute("aria-expanded","false")
+                    page.locator("#ag-search-open").click()
+                    page.locator("#ag-search-query").fill("backup health")
+                    expect(page.locator("#ag-search-results button")).to_have_count(1)
+                    page.locator("#ag-search-query").fill("maps")
+                    expect(page.locator("#ag-search-results button").first).to_contain_text("Maps and route planner")
+                    page.keyboard.press("Escape")
                     # New installations use the existing region picker, including setup.
                     fresh=context.new_page()
                     fresh.on("pageerror",lambda exc:errors.append(str(exc)))
@@ -169,6 +216,26 @@ def main():
                     expect(search).to_be_visible()
                     expect(fresh.locator("#geography-download-type")).to_have_value("routes")
                     assert not installs
+                    fresh.locator('[data-ag-section="apps"]').click()
+                    fresh.locator('[data-ag-open-app="maps"]').click()
+                    maps_install="**/api/admin/modules/maps/install"
+                    fresh.route(maps_install,install_fixture)
+                    fresh.route(maps_install,lambda r:r.fulfill(status=409,json={"detail":"Install rejected"}),times=1)
+                    install=fresh.locator("#app-maps").get_by_role("button",name="install",exact=True)
+                    install.click()
+                    expect(fresh.locator("#error")).to_contain_text("Install rejected")
+                    expect(install).to_be_enabled()
+                    fresh.route("**/api/admin/jobs",lambda r:r.abort())
+                    install.click()
+                    queued=fresh.locator("#app-maps").get_by_role("button",name="Install queued")
+                    expect(queued).to_be_disabled()
+                    expect(fresh.locator("#ag-poll-status")).to_contain_text("Could not refresh activity")
+                    expect(queued).to_be_disabled()
+                    assert len(installs)==1
+                    fresh.unroute("**/api/admin/jobs")
+                    fresh.route("**/api/admin/jobs",lambda r:r.fulfill(json=[
+                        {"id":12,"module":"maps","action":"install","state":"failed","stage":"Failed","log":""}]))
+                    expect(install).to_be_enabled()
                     fresh.close()
                     # Personal layout uses existing cards and only browser-local IDs.
                     customize=page.locator("#ag-dashboard-customize")
@@ -253,7 +320,7 @@ def main():
                     page.route("**/api/admin/marketplace/content/refresh",content_fixture)
                     page.route("**/api/admin/marketplace", marketplace_fixture)
                     page.route("**/api/admin/marketplace/refresh", marketplace_fixture)
-                    page.locator('[data-ag-section="marketplace"]').click()
+                    open_section("marketplace")
                     expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     expect(page.locator("#marketplace-status")).to_contain_text("Saved catalog")
                     expect(page.locator("#marketplace-list")).to_contain_text("Not installed")
@@ -321,6 +388,15 @@ def main():
 
                     page.locator("#marketplace-search").fill("missing")
                     expect(page.locator("#marketplace-list")).to_contain_text("No matching listings")
+                    page.locator("#marketplace-category").select_option("theme")
+                    page.locator("#marketplace-filter").select_option("installed")
+                    clear_filters=page.locator("#marketplace-list").get_by_role("button",name="Clear filters")
+                    clear_filters.click()
+                    for field in ("search","category","filter"):
+                        expect(page.locator("#marketplace-"+field)).to_have_value("")
+                    expect(page.locator("#marketplace-search")).to_be_focused()
+                    expect(clear_filters).to_have_count(0)
+                    expect(page.locator("#marketplace-list")).to_contain_text("Expedition fixture")
                     page.locator("#marketplace-search").fill("Expedition")
                     page.get_by_text("Package details",exact=True).click()
                     expect(page.locator("#marketplace-list")).to_contain_text("Fixture publisher")
@@ -363,7 +439,7 @@ def main():
                         "status":"planned","admin_only":True}
                     page.route("**/api/modules",lambda route:route.fulfill(json=[reviewed,unreviewed,planned_tailscale]))
                     page.locator('[data-ag-section="apps"]').click()
-                    page.locator('[data-ag-section="marketplace"]').click()
+                    open_section("marketplace")
                     page.locator("#marketplace-search").fill("")
                     page.locator("#marketplace-category").select_option("application")
                     expect(page.locator("#marketplace-list")).to_contain_text("Reviewed fixture app")
@@ -389,7 +465,7 @@ def main():
                     tailscale["status"]="not installed"
                     page.route("**/api/modules",lambda route:route.fulfill(json=[tailscale]))
                     page.route("**/api/admin/tailscale/status",tailscale_connection)
-                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    open_section("marketplace")
                     page.locator("#marketplace-category").select_option("application")
                     listing=page.locator("#marketplace-list")
                     expect(listing).to_contain_text("Tailscale")
@@ -398,7 +474,7 @@ def main():
                     expect(page.locator("#app-tailscale").get_by_role("button",name="install",exact=True)).to_be_visible()
                     assert not connection_calls
                     tailscale["status"]="running"
-                    page.locator("[data-ag-section=\"marketplace\"]").click()
+                    open_section("marketplace")
                     listing.get_by_role("button",name="Manage Tailscale").click()
                     card=page.locator("#app-tailscale")
                     expect(card).to_be_visible()
@@ -475,11 +551,28 @@ def main():
                     card.get_by_role("button",name="Connect / check status").click()
                     expect(card).to_contain_text("Remote access is disabled.")
                     card.get_by_role("button",name="Hide connection details").click()
+                    restart_path="**/api/admin/modules/tailscale/restart"
+                    restarts=[]
+                    def restart_app(route):
+                        restarts.append(route.request.method)
+                        route.fulfill(status=202,json={"id":43})
+                    page.route(restart_path,restart_app)
+                    page.route(restart_path,lambda r:r.fulfill(status=409,json={"detail":"Restart rejected"}),times=1)
+                    restart=card.get_by_role("button",name="restart",exact=True)
+                    stop=card.get_by_role("button",name="stop",exact=True)
+                    restart.click()
+                    expect(page.locator("#error")).to_contain_text("Restart rejected")
+                    expect(stop).to_be_enabled()
+                    restart.click()
+                    expect(card.get_by_role("button",name="Restart queued")).to_be_disabled()
+                    expect(stop).to_be_disabled()
+                    assert restarts==["POST"]
+                    page.unroute(restart_path)
                     page.unroute("**/api/admin/jobs")
                     page.unroute("**/api/admin/tailscale/route/*")
                     page.unroute("**/api/admin/tailscale/status")
                     page.unroute("**/api/modules")
-                    page.locator('[data-ag-section="marketplace"]').click()
+                    open_section("marketplace")
                     page.locator("#marketplace-category").select_option("")
 
 
@@ -488,6 +581,34 @@ def main():
                     page.unroute("**/api/admin/marketplace/refresh")
                     page.unroute("**/api/admin/marketplace/content")
                     page.unroute("**/api/admin/marketplace/content/refresh")
+
+                    # An interrupted page change keeps the current inventory and allows retry.
+                    open_section("resources")
+                    page.locator('[data-ag-resource-tab="inventory"]').click()
+                    overview_url="**/api/admin/inventory/overview?**"
+                    batch={"offset":0,"next_offset":8,"total_locations":9,"available_locations":8,
+                           "unavailable_locations":0,"homebox_item_records":8,
+                           "locations":[dict(label=f"Shelf {i}",module="homebox",state="available",
+                                             item_records=1,native_label="Pantry") for i in range(1,9)]}
+                    page.route(overview_url,lambda route:route.fulfill(json=batch))
+                    pages=page.locator("#inventory-overview-pages")
+                    expect(pages).to_be_hidden()
+                    page.locator("#inventory-overview-form button").click()
+                    forward=page.locator("#inventory-overview-next")
+                    expect(forward).to_be_enabled()
+                    page.route(overview_url,lambda route:route.abort(),times=1)
+                    forward.click()
+                    expect(page.locator("#inventory-overview-status")).to_contain_text("Showing previous results")
+                    expect(page.locator("#inventory-overview-results")).to_contain_text("Shelf 8")
+                    expect(forward).to_be_enabled()
+                    batch.update(offset=8,next_offset=None,available_locations=1,homebox_item_records=1,
+                                 locations=[dict(batch["locations"][0],label="Shelf 9")])
+                    forward.click()
+                    expect(page.locator("#inventory-overview-results")).to_contain_text("Shelf 9")
+                    expect(page.locator("#inventory-overview-status")).to_be_hidden()
+                    page.locator("#inventory-overview-basis").select_option("storage")
+                    expect(pages).to_be_hidden()
+                    page.unroute(overview_url)
 
                     # Geographic coverage stays independent of the current selection and graph readiness.
                     page.locator('[data-ag-section="resources"]').click()
@@ -701,7 +822,7 @@ def main():
                     page.unroute("**/api/admin/routing-data")
                     page.set_viewport_size({"width":390,"height":844})
 
-                    page.locator('[data-ag-section="system"]').click()
+                    open_section("system")
                     page.locator('[data-ag-system-tab="health"]').click()
                     expect(page.locator("#backup-health-refresh")).to_be_visible()
                     shot("mobile-backup-health")
@@ -792,7 +913,7 @@ def main():
                     assert primary.evaluate("e => getComputedStyle(e).backgroundColor") != secondary.evaluate("e => getComputedStyle(e).backgroundColor")
                     assert secondary.evaluate("e => getComputedStyle(e).textTransform") == "none"
                     shot("mobile-central-updates")
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     page.locator("#ag-update-notices summary").click()
                     expect(page.locator("#ag-update-notice-release")).to_contain_text("Not yet approved")
@@ -932,7 +1053,7 @@ def main():
                             "release_versions":{release:"1.1.0"},"installed_version":"1.0.0",
                             "phase":"idle","maintenance_active":False,**auto_state})
                     page.route("**/api/admin/core-update/status",automatic_status)
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator("#ag-update-notice-core")).to_contain_text("Preparing reviewed update",timeout=15000)
                     failed_notice={"notification_id":"f"*64,"notification_time":1796160000,
@@ -953,7 +1074,14 @@ def main():
                     expect(page.locator("#core-update-log-text")).to_have_value(re.compile("Update failed.*ran out of storage space"))
                     expect(page.locator("#core-update-log-copy")).to_be_enabled()
                     page.locator("#core-update-log-current").click()
+                    expect(page.locator("#core-update-log-text")).to_be_focused()
                     expect(page.locator("#core-update-result")).to_contain_text("Update preparation failed")
+                    expect(page.locator("#core-update-help")).to_be_visible()
+                    with page.expect_popup() as guide:
+                        page.locator("#core-update-help").click()
+                    expect(guide.value.locator("#update-troubleshooting")).to_be_visible()
+                    guide.value.close()
+                    shot("update-failure-help")
                     expect(install).to_be_hidden()
                     # A local read error is not an update failure. Reconnect without retrying a mutation.
                     page.unroute("**/api/admin/core-update/status")
@@ -969,11 +1097,12 @@ def main():
                     auto_state.update(status_available=True,prepare_state="finished",apply_state="finished",outcome="promoted",installed_version="1.1.0",phase="sealed",maintenance_active=True,notifications=[success_notice])
                     page.route("**/api/admin/core-update/status",automatic_status)
                     expect(page.locator("#core-update-result")).to_contain_text("Reviewed update installed",timeout=20000)
+                    expect(page.locator("#core-update-help")).to_be_hidden()
                     expect(page.locator("#version")).to_have_text("1.1.0")
                     # Retained receipts still populate the feed after cleanup.
                     auto_state.update(prepare_state=None,apply_state=None,outcome=None,phase="idle",maintenance_active=False,
                                       notifications=[success_notice,{"notification_id":"c"*64,"notification_time":1796160000,"outcome":"rolled_back"}])
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator('[data-notification-id="'+"d"*64+'"]')).to_contain_text("AfterGrid update installed")
                     expect(page.locator('[data-notification-id="'+"c"*64+'"]')).to_contain_text("The update was not installed",timeout=20000)
@@ -992,6 +1121,41 @@ def main():
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
                     page.set_viewport_size({"width":390,"height":844})
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
+                    # A failed activity refresh must not suggest resubmitting an accepted backup.
+                    snapshots=[]
+                    def accept_snapshot(route):
+                        snapshots.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"id":42})
+                    page.route("**/api/admin/backups/core/snapshot",accept_snapshot)
+                    page.route("**/api/admin/jobs",lambda route:route.abort())
+                    page.locator("#backup-core-snapshot").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#backup-core-snapshot")).to_be_enabled()
+                    result=page.locator("#backup-core-result")
+                    expect(result).to_contain_text("Core database snapshot queued.")
+                    result.get_by_role("button",name="View recent jobs").click()
+                    expect(page.locator('[data-ag-activity-tab="jobs"]')).to_have_attribute("aria-pressed","true")
+                    assert snapshots==[{"confirmed":True}]
+                    page.unroute("**/api/admin/jobs")
+                    page.unroute("**/api/admin/backups/core/snapshot")
+                    # Exercise account forms without creating or changing credentials.
+                    for app in ("homebox","grocy","media","kolibri","notes"):
+                        page.goto(BASE+"/native-setup/"+app)
+                        check_tool_header("Account setup")
+                        expect(page.locator("#back-to-app")).to_have_attribute("href","/#app-"+app)
+                        expect(page.locator("#password-confirm")).to_be_visible()
+                        expect(page.locator("#confirmed")).not_to_be_checked()
+                        shot("mobile-account-"+app)
+                        page.locator("#mode").select_option("verify")
+                        expect(page.locator("#password-confirm")).to_be_hidden()
+                        expect(page.locator("#guidance")).to_contain_text("Verification won’t change your password")
+                        expect(page.locator("#submit")).to_have_text("Verify account")
+                        if app=="media":
+                            page.locator("#mode").select_option("finish-setup")
+                            expect(page.locator("#submit")).to_have_text("Finish interrupted setup")
+                        page.set_viewport_size({"width":1280,"height":900})
+                        shot("desktop-account-"+app)
+                        page.set_viewport_size({"width":390,"height":844})
                     # Custom appearance must survive unrelated preference changes.
                     import json
                     page.goto(BASE+"/contribute")
@@ -1046,7 +1210,7 @@ def main():
                     expect(page.locator("#studio-install")).to_be_disabled()
                     expect(page.locator("#studio-export")).to_be_disabled()
                     page.locator("#studio-reset").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Reset colors").get_by_role("button",name="Reset colors").click()
                     expect(page.locator("#studio-install")).to_be_enabled()
                     page.locator("#studio-mode").select_option("light")
                     expect(page.locator('#studio-colors input[data-token="bg"]')).to_have_value("#e9ede5")
@@ -1062,21 +1226,22 @@ def main():
                     assert draft["theme"]["id"]=="local.studio-roundtrip" and draft["theme"]["radius"]==9
                     assert page.request.get(BASE+"/api/themes").json()["packages"]==[]
                     page.locator("#studio-install").click()
-                    dialog=page.get_by_role("dialog",name="Confirm action")
+                    dialog=page.get_by_role("dialog",name="Save theme")
                     dialog.get_by_role("button",name="Cancel").click()
+                    expect(page.locator("#studio-install")).to_be_focused()
                     assert page.request.get(BASE+"/api/themes").json()["packages"]==[]
                     page.locator("#studio-install").click()
-                    dialog.get_by_role("button",name="Continue").click()
+                    dialog.get_by_role("button",name="Save theme").click()
                     expect(page.locator("#studio-status")).to_contain_text("Theme saved")
                     assert page.request.get(BASE+"/api/themes").json()=={"packages":[draft],"default":"overwatch"}
                     expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
                     page.locator("#theme-list article",has_text="Studio roundtrip").get_by_role("button",name="Remove theme").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Remove theme").get_by_role("button",name="Remove theme").click()
                     expect(page.locator("#theme-message")).to_have_text("Theme removed.")
                     # Reproduce the representative publisher submission from real Studio controls.
                     page.locator("#studio-template").select_option("essential")
                     page.locator("#studio-load").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Replace draft").get_by_role("button",name="Replace draft").click()
                     expect(page.locator("#studio-name")).to_have_value("Essential custom")
                     page.locator("#studio-name").fill("Harbor")
                     page.locator("#studio-author").fill("AfterGrid")
@@ -1104,7 +1269,7 @@ def main():
                     shot("desktop-harbor-theme-studio")
                     page.set_viewport_size({"width":390,"height":844})
                     page.locator("#studio-install").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Save theme").get_by_role("button",name="Save theme").click()
                     expect(page.locator("#studio-status")).to_contain_text("Theme saved")
                     assert page.request.get(BASE+"/api/themes").json()=={"packages":[json.loads(raw)],"default":"overwatch"}
                     # Real browser transfer, no worker or off-origin requests.
@@ -1123,17 +1288,24 @@ def main():
                     portable_zip=root/"portable.zip"
                     transfer.value.save_as(str(portable_zip))
                     page.locator("#portable-clear-export").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    clear_dialog=page.get_by_role("dialog",name="Clear ZIP")
+                    expect(clear_dialog.get_by_role("button",name="Cancel")).to_be_focused()
+                    shot("portable-clear-confirmation")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#portable-clear-export")).to_be_focused()
+                    expect(page.locator("#portable-download")).to_be_visible()
+                    page.locator("#portable-clear-export").click()
+                    clear_dialog.get_by_role("button",name="Clear ZIP").click()
                     expect(page.locator("#portable-download")).to_be_hidden()
                     assert page.request.get(BASE+"/api/themes").json()["packages"]==[json.loads(raw)]
                     # Remove the disposable fixture, then import its actual exported ZIP.
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-list article",has_text="Harbor")).to_be_visible()
                     page.locator("#theme-list article",has_text="Harbor").get_by_role("button",name="Remove theme").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Remove theme").get_by_role("button",name="Remove theme").click()
                     expect(page.locator("#theme-message")).to_have_text("Theme removed.")
                     page.goto(BASE+"/portable")
-                    expect(page.locator("#portable-available")).to_contain_text("No installed transferable")
+                    expect(page.locator("#portable-available")).to_contain_text("No resources to export")
                     page.locator("#portable-file").set_input_files(str(portable_zip))
                     page.locator("#portable-upload").click()
                     expect(page.locator("#portable-review")).to_be_enabled(timeout=20000)
@@ -1143,14 +1315,19 @@ def main():
                     shot("mobile-portable-review")
                     page.set_viewport_size({"width":1440,"height":900})
                     shot("desktop-portable-review")
+                    page.route("**/api/admin/portable",lambda r:r.fulfill(status=503,json={"detail":"Offline"}),times=1)
                     page.locator("#portable-confirm").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Import resources").get_by_role("button",name="Import resources").click()
+                    expect(page.locator("#portable-reload")).to_be_visible()
                     expect(page.locator("#portable-status")).to_contain_text("Import complete")
+                    expect(page.locator("#portable-review")).to_be_disabled()
+                    page.locator("#portable-reload").click()
+                    expect(page.locator("#portable-reload")).to_be_hidden()
                     assert page.request.get(BASE+"/api/themes").json()["packages"]==[json.loads(raw)]
                     page.locator("#portable-review").click()
                     expect(page.locator("#portable-items")).to_contain_text("Harbor · present")
                     page.locator("#portable-clear-import").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Clear ZIP").get_by_role("button",name="Clear ZIP").click()
                     expect(page.locator("#portable-import-staged")).to_be_hidden()
                     assert page.request.get(BASE+"/api/themes").json()["packages"]==[json.loads(raw)]
                     # Rendered reader controls use a disposable worker response
@@ -1177,7 +1354,7 @@ def main():
                     page.locator("#reader-upload").click()
                     expect(page.locator("#reader-install")).to_be_enabled()
                     page.locator("#reader-install").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Install Kiwix").get_by_role("button",name="Install Kiwix").click()
                     expect(page.locator("#reader-transfer-status")).to_contain_text("Kiwix is ready")
                     shot("desktop-portable-reader")
                     page.set_viewport_size({"width":390,"height":844})
@@ -1188,7 +1365,7 @@ def main():
                     page.goto(BASE+"/themes")
                     expect(page.locator("#theme-list article",has_text="Harbor")).to_be_visible()
                     page.locator("#theme-list article",has_text="Harbor").get_by_role("button",name="Remove theme").click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    page.get_by_role("dialog",name="Remove theme").get_by_role("button",name="Remove theme").click()
                     expect(page.locator("#theme-message")).to_have_text("Theme removed.")
                     page.get_by_text("Import an existing theme package",exact=True).click()
                     package=page.request.get(BASE+"/api/themes/template/overwatch").json()
@@ -1212,18 +1389,19 @@ def main():
                     expect(page.locator("html")).to_have_attribute("data-ag-motion","normal")
                     page.keyboard.press("Escape")
                     page.locator("#theme-list article",has_text="Motion regression").get_by_role("button",name="Remove theme").click()
-                    confirmation = page.get_by_role("dialog", name="Confirm action")
+                    confirmation = page.get_by_role("dialog", name="Remove theme")
                     expect(confirmation.get_by_role("button", name="Cancel")).to_be_focused()
-                    confirmation.get_by_role("button", name="Continue").click()
+                    confirmation.get_by_role("button", name="Remove theme").click()
                     expect(page.locator("#theme-message")).to_have_text("Theme removed.")
                     expect(page.locator("html")).to_have_attribute("data-ag-theme","overwatch")
                     page.goto(BASE)
-                    expect(page.locator('[data-ag-section="system"]')).to_be_visible(timeout=20000)
+                    expect(page.locator("#ag-navigation")).to_be_visible(timeout=20000)
+                    open_section("system")
                     job = {"id": 1, "module": "kiwix", "action": "install", "state": "failed",
                            "stage": "Initial failure", "log": "Original log", "total": 2, "completed": 1,
                            "created": 1780000000, "notification_id": "e"*64}
                     page.route("**/api/admin/jobs", lambda route: route.fulfill(json=[job]))
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     feed=page.locator("#ag-notification-list")
                     expect(feed).to_contain_text("Initial failure")
@@ -1234,7 +1412,7 @@ def main():
                     expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
                     assert "e"*64 in page.evaluate("JSON.parse(localStorage.getItem('aftergrid-notification-read-v1'))")
                     page.reload()
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(feed).to_contain_text("Initial failure")
                     expect(page.locator("#ag-notification-status")).to_contain_text("0 unread")
@@ -1250,8 +1428,19 @@ def main():
                     job.update(state="running", stage="Installing")
                     expect(retry).to_have_count(0)
                     expect(page.locator("#jobs")).to_be_focused()
+                    job.update(state="failed",stage="Retry available")
+                    expect(retry).to_be_visible()
+                    installs=[]
+                    def accept_retry(route):
+                        installs.append(route.request.method)
+                        route.fulfill(status=202,json={"id":2})
+                    page.route("**/api/admin/modules/kiwix/install",accept_retry)
                     page.unroute("**/api/admin/jobs")
                     page.route("**/api/admin/jobs", lambda route: route.abort())
+                    retry.click()
+                    page.get_by_role("dialog",name="Retry",exact=True).get_by_role("button",name="Retry",exact=True).click()
+                    queued=page.locator("#jobs").get_by_role("button",name="Retry queued")
+                    expect(queued).to_be_disabled()
                     page.route("**/api/admin/content/downloads", lambda route: route.fulfill(json=[
                         {"key": "test", "name": "Independent download", "state": "running",
                          "detail": "Still refreshing", "bytes": 1, "size": 2}
@@ -1261,11 +1450,14 @@ def main():
                     assert poll_status.evaluate("e => getComputedStyle(e).color") == page.locator("#error").evaluate("e => getComputedStyle(e).color")
                     assert poll_status.evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
                     expect(page.locator("#downloads")).to_contain_text("Independent download")
+                    expect(queued).to_be_disabled()
+                    assert installs==["POST"]
+                    page.unroute("**/api/admin/modules/kiwix/install")
                     # Latest map/routing status joins the feed without another poller.
                     page.route("**/api/admin/maps", lambda route: route.fulfill(json={
                         "state":"failed","detail":"Map fixture failed","notification_id":"a"*64,
                         "notification_time":1780000001,"files":[],"free_bytes":1000}))
-                    page.locator('[data-ag-section="activity"]').click()
+                    open_section("activity")
                     page.locator('[data-ag-activity-tab="notifications"]').click()
                     expect(page.locator("#ag-notification-list")).to_contain_text("Map fixture failed")
                     expect(page.locator("#ag-notification-status")).to_contain_text("job history")
@@ -1284,8 +1476,8 @@ def main():
                     expect(page.locator("#ag-notification-list article")).to_have_count(0)
                     expect(page.locator("#ag-marketplace")).to_be_hidden()
                     page.locator("#ag-search-open").click()
-                    page.locator("#ag-search-query").fill("offline help")
-                    page.locator("#ag-search-results").get_by_role("button",name="Offline help",exact=False).click()
+                    page.locator("#ag-search-query").fill("networking")
+                    page.locator("#ag-search-results").get_by_role("button",name="Offline help",exact=True).click()
                     expect(page.locator("#help-guides article")).to_have_count(10)
                     page.route("**/api/status",lambda route:route.abort())
                     page.reload()
@@ -1306,11 +1498,15 @@ def main():
                     expect(page.locator("#ag-applications")).to_be_visible()
                     expect(page.locator("#catalog article")).to_have_count(0)
                     expect(page.locator("#ag-catalog-count")).to_have_text("No accessible apps yet.")
+                    expect(page.locator("#ag-applications .ag-catalog-filters")).to_be_hidden()
+                    expect(page.locator("#ag-catalog-refresh")).to_be_visible()
+                    shot("household-empty-apps")
                     page.set_viewport_size({"width":1440,"height":900})
                     expect(page.locator('[data-ag-section="apps"]')).to_have_attribute("aria-pressed","true")
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
-                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
+                    expect(page.locator('#preparedness-grid article:visible')).to_have_count(4)
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                     expect(page.locator(".ag-comms-long")).to_be_visible()
                     expect(page.locator(".ag-comms-short")).to_be_hidden()
                     modules = [
@@ -1330,6 +1526,8 @@ def main():
                     favorite.click()
                     expect(favorite).to_have_attribute("aria-pressed", "true")
                     page.locator('[data-ag-section="home"]').click()
+                    expect(page.locator('[data-ag-tile="knowledge"]')).to_be_visible()
+                    assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
                     shortcut = page.locator("#ag-favorites").get_by_role("link", name="Offline library")
                     expect(shortcut).to_have_attribute("href", "http://127.0.0.1:8081/")
                     page.reload()
@@ -1386,7 +1584,7 @@ def main():
                     page.locator("#ag-appearance summary").click()
                     page.locator("#ag-appearance-reset").click()
                     page.keyboard.press("Escape")
-                    page.locator('[data-ag-section="all"]').click()
+                    open_section("all")
                     expect(page.locator("#ag-applications")).to_be_visible()
                     page.locator('[data-ag-section="home"]').click()
                     for width,height,label in ((390,844,"mobile"),(768,1024,"tablet"),(1440,900,"desktop")):
@@ -1414,7 +1612,7 @@ def main():
                     page.emulate_media(color_scheme="light")
                     expect(page.locator("html")).to_have_attribute("data-ag-mode", "light")
                     page.keyboard.press("Escape")
-                    search = page.get_by_role("button", name="Search portal pages")
+                    search = page.get_by_role("button", name="Search pages and apps")
                     search.focus()
                     page.keyboard.press("Enter")
                     expect(page.locator("#ag-search-query")).to_be_focused()

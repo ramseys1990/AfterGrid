@@ -8,9 +8,11 @@
     const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:raw?body:JSON.stringify(body)});
     const data=await r.json();if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed");return data;
   }
-  function button(parent,label,fn){
+  function button(parent,label,fn,warning){
     const b=document.createElement("button");b.type="button";b.textContent=label;
-    b.addEventListener("click",async()=>{b.disabled=true;try{await fn();}catch(e){message(e.message);}finally{b.disabled=false;}});parent.append(b);return b;
+    b.addEventListener("click",async()=>{
+      if(warning&&!await confirmPortalAction(warning,label,b))return;
+      b.disabled=true;try{await fn();}catch(e){message(e.message);}finally{b.disabled=false;}});parent.append(b);return b;
   }
   function download(pkg){
     const url=URL.createObjectURL(new Blob([JSON.stringify(pkg,null,2)],{type:"application/json"}));
@@ -30,7 +32,7 @@
       const actions=document.createElement("div");actions.className="ag-theme-card-actions";card.append(actions);
       if(item.p)button(actions,"Export JSON",()=>download(item.p));
       else button(actions,"Export starting palette",async()=>{const pkg=await request("/api/themes/template/"+item.id);download(pkg);});
-      if(admin&&!item.builtin)button(actions,"Remove theme",async()=>{if(!await confirmPortalAction("Remove this local theme? Browsers using it will fall back on their next refresh. No application data is removed."))return;await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");}).classList.add("ag-theme-remove");
+      if(admin&&!item.builtin)button(actions,"Remove theme",async()=>{await request("/api/admin/themes/remove",{theme:item.id});await refresh();message("Theme removed.");},"Remove “"+item.name+"”? Browsers using it will switch themes on refresh. App data will stay in place.").classList.add("ag-theme-remove");
       list.append(card);const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);
     }
     select.value=data.default;studioOptions();renderStudio();$("theme-admin").hidden=!admin;$("theme-guest").hidden=!!status.admin;
@@ -125,7 +127,7 @@
   }
   $("studio-load").addEventListener("click",async()=>{
     const key=$("studio-template").value;if(!admin||!key||studioBusy)return;
-    if(draft&&!await confirmPortalAction("Replace the unsaved Studio draft with this starting palette?"))return;
+    if(draft&&!await confirmPortalAction("Starting over will discard your unsaved changes.","Replace draft"))return;
     const token=++studioGeneration;
     try{
       const installed=catalog.packages.find(p=>p.theme.id===key);
@@ -146,7 +148,7 @@
   for(const id of ["studio-author","studio-license","studio-radius","studio-description","studio-id","studio-version"])$(id).addEventListener("input",renderStudio);
   $("studio-mode").addEventListener("change",()=>{if(draft)studioColors();});
   $("studio-reset").addEventListener("click",async()=>{
-    if(!draft||studioBusy||!await confirmPortalAction("Reset both palettes and corner rounding to the starting theme?"))return;
+    if(!draft||studioBusy||!await confirmPortalAction("Restore the original light and dark colors and corner rounding?","Reset colors"))return;
     for(const mode of ["light","dark"])draft.theme[mode]=clone(original.theme[mode]);
     $("studio-radius").value=original.theme.radius;studioColors();renderStudio();studioMessage("Colors reset; name and other details kept.");
   });
@@ -155,9 +157,9 @@
     renderStudio();if($(install?"studio-install":"studio-export").disabled)return;
     const packageCopy=clone(draft);
     const token=studioGeneration;
+    if(install&&!await confirmPortalAction("The new theme will be available to everyone. Your current theme will stay selected.","Save theme",$("studio-install")))return;
     studioBusy=true;renderStudio();
     try{
-      if(install&&!await confirmPortalAction("Save this as a new installed theme? Current appearance will stay unchanged."))return;
       if(!admin||token!==studioGeneration)return;
       await request("/api/admin/themes/validate",packageCopy);
       if(!admin||token!==studioGeneration)return;

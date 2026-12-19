@@ -135,7 +135,15 @@
       if(lastRoute)drawRoute(lastRoute);drawWaypoints();
     });
     map.on("error",event=>{message.textContent="Map resource error: "+(event.error?.message||"inspect local archive");});
-    map.on("click",event=>{document.getElementById("coordinates").textContent=event.lngLat.lat.toFixed(6)+", "+event.lngLat.lng.toFixed(6);if(pick){const target=pick==="waypoint"?document.getElementById("waypoint-form").elements.coords:form.elements[pick];target.value=event.lngLat.lng.toFixed(6)+","+event.lngLat.lat.toFixed(6);pick=null;routeMessage.textContent="Location selected";}});
+    map.on("click",event=>{
+      const point=event.lngLat.lng.toFixed(6)+","+event.lngLat.lat.toFixed(6);
+      document.getElementById("coordinates").textContent="Lon, lat: "+point;
+      if(!pick)return;
+      const target=pick==="waypoint"?document.getElementById("waypoint-form").elements.coords:form.elements[pick];
+      target.value=point;
+      pick=null;
+      routeMessage.textContent="Location selected";
+    });
   }catch(e){message.textContent="Map unavailable: "+e.message+" Download or import a regional PMTiles archive first.";}
   function drawRoute(route){
     if(!map||!mapReady)return;
@@ -145,7 +153,7 @@
     const bounds=new maplibregl.LngLatBounds();for(const p of route.coordinates)bounds.extend(p);map.fitBounds(bounds,{padding:40,maxZoom:15});document.body.dataset.routeReady="true";
   }
   function readPoint(value){const parts=value.split(",").map(s=>s.trim());if(parts.length!==2||parts.some(s=>!s||!Number.isFinite(Number(s))))throw Error("Use longitude, latitude");return parts.map(Number);}
-  for(const field of ["start","end"])document.getElementById("route-"+field).addEventListener("click",()=>{if(!map){routeMessage.textContent="Map unavailable; enter coordinates manually.";return;}pick=field;routeMessage.textContent="Click the map to choose "+field;});
+  for(const field of ["start","end"])document.getElementById("route-"+field).addEventListener("click",()=>{if(!map){routeMessage.textContent="Map unavailable; enter coordinates manually.";return;}pick=field;routeMessage.textContent=field==="start"?"Select a starting point on the map.":"Select a destination on the map.";});
   document.getElementById("route-clear").addEventListener("click",()=>{requestNumber++;lastRoute=null;routeMode=null;pick=null;form.reset();delete document.body.dataset.routeReady;document.getElementById("route-choices").replaceChildren();if(map?.getLayer("route")){map.removeLayer("route");map.removeSource("route");}document.getElementById("route-details").hidden=true;routeMessage.textContent="Route cleared";});
   form.addEventListener("submit",async event=>{
     event.preventDefault();const sequence=++requestNumber;
@@ -167,7 +175,7 @@
       }
       routes.forEach((r,i)=>button(choices,(i?"Alternative "+i:"Primary")+" · "+r.distance_km.toFixed(2)+" km",()=>selectRoute(i)));
       selectRoute(0);
-      if(routes.length===1&&Number(form.elements.alternatives.value)>0)routeMessage.textContent+=" No alternate returned by Valhalla.";
+      if(routes.length===1&&Number(form.elements.alternatives.value)>0)routeMessage.textContent+=" No alternative route found.";
     }catch(e){if(sequence===requestNumber)routeMessage.textContent=e.message;}
   });
   const planMessage=document.getElementById("plan-message");
@@ -185,7 +193,11 @@
   }
   function button(row,label,handler){const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",async()=>{try{await handler();}catch(e){planMessage.textContent=e.message;}});row.append(b);}
   function text(row,value){const n=document.createElement("span");n.textContent=value;row.append(n);}
-  async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
+  async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await afterPlanChange("Deleted.");}}
+  async function afterPlanChange(message){
+    try{await refreshPlans();}catch{message+=" Refresh shared plans to see changes.";}
+    planMessage.textContent=message;
+  }
   async function refreshPlans(){
     const status=await planApi("/api/status");canEdit=!!status.admin;
     document.getElementById("map-manage-downloads").hidden=!canEdit;
@@ -209,26 +221,38 @@
     if(!wl.children.length)wl.textContent="No shared waypoints.";
     if(!rl.children.length)rl.textContent="No saved routes.";
   }
-  document.getElementById("plans-refresh").addEventListener("click",()=>refreshPlans().catch(e=>{planMessage.textContent=e.message;}));
-  document.getElementById("waypoint-pick").addEventListener("click",()=>{if(!map){planMessage.textContent="Enter coordinates manually.";return;}pick="waypoint";routeMessage.textContent="Click map to choose waypoint";});
+  document.getElementById("plans-refresh").addEventListener("click",()=>refreshPlans().then(()=>{planMessage.textContent="";}).catch(e=>{planMessage.textContent=e.message;}));
+  document.getElementById("waypoint-pick").addEventListener("click",()=>{if(!map){planMessage.textContent="Enter coordinates manually.";return;}pick="waypoint";routeMessage.textContent="Select a waypoint on the map.";});
   document.getElementById("waypoint-form").addEventListener("submit",async event=>{
     event.preventDefault();const f=event.currentTarget;
-    try{await planApi("/api/admin/maps/waypoints",{name:f.elements.name.value,kind:f.elements.kind.value,coords:readPoint(f.elements.coords.value)});f.reset();await refreshPlans();planMessage.textContent="Waypoint saved.";}catch(e){planMessage.textContent=e.message;}
+    const save=f.querySelector("button:not([type])");
+    if(save.disabled)return;
+    save.disabled=true;
+    try{await planApi("/api/admin/maps/waypoints",{name:f.elements.name.value,kind:f.elements.kind.value,coords:readPoint(f.elements.coords.value)});f.reset();await afterPlanChange("Waypoint saved.");}catch(e){planMessage.textContent=e.message;}
+    finally{save.disabled=false;}
   });
   document.getElementById("save-route").addEventListener("submit",async event=>{
     event.preventDefault();const f=event.currentTarget;
-    try{if(!lastRoute||!routeMode)throw Error("Calculate or display a route first");await planApi("/api/admin/maps/routes",{name:f.elements.name.value,mode:routeMode,coordinates:lastRoute.coordinates});f.reset();await refreshPlans();planMessage.textContent="Route snapshot saved.";}catch(e){planMessage.textContent=e.message;}
+    const save=f.querySelector("button:not([type])");
+    if(save.disabled)return;
+    save.disabled=true;
+    try{if(!lastRoute||!routeMode)throw Error("Calculate or display a route first");await planApi("/api/admin/maps/routes",{name:f.elements.name.value,mode:routeMode,coordinates:lastRoute.coordinates});f.reset();await afterPlanChange("Route snapshot saved.");}catch(e){planMessage.textContent=e.message;}
+    finally{save.disabled=false;}
   });
   document.getElementById("import-plan").addEventListener("submit",async event=>{
     event.preventDefault();const f=event.currentTarget, file=f.elements.file.files[0];
+    const save=f.querySelector("button:not([type])");
+    if(save.disabled)return;
+    save.disabled=true;
     try{
       if(!file||file.size>1000000)throw Error("Choose a GPX or KML file no larger than 1 MB");
       const fmt=file.name.split(".").pop().toLowerCase();if(!["gpx","kml"].includes(fmt))throw Error("Choose GPX or KML");
       if(!await confirmPortalAction("Import the supported points and tracks into the shared LAN directory? All LAN users will be able to see them."))return;
       const response=await fetch("/api/admin/maps/import/"+fmt,{method:"POST",headers:{"Content-Type":"application/xml"},body:file});
       const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"Import failed");
-      await refreshPlans();f.reset();planMessage.textContent="Imported "+data.waypoints+" waypoints and "+data.routes+" route snapshots.";
+      f.reset();await afterPlanChange("Imported "+data.waypoints+" waypoints and "+data.routes+" route snapshots.");
     }catch(e){planMessage.textContent=e.message;}
+    finally{save.disabled=false;}
   });
   async function refreshPlaceIndex(){
     const r=await planApi("/api/admin/maps/places");
@@ -241,10 +265,10 @@
     try{await planApi("/api/admin/maps/places/build",{});await refreshPlaceIndex();}catch(e){document.getElementById("place-index-status").textContent=e.message;}
   });
   document.getElementById("place-search").addEventListener("submit",async event=>{
-    event.preventDefault();const root=document.getElementById("place-results"),msg=document.getElementById("place-message");root.replaceChildren();msg.textContent="Searching local points…";
+    event.preventDefault();const root=document.getElementById("place-results"),msg=document.getElementById("place-message");root.replaceChildren();msg.textContent="Searching…";
     try{
       const r=await planApi("/api/maps/places?q="+encodeURIComponent(event.currentTarget.elements.q.value));
-      msg.textContent=r.results.length?r.results.length+" matching points (up to 30)":"No matching indexed points";
+      msg.textContent=r.results.length===30?"Showing the first 30 results":r.results.length===1?"1 result":r.results.length?r.results.length+" results":"No matches in the local map.";
       for(const p of r.results){
         const row=document.createElement("div");text(row,p.title+" · "+p.kind+(p.detail?" · "+p.detail:""));
         for(const field of ["start","end"])button(row,"Use as "+field,()=>{form.elements[field].value=p.lon+","+p.lat;});
