@@ -551,6 +551,23 @@ def main():
                     card.get_by_role("button",name="Connect / check status").click()
                     expect(card).to_contain_text("Remote access is disabled.")
                     card.get_by_role("button",name="Hide connection details").click()
+                    restart_path="**/api/admin/modules/tailscale/restart"
+                    restarts=[]
+                    def restart_app(route):
+                        restarts.append(route.request.method)
+                        route.fulfill(status=202,json={"id":43})
+                    page.route(restart_path,restart_app)
+                    page.route(restart_path,lambda r:r.fulfill(status=409,json={"detail":"Restart rejected"}),times=1)
+                    restart=card.get_by_role("button",name="restart",exact=True)
+                    stop=card.get_by_role("button",name="stop",exact=True)
+                    restart.click()
+                    expect(page.locator("#error")).to_contain_text("Restart rejected")
+                    expect(stop).to_be_enabled()
+                    restart.click()
+                    expect(card.get_by_role("button",name="Restart queued")).to_be_disabled()
+                    expect(stop).to_be_disabled()
+                    assert restarts==["POST"]
+                    page.unroute(restart_path)
                     page.unroute("**/api/admin/jobs")
                     page.unroute("**/api/admin/tailscale/route/*")
                     page.unroute("**/api/admin/tailscale/status")

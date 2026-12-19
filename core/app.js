@@ -447,15 +447,18 @@ async function routingNeedsRegion(){
   const data=await api("/api/admin/routing-data");
   return data.needs_region===true;
 }
-let installGeneration=0;
+let moduleActionGeneration=0;
 async function installApplication(id){
   if(id==="routing"&&await routingNeedsRegion()){
     chooseRoutingRegion();
     return false;
   }
-  await api("/api/admin/modules/"+id+"/install",{});
+  return queueModuleAction(id,"install");
+}
+async function queueModuleAction(id,action,body={},path="/api/admin/modules/"+id+"/"+action){
+  await api(path,body);
   if(status?.admin){
-    installGeneration++;
+    moduleActionGeneration++;
     pending.add(id);
     nextPanelCheck=0;
   }
@@ -576,6 +579,18 @@ async function renderModules(){
             catch(e){error(e);}
           });service.append(reveal,credentials);
         }
+        const actionButtons=[];
+        function lockActions(locked){
+          for(const button of actionButtons)button.disabled=locked;
+        }
+        async function queueBackup(button,action,path){
+          if(!button.isConnected||button.disabled||!status?.admin)return;
+          lockActions(true);error("");
+          try{
+            await queueModuleAction(mod.id,action,{confirmed:true},path);
+            button.textContent=action==="snapshot"?"Snapshot queued":"Verification queued";
+          }catch(e){error(e);}finally{lockActions(pending.has(mod.id));}
+        }
         const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart","uninstall"]:["start","install","stop","uninstall"];
         const backup=document.createElement("details"),backupTitle=document.createElement("summary");
         backupTitle.textContent="Backup source plan";
@@ -598,33 +613,27 @@ async function renderModules(){
         backup.append(backupTitle,backupButton,backupInfo);
         if(["grocy","homebox","notes","meshmonitor","tak","kolibri","media"].includes(mod.id)&&["running","stopped"].includes(mod.status)){
           const snapshot=document.createElement("button");snapshot.type="button";snapshot.textContent="Create consistent snapshot";
-          snapshot.disabled=pending.has(mod.id);
+          actionButtons.push(snapshot);snapshot.disabled=pending.has(mod.id);
           snapshot.addEventListener("click",async()=>{
             if(!await confirmPortalAction("Temporarily stop "+mod.name+" if running, create a Kopia snapshot, then restore its prior state. Confirm Kopia is connected, no other backups or native administration are active and no one is editing application files. This does not verify a restore or separate worker secrets. Continue?"))return;
-            snapshot.disabled=true;
-            try{await api("/api/admin/modules/"+mod.id+"/snapshot",{confirmed:true});await renderJobs();await renderModules();}
-            catch(e){error(e);snapshot.disabled=false;}
+            await queueBackup(snapshot,"snapshot");
           });backup.append(snapshot);
         }
         if(["grocy","homebox","notes","meshmonitor","tak","kolibri","media"].includes(mod.id)){
           const verify=document.createElement("button");verify.type="button";verify.textContent="Verify latest managed snapshot";
-          verify.disabled=pending.has(mod.id);
+          actionButtons.push(verify);verify.disabled=pending.has(mod.id);
           verify.addEventListener("click",async()=>{
             if(!await confirmPortalAction("Restore the latest successful managed "+mod.name+" snapshot into a NEW private directory under /restore, then check application data. Live files are not replaced. Confirm space is available and no native backup administration is active. Restored files remain on disk for review. Continue?"))return;
-            verify.disabled=true;
-            try{await api("/api/admin/modules/"+mod.id+"/verify-snapshot",{confirmed:true});await renderJobs();await renderModules();}
-            catch(e){error(e);verify.disabled=false;}
+            await queueBackup(verify,"verify-snapshot");
           });backup.append(verify);
         }
         if(["kiwix","maps","routing","media"].includes(mod.id)){
-          for(const [action,label] of [["snapshot","Snapshot offline content"],["verify","Read-verify latest content snapshot"]]){
-            const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=pending.has(mod.id);
+          for(const [action,label] of [["snapshot","Snapshot offline content"],["verify","Verify latest content snapshot"]]){
+            const b=document.createElement("button");b.type="button";b.textContent=label;actionButtons.push(b);b.disabled=pending.has(mod.id);
             b.addEventListener("click",async()=>{
               const message=action==="snapshot"?"Finish all downloads, graph operations and external imports. AfterGrid pauses new managed content changes during snapshot, but external writes are not blocked. Large snapshots can take hours. Continue?":"Read every file from the latest managed content snapshot using Kopia. This may take hours and does not restore files or prove native startup. Continue?";
               if(!await confirmPortalAction(message))return;
-              b.disabled=true;
-              try{await api("/api/admin/backups/content/"+mod.id+"/"+action,{confirmed:true});await renderJobs();await renderModules();}
-              catch(e){error(e);b.disabled=false;}
+              await queueBackup(b,action,"/api/admin/backups/content/"+mod.id+"/"+action);
             });backup.append(b);
           }
         }
@@ -696,21 +705,24 @@ async function renderModules(){
             }
             if(action==="unshare"&&!await confirmPortalAction("Restart "+mod.name+" for local access only? Other devices will lose access. App data will be kept.","Return to local-only",b))return;
             if(action==="uninstall"&&!await confirmPortalAction("Uninstall "+mod.name+"? Its data will stay on this server.","Uninstall",b))return;
-            b.disabled=true;error("");
+            if(!b.isConnected||b.disabled||!status?.admin)return;
+            lockActions(true);error("");
             try{
-              if(action==="install"){
-                if(await installApplication(mod.id))b.textContent="Install queued";
-                return;
+              const queued=action==="install"?await installApplication(mod.id):await queueModuleAction(mod.id,action);
+              if(queued){
+                const label={install:"Install",start:"Start",stop:"Stop",restart:"Restart",uninstall:"Uninstall",share:"LAN sharing",unshare:"Local access"}[action];
+                b.textContent=label+" queued";
               }
-              await api("/api/admin/modules/"+mod.id+"/"+action,{});
-              await renderJobs();await renderModules();
-            }
-            catch(e){error(e);}finally{b.disabled=pending.has(mod.id);}
-          });b.disabled=pending.has(mod.id);
-          if(action==="install"&&b.disabled)b.textContent="Install in progress";
+            }catch(e){error(e);}finally{lockActions(pending.has(mod.id));}
+          });
+          actionButtons.push(b);
+          b.disabled=pending.has(mod.id);
           (action==="uninstall"?removalControls:controls).append(b);
         }
         service.append(controls);
+        if(pending.has(mod.id)){
+          const note=document.createElement("p");note.textContent="Action in progress. See Recent jobs.";service.append(note);
+        }
         if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Uninstalling keeps your app data on this server.";advanced.append(warning,removalControls);}else advanced.remove();
       }
       for(const details of card.querySelectorAll("details"))details.open=openDetails.has(card.id+"|"+details.querySelector("summary")?.textContent);
@@ -1859,11 +1871,11 @@ async function renderInstallationSummary(poll=false){
   }catch(e){if(poll)throw e;installationRenderSignature="";if(status?.admin){const focused=pollFocusKey(root);root.textContent="Installation summary unavailable: "+e.message;restorePollFocus(root,focused);}}
 }
 async function renderJobs(){
-  const generation=installGeneration;
+  const generation=moduleActionGeneration;
   let jobs;
   try{jobs=await api("/api/admin/jobs");}
   catch(e){setNotificationSource("jobs",null);e.jobFeedFailure=true;throw e;}
-  if(!status?.admin||generation!==installGeneration)return false;
+  if(!status?.admin||generation!==moduleActionGeneration)return false;
   if(showingJobError)error("");
   setNotificationSource("jobs",jobs);
   const parent=$("jobs");
