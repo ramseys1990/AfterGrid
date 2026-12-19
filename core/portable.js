@@ -43,13 +43,25 @@
  async function perform(fn){
    if(!admin||busy)return;busy=true;controls();
    try{await fn();}catch(e){msg(e.message);}
-   finally{busy=false;try{await refresh();}catch(e){msg(e.message);}controls();}
+   finally{await reloadTransfers();}
  }
+ async function reloadTransfers(){
+   const retry=$("portable-reload");
+   retry.disabled=true;
+   try{
+     await refresh();
+     busy=false;
+     $("portable-stale").hidden=true;
+   }catch{
+     $("portable-stale").hidden=false;
+   }finally{retry.disabled=false;controls();}
+ }
+ $("portable-reload").addEventListener("click",reloadTransfers);
  $("portable-rights").addEventListener("change",controls);
  $("portable-file").addEventListener("change",controls);
  $("portable-export-form").addEventListener("submit",e=>{e.preventDefault();if($("portable-prepare").disabled)return;perform(async()=>{
    const choices=state.available.filter(x=>selected.has(key(x))).map(({type,id,version})=>({type,id,version}));
-   msg("Preparing and checking selected bytes…");
+   msg("Preparing ZIP…");
    await request("/api/admin/portable/export",{choices,confirmed:true});
    msg("ZIP prepared. Download it, then clear the temporary server copy.");
  });});
@@ -59,12 +71,12 @@
    $("portable-file").value="";msg("Upload complete. Verify and review before importing.");
  });});
  $("portable-review").addEventListener("click",()=>perform(async()=>{
-   invalidate();msg("Checking all package bytes and local storage…");
+   invalidate();msg("Checking files and storage…");
    plan=await request("/api/admin/portable/review");
    const items=$("portable-items");items.replaceChildren();
    for(const item of plan.items){const p=document.createElement("p");p.textContent=item.name+" · "+item.state;items.append(p);}
    $("portable-space").textContent="New content: "+fmt(plan.new_bytes)+". "+(!plan.reader_ready?"Start Kiwix first. ":!plan.fits?"Insufficient free Library space. ":"Ready for confirmation. ")+"Omitted: "+plan.omissions.join("; ")+".";
-   $("portable-plan").hidden=false;msg("Package bytes verified. Confirm only if you trust its source.");
+   $("portable-plan").hidden=false;msg("Files verified. Import only from a trusted source.");
  }));
  $("portable-confirm").addEventListener("click",async()=>{
    const reviewed=plan;
@@ -115,7 +127,7 @@
      else if(readerJob?.state==="succeeded"&&readerJob.action==="portable-reader-import")readerMsg("Kiwix is ready. Import the resource ZIP below.");
      else if(readerState.export.size_bytes!=null)readerMsg("Kiwix ZIP prepared. Download it and clear the temporary copy.");
      else readerMsg("Prepare or import the separate reader ZIP.");
-     if(readerActive()&&$("portable-reader-section").open)readerTimer=setTimeout(refreshReader,1500);
+     if(readerActive()&&!document.hidden&&$("portable-reader-section").open)readerTimer=setTimeout(refreshReader,1500);
    }catch(e){readerState=null;$("reader-transfer-controls").hidden=true;readerMsg(e.message);}
    readerControls();
  }
@@ -125,14 +137,16 @@
    try{await fn();}catch(e){readerMsg(e.message);readerBusy=false;readerControls();return;}
    readerBusy=false;await refreshReader();
  }
- $("portable-reader-section").addEventListener("toggle",()=>{
-   if(admin&&$("portable-reader-section").open)refreshReader();
-   else clearTimeout(readerTimer);
- });
+ function syncReader(){
+   clearTimeout(readerTimer);
+   if(admin&&!readerBusy&&!document.hidden&&$("portable-reader-section").open)refreshReader();
+ }
+ $("portable-reader-section").addEventListener("toggle",syncReader);
+ document.addEventListener("visibilitychange",syncReader);
  $("reader-rights").addEventListener("change",readerControls);
  $("reader-file").addEventListener("change",readerControls);
  $("reader-export-form").addEventListener("submit",e=>{e.preventDefault();if($("reader-prepare").disabled)return;
-   readerPerform(async()=>{readerMsg("Preparing reviewed reader package…");await request(readerBase+"/jobs",{action:"export",confirmed:true});});
+   readerPerform(async()=>{readerMsg("Preparing Kiwix ZIP…");await request(readerBase+"/jobs",{action:"export",confirmed:true});});
  });
  $("reader-upload-form").addEventListener("submit",e=>{e.preventDefault();if($("reader-upload").disabled)return;
    readerPerform(async()=>{readerMsg("Uploading Kiwix ZIP…");await request(readerBase+"/upload",$("reader-file").files[0],true);$("reader-file").value="";});
@@ -153,7 +167,7 @@
    admin=!!s.admin&&!s.recovery_core_only&&!s.recovery_offline&&!s.recovery_maintenance;
    $("portable-admin").hidden=!admin;
    if(!admin){msg("Sign in as administrator outside recovery mode.");return;}
-   await refresh();msg("Select installed resources or upload an existing portable ZIP.");
-   if($("portable-reader-section").open)await refreshReader();
+   busy=true;controls();msg("");await reloadTransfers();
+   syncReader();
  }).catch(e=>msg(e.message));
 })();

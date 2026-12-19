@@ -11,11 +11,11 @@ field("title").textContent=appName+" account setup";
 field("back-to-app").href="/#app-"+moduleId;
 field("back-to-app").textContent="Back to "+appName;
 const setupGuidance={
-  homebox:"Use one account for the shared collection. The email is your username. No email is sent. After verification, choose Share on LAN to close registration.",
-  media:"New Jellyfin servers start with remote access disabled. If setup stopped after account creation, choose Finish interrupted setup with the same login. Configure /media and offline providers in Jellyfin after sharing.",
+  homebox:"Use one shared account. Your email is the username. No mail is sent. Share on LAN closes registration.",
+  media:"Remote access is off by default. If setup stopped after account creation, choose Finish interrupted setup with the same login. After sharing, configure /media and offline providers in Jellyfin.",
   grocy:"Replace the default admin/admin login before sharing.",
-  kolibri:"Setup creates the administrator and learning facility. Guests can read imported content. Learners need passwords. Self-registration, automatic downloads and learner-requested downloads are disabled. If interrupted, verify the same account. Share both ports before importing channels.",
-  notes:"Setup creates a private wiki and disables registration, usage reporting and online update checks. No email or publishing license is configured. After sharing, add users and check page permissions in DokuWiki."
+  kolibri:"Setup creates a facility and an administrator. Guests can read imported lessons. Learners need passwords. Self-registration, automatic downloads and learner-requested downloads are off. Share both ports before importing channels. If setup stops, verify the same account.",
+  notes:"The wiki starts private. Registration, usage reports and online update checks are off. After sharing, add users and check page permissions in DokuWiki."
 }[moduleId];
 const option=document.createElement("option");option.value=creates?"create":"secure-default";option.textContent=creates?"Create account":"Replace default password";field("mode").prepend(option);field("mode").value=option.value;
 if(media){const finish=document.createElement("option");finish.value="finish-setup";finish.textContent="Finish interrupted setup";field("mode").append(finish);}

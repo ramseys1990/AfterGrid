@@ -457,6 +457,12 @@ def browser_maps():
             clear=page.locator("#plan button[type=reset]")
             assert save.evaluate("e => getComputedStyle(e).backgroundColor") != clear.evaluate("e => getComputedStyle(e).backgroundColor")
             assert clear.evaluate("e => e.getBoundingClientRect().height") >= 44
+            expect(page.locator("#comms-login")).to_be_hidden()
+            for kind in ("plan","device"):
+                editor=page.locator("#"+kind)
+                editor.evaluate("form => form.elements.id.value='42'")
+                editor.locator("button[type=reset]").evaluate("button => button.click()")
+                assert editor.evaluate("form => new FormData(form).get('id')")==""
             capture(page,"native-mobile-pace")
             page.locator("#plan [name=name]").fill("Unsaved draft")
             page.locator('[data-ag-comms-tab="devices"]').click()
@@ -547,7 +553,11 @@ def browser_maps():
             expect(page.locator("#plan-admin")).to_be_visible(timeout=20000)
             page.locator("#waypoint-form [name=name]").fill("CI meeting point")
             page.locator("#waypoint-form [name=coords]").fill("9.5209,47.1394")
+            # A committed waypoint survives a failed list refresh. Only repeat the read.
+            page.route("**/api/maps/plans",lambda route:route.fulfill(status=503,json={"detail":"Offline"}),times=1)
             page.locator("#waypoint-form button").last.click()
+            expect(page.locator("#plan-message")).to_contain_text("Waypoint saved. Refresh shared plans")
+            page.locator("#plans-refresh").click()
             expect(page.locator("#waypoints-list")).to_contain_text("CI meeting point")
             page.locator("#save-route [name=name]").fill("CI route")
             page.locator("#save-route button").click()
@@ -563,7 +573,8 @@ def browser_maps():
             page.locator("#routes-list button",has_text="View").click()
             expect(page.locator("#route-message")).to_contain_text("Saved route snapshot: CI route")
             page.goto(BASE+"/communications")
-            expect(page.locator("#message")).to_contain_text("Updated from local server.",timeout=30000)
+            expect(page.locator("#services article").first).to_be_attached(timeout=30000)
+            expect(page.locator("#comms-login")).to_be_visible()
             expect(page.locator("#plan")).to_be_hidden()
             expect(page.locator("#device")).to_be_hidden()
             assert not external,external

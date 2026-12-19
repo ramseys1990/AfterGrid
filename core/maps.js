@@ -193,7 +193,11 @@
   }
   function button(row,label,handler){const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",async()=>{try{await handler();}catch(e){planMessage.textContent=e.message;}});row.append(b);}
   function text(row,value){const n=document.createElement("span");n.textContent=value;row.append(n);}
-  async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await refreshPlans();}}
+  async function deletePlan(kind,id){if(await confirmPortalAction("Remove this shared "+kind+"?")){await planApi("/api/admin/maps/plans/delete",{kind,id});await afterPlanChange("Deleted.");}}
+  async function afterPlanChange(message){
+    try{await refreshPlans();}catch{message+=" Refresh shared plans to see changes.";}
+    planMessage.textContent=message;
+  }
   async function refreshPlans(){
     const status=await planApi("/api/status");canEdit=!!status.admin;
     document.getElementById("map-manage-downloads").hidden=!canEdit;
@@ -217,26 +221,38 @@
     if(!wl.children.length)wl.textContent="No shared waypoints.";
     if(!rl.children.length)rl.textContent="No saved routes.";
   }
-  document.getElementById("plans-refresh").addEventListener("click",()=>refreshPlans().catch(e=>{planMessage.textContent=e.message;}));
+  document.getElementById("plans-refresh").addEventListener("click",()=>refreshPlans().then(()=>{planMessage.textContent="";}).catch(e=>{planMessage.textContent=e.message;}));
   document.getElementById("waypoint-pick").addEventListener("click",()=>{if(!map){planMessage.textContent="Enter coordinates manually.";return;}pick="waypoint";routeMessage.textContent="Select a waypoint on the map.";});
   document.getElementById("waypoint-form").addEventListener("submit",async event=>{
     event.preventDefault();const f=event.currentTarget;
-    try{await planApi("/api/admin/maps/waypoints",{name:f.elements.name.value,kind:f.elements.kind.value,coords:readPoint(f.elements.coords.value)});f.reset();await refreshPlans();planMessage.textContent="Waypoint saved.";}catch(e){planMessage.textContent=e.message;}
+    const save=f.querySelector("button:not([type])");
+    if(save.disabled)return;
+    save.disabled=true;
+    try{await planApi("/api/admin/maps/waypoints",{name:f.elements.name.value,kind:f.elements.kind.value,coords:readPoint(f.elements.coords.value)});f.reset();await afterPlanChange("Waypoint saved.");}catch(e){planMessage.textContent=e.message;}
+    finally{save.disabled=false;}
   });
   document.getElementById("save-route").addEventListener("submit",async event=>{
     event.preventDefault();const f=event.currentTarget;
-    try{if(!lastRoute||!routeMode)throw Error("Calculate or display a route first");await planApi("/api/admin/maps/routes",{name:f.elements.name.value,mode:routeMode,coordinates:lastRoute.coordinates});f.reset();await refreshPlans();planMessage.textContent="Route snapshot saved.";}catch(e){planMessage.textContent=e.message;}
+    const save=f.querySelector("button:not([type])");
+    if(save.disabled)return;
+    save.disabled=true;
+    try{if(!lastRoute||!routeMode)throw Error("Calculate or display a route first");await planApi("/api/admin/maps/routes",{name:f.elements.name.value,mode:routeMode,coordinates:lastRoute.coordinates});f.reset();await afterPlanChange("Route snapshot saved.");}catch(e){planMessage.textContent=e.message;}
+    finally{save.disabled=false;}
   });
   document.getElementById("import-plan").addEventListener("submit",async event=>{
     event.preventDefault();const f=event.currentTarget, file=f.elements.file.files[0];
+    const save=f.querySelector("button:not([type])");
+    if(save.disabled)return;
+    save.disabled=true;
     try{
       if(!file||file.size>1000000)throw Error("Choose a GPX or KML file no larger than 1 MB");
       const fmt=file.name.split(".").pop().toLowerCase();if(!["gpx","kml"].includes(fmt))throw Error("Choose GPX or KML");
       if(!await confirmPortalAction("Import the supported points and tracks into the shared LAN directory? All LAN users will be able to see them."))return;
       const response=await fetch("/api/admin/maps/import/"+fmt,{method:"POST",headers:{"Content-Type":"application/xml"},body:file});
       const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:"Import failed");
-      await refreshPlans();f.reset();planMessage.textContent="Imported "+data.waypoints+" waypoints and "+data.routes+" route snapshots.";
+      f.reset();await afterPlanChange("Imported "+data.waypoints+" waypoints and "+data.routes+" route snapshots.");
     }catch(e){planMessage.textContent=e.message;}
+    finally{save.disabled=false;}
   });
   async function refreshPlaceIndex(){
     const r=await planApi("/api/admin/maps/places");
