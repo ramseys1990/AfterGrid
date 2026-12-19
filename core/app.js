@@ -450,9 +450,10 @@ async function routingNeedsRegion(){
 async function installApplication(id){
   if(id==="routing"&&await routingNeedsRegion()){
     chooseRoutingRegion();
-    return;
+    return false;
   }
   await api("/api/admin/modules/"+id+"/install",{});
+  return true;
 }
 async function renderModules(){
     const roleAtRequest=!!status?.admin;
@@ -741,7 +742,6 @@ function renderModuleRelease(result,root){
   line("Latest upstream release: "+result.latest_version);
   if(result.comparison==="newer"){
     const review=result.image_review;
-    line("Newer upstream release published.");
     line(review?.update_available?"Update available from the application publisher.":review?.status==="available"?"Image available, but this application is not ready to update."
       :review?.status==="not_reviewed"?"This application's image naming convention is not yet reviewed."
       :"Image availability could not be confirmed. Your installed application is unchanged.");
@@ -762,7 +762,7 @@ function renderModuleRelease(result,root){
       choice.append(prompt);update.hidden=true;
       const submit=async backup=>{
         for(const b of choice.querySelectorAll("button"))b.disabled=true;
-        try{await api("/api/admin/modules/"+result.module+"/update",{version:result.latest_version,backup});choice.remove();line("Update started. Check Activity for progress.");await renderJobs();}
+        try{await api("/api/admin/modules/"+result.module+"/update",{version:result.latest_version,backup});choice.remove();line("Update queued. See Recent jobs.");nextPanelCheck=0;}
         catch(e){line(e.message);for(const b of choice.querySelectorAll("button"))b.disabled=false;}
       };
       if(result.image_review.backup_supported){const b=document.createElement("button");b.textContent="Back up and update";b.onclick=()=>submit(true);choice.append(b);}
@@ -1804,7 +1804,19 @@ async function renderDownloads(){
   restorePollFocus(root,focused);
 }
 
-async function renderInstallationSummary(){
+async function retryInstallation(button,id,name){
+  if(!await confirmPortalAction("Retry installation of "+name+" using existing data?","Retry",button))return;
+  button.disabled=true;
+  error("");
+  try{
+    if(!await installApplication(id)){button.disabled=false;return;}
+  }catch(e){error(e);button.disabled=false;return;}
+  // Let the existing activity poll replace this row once fresh results arrive.
+  button.textContent="Retry queued";
+  nextPanelCheck=0;
+}
+
+async function renderInstallationSummary(poll=false){
   const root=$("installation-summary");
   try{
     const report=await api("/api/admin/installation-summary");
@@ -1814,7 +1826,7 @@ async function renderInstallationSummary(){
     if(signature===installationRenderSignature)return;
     const focused=pollFocusKey(root);
     installationRenderSignature=signature;root.replaceChildren();
-    if(!rows.length){root.textContent="No optional applications have been selected for installation.";restorePollFocus(root,focused);return;}
+    if(!rows.length){root.textContent="No apps selected.";restorePollFocus(root,focused);return;}
     const counts={queued:0,running:0,succeeded:0,failed:0,interrupted:0};
     for(const item of rows)if(Object.hasOwn(counts,item.state))counts[item.state]++;
     const total=document.createElement("p");
@@ -1828,17 +1840,12 @@ async function renderInstallationSummary(){
       if(item.total>0){const p=document.createElement("progress");p.max=item.total;p.value=item.completed;p.setAttribute("aria-label","Completed stages for "+item.name);row.append(p);}
       if(item.retry_available&&!status.recovery_maintenance&&!status.recovery_core_only&&!status.recovery_offline){
         const b=document.createElement("button");b.type="button";b.dataset.pollFocus="installation-"+item.module;b.textContent="Retry "+item.name;
-        b.addEventListener("click",async()=>{
-          if(!await confirmPortalAction("Retry "+item.name+" using existing data?"))return;
-          b.disabled=true;
-          try{await installApplication(item.module);await renderJobs();await renderInstallationSummary();await renderModules();}
-          catch(e){error(e);b.disabled=false;}
-        });row.append(b);
+        b.addEventListener("click",()=>retryInstallation(b,item.module,item.name));row.append(b);
       }
       root.append(row);
     }
     restorePollFocus(root,focused);
-  }catch(e){installationRenderSignature="";if(status?.admin){const focused=pollFocusKey(root);root.textContent="Installation summary unavailable: "+e.message;restorePollFocus(root,focused);}}
+  }catch(e){if(poll)throw e;installationRenderSignature="";if(status?.admin){const focused=pollFocusKey(root);root.textContent="Installation summary unavailable: "+e.message;restorePollFocus(root,focused);}}
 }
 async function renderJobs(){
   let jobs;
@@ -1865,7 +1872,7 @@ async function renderJobs(){
     const stage=document.createElement("p");stage.textContent=job.stage;row.append(stage);
     if(job.action==="install"&&["failed","interrupted"].includes(job.state)&&!pending.has(job.module)&&jobs.find(j=>j.module===job.module)?.id===job.id&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance){
       const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="retry-"+job.id;retry.textContent="Retry this application";
-      retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await installApplication(job.module);await renderJobs();await renderModules();}catch(e){error(e);retry.disabled=false;}});row.append(retry);
+      retry.addEventListener("click",()=>retryInstallation(retry,job.module,job.module));row.append(retry);
     }
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
     const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
@@ -2052,7 +2059,7 @@ setInterval(async()=>{
   try{
     for(const [label,refreshPanel] of [
       ["activity",async()=>{if(await renderJobs())await renderModules();}],
-      ["installation summary",renderInstallationSummary],
+      ["installation summary",()=>renderInstallationSummary(true)],
       ["content downloads",renderDownloads],
       ["regional maps",refreshMaps],
       ["routing data",refreshRoutingData]

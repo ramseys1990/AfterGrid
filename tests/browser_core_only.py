@@ -1386,8 +1386,19 @@ def main():
                     job.update(state="running", stage="Installing")
                     expect(retry).to_have_count(0)
                     expect(page.locator("#jobs")).to_be_focused()
+                    job.update(state="failed",stage="Retry available")
+                    expect(retry).to_be_visible()
+                    installs=[]
+                    def accept_retry(route):
+                        installs.append(route.request.method)
+                        route.fulfill(status=202,json={"id":2})
+                    page.route("**/api/admin/modules/kiwix/install",accept_retry)
                     page.unroute("**/api/admin/jobs")
                     page.route("**/api/admin/jobs", lambda route: route.abort())
+                    retry.click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Retry",exact=True).click()
+                    queued=page.locator("#jobs").get_by_role("button",name="Retry queued")
+                    expect(queued).to_be_disabled()
                     page.route("**/api/admin/content/downloads", lambda route: route.fulfill(json=[
                         {"key": "test", "name": "Independent download", "state": "running",
                          "detail": "Still refreshing", "bytes": 1, "size": 2}
@@ -1397,6 +1408,9 @@ def main():
                     assert poll_status.evaluate("e => getComputedStyle(e).color") == page.locator("#error").evaluate("e => getComputedStyle(e).color")
                     assert poll_status.evaluate("e => getComputedStyle(e).borderTopStyle") == "solid"
                     expect(page.locator("#downloads")).to_contain_text("Independent download")
+                    expect(queued).to_be_disabled()
+                    assert installs==["POST"]
+                    page.unroute("**/api/admin/modules/kiwix/install")
                     # Latest map/routing status joins the feed without another poller.
                     page.route("**/api/admin/maps", lambda route: route.fulfill(json={
                         "state":"failed","detail":"Map fixture failed","notification_id":"a"*64,
