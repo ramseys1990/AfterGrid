@@ -1396,7 +1396,7 @@ def main():
                     page.unroute("**/api/admin/jobs")
                     page.route("**/api/admin/jobs", lambda route: route.abort())
                     retry.click()
-                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Retry",exact=True).click()
+                    page.get_by_role("dialog",name="Retry",exact=True).get_by_role("button",name="Retry",exact=True).click()
                     queued=page.locator("#jobs").get_by_role("button",name="Retry queued")
                     expect(queued).to_be_disabled()
                     page.route("**/api/admin/content/downloads", lambda route: route.fulfill(json=[
