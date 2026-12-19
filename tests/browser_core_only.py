@@ -216,6 +216,26 @@ def main():
                     expect(search).to_be_visible()
                     expect(fresh.locator("#geography-download-type")).to_have_value("routes")
                     assert not installs
+                    fresh.locator('[data-ag-section="apps"]').click()
+                    fresh.locator('[data-ag-open-app="maps"]').click()
+                    maps_install="**/api/admin/modules/maps/install"
+                    fresh.route(maps_install,install_fixture)
+                    fresh.route(maps_install,lambda r:r.fulfill(status=409,json={"detail":"Install rejected"}),times=1)
+                    install=fresh.locator("#app-maps").get_by_role("button",name="install",exact=True)
+                    install.click()
+                    expect(fresh.locator("#error")).to_contain_text("Install rejected")
+                    expect(install).to_be_enabled()
+                    fresh.route("**/api/admin/jobs",lambda r:r.abort())
+                    install.click()
+                    queued=fresh.locator("#app-maps").get_by_role("button",name="Install queued")
+                    expect(queued).to_be_disabled()
+                    expect(fresh.locator("#ag-poll-status")).to_contain_text("Could not refresh activity")
+                    expect(queued).to_be_disabled()
+                    assert len(installs)==1
+                    fresh.unroute("**/api/admin/jobs")
+                    fresh.route("**/api/admin/jobs",lambda r:r.fulfill(json=[
+                        {"id":12,"module":"maps","action":"install","state":"failed","stage":"Failed","log":""}]))
+                    expect(install).to_be_enabled()
                     fresh.close()
                     # Personal layout uses existing cards and only browser-local IDs.
                     customize=page.locator("#ag-dashboard-customize")

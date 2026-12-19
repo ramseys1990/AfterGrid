@@ -447,12 +447,18 @@ async function routingNeedsRegion(){
   const data=await api("/api/admin/routing-data");
   return data.needs_region===true;
 }
+let installGeneration=0;
 async function installApplication(id){
   if(id==="routing"&&await routingNeedsRegion()){
     chooseRoutingRegion();
     return false;
   }
   await api("/api/admin/modules/"+id+"/install",{});
+  if(status?.admin){
+    installGeneration++;
+    pending.add(id);
+    nextPanelCheck=0;
+  }
   return true;
 }
 async function renderModules(){
@@ -692,12 +698,17 @@ async function renderModules(){
             if(action==="uninstall"&&!await confirmPortalAction("Uninstall "+mod.name+"? Its data will stay on this server.","Uninstall",b))return;
             b.disabled=true;error("");
             try{
-              if(action==="install")await installApplication(mod.id);
-              else await api("/api/admin/modules/"+mod.id+"/"+action,{});
+              if(action==="install"){
+                if(await installApplication(mod.id))b.textContent="Install queued";
+                return;
+              }
+              await api("/api/admin/modules/"+mod.id+"/"+action,{});
               await renderJobs();await renderModules();
             }
-            catch(e){error(e);}finally{b.disabled=false;}
-          });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:controls).append(b);
+            catch(e){error(e);}finally{b.disabled=pending.has(mod.id);}
+          });b.disabled=pending.has(mod.id);
+          if(action==="install"&&b.disabled)b.textContent="Install in progress";
+          (action==="uninstall"?removalControls:controls).append(b);
         }
         service.append(controls);
         if(removalControls.children.length){const warning=document.createElement("p");warning.textContent="Uninstalling keeps your app data on this server.";advanced.append(warning,removalControls);}else advanced.remove();
@@ -1848,17 +1859,19 @@ async function renderInstallationSummary(poll=false){
   }catch(e){if(poll)throw e;installationRenderSignature="";if(status?.admin){const focused=pollFocusKey(root);root.textContent="Installation summary unavailable: "+e.message;restorePollFocus(root,focused);}}
 }
 async function renderJobs(){
+  const generation=installGeneration;
   let jobs;
   try{jobs=await api("/api/admin/jobs");}
   catch(e){setNotificationSource("jobs",null);e.jobFeedFailure=true;throw e;}
-  if(!status?.admin)return false;
+  if(!status?.admin||generation!==installGeneration)return false;
   if(showingJobError)error("");
   setNotificationSource("jobs",jobs);
   const parent=$("jobs");
   const signature=JSON.stringify(jobs.map(j=>[j.id,j.state]));
-  const changed=signature!==jobSignature;
+  const active=new Set(jobs.filter(j=>["queued","running"].includes(j.state)).map(j=>j.module));
+  const changed=signature!==jobSignature||[...pending].some(id=>!active.has(id));
   jobSignature=signature;
-  pending=new Set(jobs.filter(j=>["queued","running"].includes(j.state)).map(j=>j.module));
+  pending=active;
   const renderSignature=JSON.stringify([jobs,!!status.recovery_maintenance,!!status.recovery_core_only,!!status.recovery_offline]);
   if(renderSignature===jobRenderSignature)return changed;
   jobRenderSignature=renderSignature;
@@ -2058,7 +2071,11 @@ setInterval(async()=>{
   const failures=[];
   try{
     for(const [label,refreshPanel] of [
-      ["activity",async()=>{if(await renderJobs())await renderModules();}],
+      ["activity",async()=>{
+        if(await renderJobs()){
+          try{await renderModules();}catch(e){jobSignature="";throw e;}
+        }
+      }],
       ["installation summary",()=>renderInstallationSummary(true)],
       ["content downloads",renderDownloads],
       ["regional maps",refreshMaps],
