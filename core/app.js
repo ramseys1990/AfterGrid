@@ -2,7 +2,13 @@
 const $ = id => document.getElementById(id);
 let status;
 let pending=new Set(), jobSignature="",jobRenderSignature="",installationRenderSignature="";
-function error(message){ $("error").textContent=message; $("error").hidden=!message; }
+let showingJobError=false;
+function error(reason){
+  showingJobError=reason?.jobFeedFailure===true;
+  const message=reason?.message??reason;
+  $("error").textContent=message;
+  $("error").hidden=!message;
+}
 // Navigation changes presentation only. The server remains the authority for
 // administrative access; the existing hidden attributes and handlers stay intact.
 const portalSections=[
@@ -534,13 +540,13 @@ async function renderModules(){
                     if(!await confirmPortalAction(warning)||generation!==credentialGeneration||!card.isConnected||!status?.admin)return;
                     routeButton.disabled=true;
                     try{await api("/api/admin/tailscale/route/"+(enabling?"enable":"disable"),{confirmed:true});details.replaceChildren();details.hidden=true;reveal.textContent=reveal.dataset.agReveal;await renderJobs();await renderModules();}
-                    catch(e){if(card.isConnected&&status?.admin)error(e.message);routeButton.disabled=false;}
+                    catch(e){if(card.isConnected&&status?.admin)error(e);routeButton.disabled=false;}
                   });
                   details.append(routeButton);
                 }
               }
               details.hidden=false;reveal.textContent="Hide connection details";
-            }catch(e){if(generation===credentialGeneration&&card.isConnected&&status?.admin)error(e.message);}
+            }catch(e){if(generation===credentialGeneration&&card.isConnected&&status?.admin)error(e);}
             finally{reveal.disabled=false;}
           });service.append(reveal,details);
         }
@@ -550,7 +556,7 @@ async function renderModules(){
           reveal.addEventListener("click",async()=>{
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show initial MeshMonitor credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!await confirmPortalAction("Initial credentials will travel over unencrypted HTTP. Continue only on a trusted LAN?"))return;
-            try{const generation=credentialGeneration;const c=await api("/api/admin/meshmonitor/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e.message);}
+            try{const generation=credentialGeneration;const c=await api("/api/admin/meshmonitor/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nInitial password: "+c.initial_password+"\nIf changed in MeshMonitor, use your new password.";credentials.hidden=false;reveal.textContent="Hide credentials";}catch(e){error(e);}
           });service.append(reveal,credentials);
         }
         if(mod.id==="kopia" && mod.status==="running"){
@@ -560,7 +566,7 @@ async function renderModules(){
             if(!credentials.hidden){credentials.textContent="";credentials.hidden=true;reveal.textContent="Show backup credentials";return;}
             if(location.protocol!=="https:"&&!["127.0.0.1","localhost"].includes(location.hostname)&&!await confirmPortalAction("These backup credentials will travel over unencrypted HTTP. Continue only on your trusted LAN?"))return;
             try{const generation=credentialGeneration;const c=await api("/api/admin/kopia/credentials",{});if(generation!==credentialGeneration||!card.isConnected||!status?.admin||selectedApplication&&selectedApplication!==mod.id)return;credentials.textContent="Username: "+c.username+"\nUI password: "+c.ui_password+"\nRepository password: "+c.repository_password;credentials.hidden=false;reveal.textContent="Hide credentials";}
-            catch(e){error(e.message);}
+            catch(e){error(e);}
           });service.append(reveal,credentials);
         }
         const actions=mod.status==="not installed"?["install"]:mod.status==="running"?["stop","restart","uninstall"]:["start","install","stop","uninstall"];
@@ -590,7 +596,7 @@ async function renderModules(){
             if(!await confirmPortalAction("Temporarily stop "+mod.name+" if running, create a Kopia snapshot, then restore its prior state. Confirm Kopia is connected, no other backups or native administration are active and no one is editing application files. This does not verify a restore or separate worker secrets. Continue?"))return;
             snapshot.disabled=true;
             try{await api("/api/admin/modules/"+mod.id+"/snapshot",{confirmed:true});await renderJobs();await renderModules();}
-            catch(e){error(e.message);snapshot.disabled=false;}
+            catch(e){error(e);snapshot.disabled=false;}
           });backup.append(snapshot);
         }
         if(["grocy","homebox","notes","meshmonitor","tak","kolibri","media"].includes(mod.id)){
@@ -600,7 +606,7 @@ async function renderModules(){
             if(!await confirmPortalAction("Restore the latest successful managed "+mod.name+" snapshot into a NEW private directory under /restore, then check application data. Live files are not replaced. Confirm space is available and no native backup administration is active. Restored files remain on disk for review. Continue?"))return;
             verify.disabled=true;
             try{await api("/api/admin/modules/"+mod.id+"/verify-snapshot",{confirmed:true});await renderJobs();await renderModules();}
-            catch(e){error(e.message);verify.disabled=false;}
+            catch(e){error(e);verify.disabled=false;}
           });backup.append(verify);
         }
         if(["kiwix","maps","routing","media"].includes(mod.id)){
@@ -611,7 +617,7 @@ async function renderModules(){
               if(!await confirmPortalAction(message))return;
               b.disabled=true;
               try{await api("/api/admin/backups/content/"+mod.id+"/"+action,{confirmed:true});await renderJobs();await renderModules();}
-              catch(e){error(e.message);b.disabled=false;}
+              catch(e){error(e);b.disabled=false;}
             });backup.append(b);
           }
         }
@@ -689,7 +695,7 @@ async function renderModules(){
               else await api("/api/admin/modules/"+mod.id+"/"+action,{});
               await renderJobs();await renderModules();
             }
-            catch(e){error(e.message);}finally{b.disabled=false;}
+            catch(e){error(e);}finally{b.disabled=false;}
           });b.disabled=pending.has(mod.id);(action==="uninstall"?removalControls:controls).append(b);
         }
         service.append(controls);
@@ -1614,7 +1620,7 @@ async function submitWizard(modules){
       else if(modules.length){activitySelection="install";selectPortalSection("activity",true);}
       else selectPortalSection("home",true);
     }else $("wizard-message").textContent="Setup is unconfirmed. Reconnect and check your saved selection.";
-    error(e.message);
+    error(e);
   }finally{
     submittingWizard=false;
     if(status?.admin&&status.selection_pending)showWizardStep(wizardStep);
@@ -1661,7 +1667,7 @@ async function refreshLocalContent(){
       if(question&&!await confirmPortalAction(question))return;
       b.disabled=true;error("");
       try{await api("/api/admin/content/local",{name:file.name,action});await refreshLocalContent();await renderDownloads();}
-      catch(e){error(e.message);}finally{b.disabled=false;}
+      catch(e){error(e);}finally{b.disabled=false;}
     });parent.append(b);
   }
   for(const file of info.files){
@@ -1731,7 +1737,7 @@ async function searchContent(offset){
       card.append(h,p,meta);
       if(entry.download_key){
         const b=document.createElement("button");b.textContent="Download to server";
-        b.addEventListener("click",async()=>{if(!await confirmPortalAction("Download and verify "+entry.title+" ("+bytes(entry.size_bytes)+")?"))return;b.disabled=true;try{await api("/api/admin/content/downloads",{key:entry.download_key});await renderDownloads();}catch(e){error(e.message);}finally{b.disabled=false;}});
+        b.addEventListener("click",async()=>{if(!await confirmPortalAction("Download and verify "+entry.title+" ("+bytes(entry.size_bytes)+")?"))return;b.disabled=true;try{await api("/api/admin/content/downloads",{key:entry.download_key});await renderDownloads();}catch(e){error(e);}finally{b.disabled=false;}});
         card.append(b);
       }
       root.append(card);
@@ -1778,7 +1784,7 @@ async function renderDownloads(){
     const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");
     title.textContent=d.name+" · "+d.state;detail.textContent=d.detail+" — "+bytes(d.bytes)+" / "+bytes(d.size);card.append(title,detail);
     if(d.size){const bar=document.createElement("progress");bar.max=d.size;bar.value=Math.min(d.bytes,d.size);card.append(bar);}
-    if(d.state==="failed"){const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="download-"+d.key;retry.textContent="Retry / resume";retry.addEventListener("click",async()=>{try{await api("/api/admin/content/downloads",{key:d.key});await renderDownloads();}catch(e){error(e.message);}});card.append(retry);}
+    if(d.state==="failed"){const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="download-"+d.key;retry.textContent="Retry / resume";retry.addEventListener("click",async()=>{try{await api("/api/admin/content/downloads",{key:d.key});await renderDownloads();}catch(e){error(e);}});card.append(retry);}
     root.append(card);
   }
   if(!rows.length)root.textContent="No downloads queued.";
@@ -1814,7 +1820,7 @@ async function renderInstallationSummary(){
           if(!await confirmPortalAction("Retry "+item.name+" using existing data?"))return;
           b.disabled=true;
           try{await installApplication(item.module);await renderJobs();await renderInstallationSummary();await renderModules();}
-          catch(e){error(e.message);b.disabled=false;}
+          catch(e){error(e);b.disabled=false;}
         });row.append(b);
       }
       root.append(row);
@@ -1825,8 +1831,9 @@ async function renderInstallationSummary(){
 async function renderJobs(){
   let jobs;
   try{jobs=await api("/api/admin/jobs");}
-  catch(e){setNotificationSource("jobs",null);throw e;}
+  catch(e){setNotificationSource("jobs",null);e.jobFeedFailure=true;throw e;}
   if(!status?.admin)return false;
+  if(showingJobError)error("");
   setNotificationSource("jobs",jobs);
   const parent=$("jobs");
   const signature=JSON.stringify(jobs.map(j=>[j.id,j.state]));
@@ -1846,7 +1853,7 @@ async function renderJobs(){
     const stage=document.createElement("p");stage.textContent=job.stage;row.append(stage);
     if(job.action==="install"&&["failed","interrupted"].includes(job.state)&&!pending.has(job.module)&&jobs.find(j=>j.module===job.module)?.id===job.id&&!status.recovery_core_only&&!status.recovery_offline&&!status.recovery_maintenance){
       const retry=document.createElement("button");retry.type="button";retry.dataset.pollFocus="retry-"+job.id;retry.textContent="Retry this application";
-      retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await installApplication(job.module);await renderJobs();await renderModules();}catch(e){error(e.message);retry.disabled=false;}});row.append(retry);
+      retry.addEventListener("click",async()=>{if(!await confirmPortalAction("Retry installation of "+job.module+" using existing application data?"))return;retry.disabled=true;try{await installApplication(job.module);await renderJobs();await renderModules();}catch(e){error(e);retry.disabled=false;}});row.append(retry);
     }
     if(job.total){const progress=document.createElement("progress");progress.max=job.total;progress.value=job.completed;progress.setAttribute("aria-label","Completed installation stages");row.append(progress);}
     const details=document.createElement("details");details.dataset.job=String(job.id);details.open=open.has(String(job.id));const summary=document.createElement("summary");summary.dataset.pollFocus="output-"+job.id;summary.textContent="Docker output";const pre=document.createElement("pre");pre.textContent=job.log;details.append(summary,pre);row.append(details);parent.append(row);
@@ -2010,7 +2017,7 @@ document.addEventListener("visibilitychange",()=>{
 });
 let polling=false,nextPanelCheck=0;
 function needsFrequentChecks(){
-  if(!pollStatus.hidden||coreStatusWatch||pending.size)return true;
+  if(showingJobError||!pollStatus.hidden||coreStatusWatch||pending.size)return true;
   if(["activity","all"].includes(portalSelection))return true;
   return ["maps","routing","downloads"].some(source=>notificationSources[source]?.some(row=>
     ["running","queued","downloading","verifying","estimating","preparing","building"].includes(row?.state)));
@@ -2021,7 +2028,7 @@ pollStatus.className="ag-refresh-notice";
 pollStatus.setAttribute("role","status");
 pollStatus.hidden=true;
 $("error").after(pollStatus);
-const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e.message)));$("catalog").before(refreshModules);
+const refreshModules=document.createElement("button");refreshModules.id="ag-catalog-refresh";refreshModules.textContent="Refresh applications";refreshModules.addEventListener("click",()=>renderModules().catch(e=>error(e)));$("catalog").before(refreshModules);
 setInterval(async()=>{
   if(document.hidden||polling||!status?.admin||$("dashboard").hidden||document.getElementById("ag-action-confirmation")?.open)return;
   maybeRefreshCoreUpdate();
@@ -2040,10 +2047,12 @@ setInterval(async()=>{
     ]){
       if(document.hidden)return;
       if(!status?.admin)break;
-      try{await refreshPanel();}catch{failures.push(label);}
+      try{await refreshPanel();}catch(e){
+        if(!showingJobError||!e?.jobFeedFailure)failures.push(label);
+      }
     }
     if(!status?.admin)return;
-    const message=failures.length?"Could not refresh "+failures.join(", ")+". The portal will retry automatically. If it persists, check the server connection and reload.":"";
+    const message=failures.length?"Could not refresh "+failures.join(", ")+". Retrying automatically.":"";
     if(pollStatus.textContent!==message)pollStatus.textContent=message;
     pollStatus.hidden=!message;
   }finally{polling=false;}
@@ -2054,13 +2063,13 @@ for(const [id,path] of [["setup-form","/api/setup"],["login-form","/api/login"]]
     event.preventDefault();error("");
     const form=event.currentTarget,button=form.querySelector("button");button.disabled=true;
     try{await api(path,Object.fromEntries(new FormData(form)));form.reset();await refresh();}
-    catch(e){error(e.message);}finally{button.disabled=false;}
+    catch(e){error(e);}finally{button.disabled=false;}
   });
 }
 $("auth").addEventListener("click",async()=>{
   error("");
   try{if(status.admin){await api("/api/logout",{});await refresh();}else view("login");}
-  catch(e){error(e.message);}
+  catch(e){error(e);}
 });
 $("cancel").addEventListener("click",()=>{error("");view("dashboard");});
 
@@ -2310,11 +2319,11 @@ $("map-estimate").addEventListener("submit",async event=>{
   event.preventDefault();
   const v=Object.fromEntries(new FormData(event.currentTarget));
   try{await api("/api/admin/maps/estimate",{build:v.build||null,bbox:[v.west,v.south,v.east,v.north].map(Number),zoom:Number(v.zoom),...(v.archive_slug?{archive:"region-"+v.archive_slug+".pmtiles"}:{})});await refreshMaps();}
-  catch(e){error(e.message);}
+  catch(e){error(e);}
 });
 $("region-verify").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Verify the existing local map archive? This is a read-only native structure check."))return;
-  try{await api("/api/admin/maps/verify-local",{});await refreshMaps();}catch(e){error(e.message);}
+  try{await api("/api/admin/maps/verify-local",{});await refreshMaps();}catch(e){error(e);}
 });
 $("map-pack-download").addEventListener("click",async()=>{
   const button=$("map-pack-download"),token=button.dataset.token;
@@ -2322,11 +2331,11 @@ $("map-pack-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download the reviewed map pack? Internet and free storage are required. Completed maps will be kept if a later region fails."))return;
   button.disabled=true;
   try{await api("/api/admin/maps/pack-download",{token});await refreshMaps();}
-  catch(e){error(e.message);await refreshMaps();}
+  catch(e){error(e);await refreshMaps();}
 });
 $("map-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download this regional archive? Internet and free storage are required."))return;
-  try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e.message);}
+  try{await api("/api/admin/maps/download",{});await refreshMaps();}catch(e){error(e);}
 });
 async function refreshRoutingData(){
   let r;
@@ -2356,7 +2365,7 @@ async function refreshRoutingData(){
   const busy=pending.has("routing")||["estimating","downloading","verifying"].includes(r.state);
   function graphButton(label,action,question){
     const b=document.createElement("button");b.type="button";b.dataset.pollFocus="routing-"+action;b.textContent=label;b.disabled=busy;
-    b.addEventListener("click",async()=>{if(!await confirmPortalAction(question))return;b.disabled=true;try{await api("/api/admin/modules/routing/"+action,{});await renderJobs();await renderModules();await refreshRoutingData();}catch(e){error(e.message);b.disabled=false;}});controls.append(b);
+    b.addEventListener("click",async()=>{if(!await confirmPortalAction(question))return;b.disabled=true;try{await api("/api/admin/modules/routing/"+action,{});await renderJobs();await renderModules();await refreshRoutingData();}catch(e){error(e);b.disabled=false;}});controls.append(b);
   }
   const a=r.selected_slot==="tiles", b=r.selected_slot==="tiles-next";
   if((a&&r.original_ready&&!r.candidate_occupied&&r.files.some(f=>f.name==="incoming.osm.pbf"))||(b&&r.candidate_ready&&!r.original_occupied&&r.files.some(f=>f.name==="region.osm.pbf")))
@@ -2397,7 +2406,7 @@ async function refreshRoutingData(){
   window.dispatchEvent(new CustomEvent("aftergrid-routing-coverage",{detail:{...r,restricted:!!(status.recovery_core_only||status.recovery_offline||status.recovery_maintenance)}}));
 }
 $("routing-estimate").addEventListener("submit",async event=>{
-  event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e.message);}
+  event.preventDefault();try{await api("/api/admin/routing-data/estimate",{region:event.currentTarget.elements.region.value});await refreshRoutingData();}catch(e){error(e);}
 });
 $("routing-pack-download").addEventListener("click",async()=>{
   const button=$("routing-pack-download"),token=button.dataset.token;
@@ -2405,10 +2414,10 @@ $("routing-pack-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download and merge this small routing pack? The active graph is retained. Graph preparation is a separate step."))return;
   button.disabled=true;
   try{await api("/api/admin/routing-data/pack-download",{token});await refreshRoutingData();}
-  catch(e){error(e.message);await refreshRoutingData();}
+  catch(e){error(e);await refreshRoutingData();}
 });
 $("routing-download").addEventListener("click",async()=>{
   if(!await confirmPortalAction("Download selected PBF? Existing routing graph will not be replaced."))return;
-  try{await api("/api/admin/routing-data/download",{});await refreshRoutingData();}catch(e){error(e.message);}
+  try{await api("/api/admin/routing-data/download",{});await refreshRoutingData();}catch(e){error(e);}
 });
-refresh().catch(e=>error(e.message));
+refresh().catch(e=>error(e));
