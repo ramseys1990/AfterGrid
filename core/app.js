@@ -2107,10 +2107,10 @@ function renderDirectory(){
     title.textContent=h.name;
     const owned=directory.locations.filter(l=>l.owner_id===h.id).length;
     const stored=directory.locations.filter(l=>l.storage_id===h.id).length;
-    summary.textContent=owned+" owned location references · "+stored+" storage location references (not item counts)";
+    summary.textContent="Locations owned: "+owned+" · Storage sites: "+stored;
     card.append(title,summary);
     if(admin){
-      directoryButton(card,"Edit",()=>{const form=$("household-form");form.elements.id.value=h.id;form.elements.name.value=h.name;form.scrollIntoView();});
+      directoryButton(card,"Edit",()=>{const form=$("household-form");form.elements.id.value=h.id;form.elements.name.value=h.name;form.elements.name.focus();});
       directoryButton(card,"Delete",async()=>{if(await confirmPortalAction("Delete this household? Remove or reassign its location references first."))await changeDirectory("/delete",{id:h.id});});
     }
     root.append(card);
@@ -2124,7 +2124,7 @@ function renderDirectory(){
     detail.textContent="Ownership: "+(l.owner_name||"Shared / unassigned")+" · Stored at: "+(l.storage_name||"Shared / unassigned");
     ref.textContent="Native location ID: "+l.native_id;card.append(title,detail,ref);
     if(admin){
-      directoryButton(card,"Edit reference",()=>{const form=$("location-form");for(const key of ["id","module","native_id","label","owner_id","storage_id"])form.elements[key].value=l[key]??"";form.scrollIntoView();});
+      directoryButton(card,"Edit reference",()=>{const form=$("location-form");for(const key of ["id","module","native_id","label","owner_id","storage_id"])form.elements[key].value=l[key]??"";form.elements.label.focus();});
       const report=document.createElement("div");
       directoryButton(card,"Live inventory",async()=>{
         report.textContent="Reading native inventory…";
@@ -2218,6 +2218,10 @@ $("inventory-overview-prev").addEventListener("click",()=>loadOverview(Math.max(
 $("inventory-overview-next").addEventListener("click",()=>{if(overviewNext!==null)loadOverview(overviewNext);});
 $("household-filter").addEventListener("change",renderDirectory);
 $("household-refresh").addEventListener("click",()=>refreshHouseholds().catch(e=>{$("household-message").textContent=e.message;}));
+// Hidden inputs retain their last assigned value across a native form reset.
+for(const id of ["household-form","location-form"]){
+  $(id).addEventListener("reset",event=>{event.currentTarget.elements.id.value="";});
+}
 $("household-reset").addEventListener("click",()=>$("household-form").reset());
 $("location-reset").addEventListener("click",()=>$("location-form").reset());
 $("household-form").addEventListener("submit",async event=>{
@@ -2250,7 +2254,7 @@ async function refreshInventoryConnections(){
 function showNativeLocations(module,locations){
   if(!status?.admin)return;
   const root=$("native-locations");root.replaceChildren();
-  if(!locations.length){root.textContent="No native locations found.";return;}
+  if(!locations.length){root.textContent="No locations found in "+module+".";return;}
   for(const l of locations){
     const row=document.createElement("article"),p=document.createElement("p");p.textContent=l.label;row.append(p);
     directoryButton(row,"Use location",()=>{
@@ -2258,7 +2262,7 @@ function showNativeLocations(module,locations){
       const form=$("location-form");form.reset();
       form.elements.module.value=module;form.elements.native_id.value=l.native_id;form.elements.label.value=l.label;
       if(existing)for(const key of ["id","owner_id","storage_id"])form.elements[key].value=existing[key]??"";
-      revealResource(form);form.scrollIntoView();
+      revealResource(form);form.elements.label.focus();
     });
     root.append(row);
   }
@@ -2266,7 +2270,7 @@ function showNativeLocations(module,locations){
 $("inventory-connect").addEventListener("submit",async event=>{
   event.preventDefault();const form=event.currentTarget,button=form.querySelector("button");button.disabled=true;
   const data=Object.fromEntries(new FormData(form));form.elements.key.value="";
-  try{const r=await api("/api/admin/inventory/connect",data);clearOverview();await refreshInventoryConnections();showNativeLocations(data.module,r.locations);$("household-message").textContent="Native key saved; select a location.";}
+  try{const r=await api("/api/admin/inventory/connect",data);clearOverview();await refreshInventoryConnections();showNativeLocations(data.module,r.locations);$("household-message").textContent=r.locations.length?"Connected. Choose a location.":"Connected.";}
   catch(e){$("household-message").textContent=e.message;}
   finally{button.disabled=false;}
 });

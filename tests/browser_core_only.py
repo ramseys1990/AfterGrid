@@ -149,6 +149,12 @@ def main():
                     expect(page.locator("#ag-navigation [data-ag-section=all]")).to_have_count(0)
                     expect(page.locator("#ag-all-sections")).to_be_visible()
                     expect(page.locator('#preparedness-grid article:visible')).to_have_count(4)
+                    # Starting a new record must never submit the previous edit's hidden ID.
+                    for kind in ("household","location"):
+                        form=page.locator(f"#{kind}-form")
+                        form.evaluate("f => f.elements.id.value='42'")
+                        page.locator(f"#{kind}-reset").evaluate("button => button.click()")
+                        assert form.evaluate("f => new FormData(f).get('id')")==""
                     shot("mobile-core-only-overview")
                     page.set_viewport_size({"width":320,"height":640})
                     assert page.locator("#preparedness-grid").evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")==1
