@@ -1084,6 +1084,23 @@ def main():
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
                     page.set_viewport_size({"width":390,"height":844})
                     expect(page.locator("#backup-manifest-generate")).to_be_visible()
+                    # A failed activity refresh must not suggest resubmitting an accepted backup.
+                    snapshots=[]
+                    def accept_snapshot(route):
+                        snapshots.append(route.request.post_data_json)
+                        route.fulfill(status=202,json={"id":42})
+                    page.route("**/api/admin/backups/core/snapshot",accept_snapshot)
+                    page.route("**/api/admin/jobs",lambda route:route.abort())
+                    page.locator("#backup-core-snapshot").click()
+                    page.get_by_role("dialog",name="Confirm action").get_by_role("button",name="Continue").click()
+                    expect(page.locator("#backup-core-snapshot")).to_be_enabled()
+                    result=page.locator("#backup-core-result")
+                    expect(result).to_contain_text("Core database snapshot queued.")
+                    result.get_by_role("button",name="View recent jobs").click()
+                    expect(page.locator('[data-ag-activity-tab="jobs"]')).to_have_attribute("aria-pressed","true")
+                    assert snapshots==[{"confirmed":True}]
+                    page.unroute("**/api/admin/jobs")
+                    page.unroute("**/api/admin/backups/core/snapshot")
                     # Exercise account forms without creating or changing credentials.
                     for app in ("homebox","grocy","media","kolibri","notes"):
                         page.goto(BASE+"/native-setup/"+app)

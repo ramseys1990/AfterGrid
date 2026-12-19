@@ -1276,6 +1276,19 @@ $("backup-policy-sources").addEventListener("click",async()=>{
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
+async function showQueuedBackup(root,message){
+  const jobs=document.createElement("button");
+  jobs.type="button";
+  jobs.className="ag-action-secondary";
+  jobs.textContent="View recent jobs";
+  jobs.addEventListener("click",()=>{
+    selectActivity("jobs");
+    $("portal-main").focus();
+  });
+  root.replaceChildren(message+" ",jobs);
+  // A failed activity refresh does not undo an accepted request.
+  try{await renderJobs();}catch{nextPanelCheck=0;}
+}
 $("backup-policy-source").addEventListener("change",()=>{$("backup-retention-controls").replaceChildren();$("backup-policy-result").textContent="Read effective policy for selected source.";});
 $("backup-policy-check").addEventListener("click",async()=>{
   const root=$("backup-policy-result"),button=$("backup-policy-check"),select=$("backup-policy-source");
@@ -1309,7 +1322,7 @@ $("backup-policy-check").addEventListener("click",async()=>{
         try{
           const counts=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.valueAsNumber]));
           const job=await api("/api/admin/backups/retention",{key:result.key,expected:p.retention,counts,confirmed:true});
-          if(status?.admin){controls.replaceChildren();root.textContent="Retention job "+job.id+" queued. Check activity and reload effective policy after completion.";await renderJobs();}
+          if(status?.admin){controls.replaceChildren();await showQueuedBackup(root,"Retention job "+job.id+" queued. Reload the policy when it finishes.");}
         }catch(e){if(status?.admin)root.textContent=e.message;}
         finally{apply.disabled=false;}
       });
@@ -1357,7 +1370,7 @@ $("backup-protected-create").addEventListener("click",async()=>{
   const button=$("backup-protected-create");button.disabled=true;
   try{
     const result=await api("/api/admin/backups/protected-snapshot",{key:$("backup-schedule-source").value,confirmed:true});
-    if(status?.admin){$("backup-schedule-result").textContent="Protected capture queued (job "+result.id+"). Verify the snapshot separately.";await renderJobs();}
+    if(status?.admin){await showQueuedBackup($("backup-schedule-result"),"Protected snapshot queued (job "+result.id+"). Verify it separately.");}
   }catch(e){if(status?.admin)$("backup-schedule-result").textContent=e.message;}
   finally{if(status?.admin)button.disabled=false;}
 });
@@ -1367,57 +1380,56 @@ $("kopia-initialize").addEventListener("click",async()=>{
   try{
     await api("/api/admin/kopia/initialize",{confirmed:true});
     if(!status?.admin)return;
-    $("kopia-repository-result").textContent="Initialization queued. See installation activity; check repository connection after completion.";
-    await renderJobs();
+    await showQueuedBackup($("kopia-repository-result"),"Repository setup queued. Check the connection when it finishes.");
   }catch(e){if(status?.admin)$("kopia-repository-result").textContent=e.message;}
 });
 $("backup-core-snapshot").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Create a private SQLite export of AfterGrid accounts and configuration, then snapshot it using connected Kopia. Active sessions are removed from the copy only. Finish all downloads and regional operations first; stable download metadata is included. This does not capture worker secrets or full recovery. Continue?"))return;
+  if(!await confirmPortalAction("Back up accounts, settings and download records to Kopia? Finish downloads and map operations first. The copy excludes login sessions and worker secrets. Full recovery requires additional backups."))return;
   const button=$("backup-core-snapshot"),root=$("backup-core-result");
   button.disabled=true;
   try{
     await api("/api/admin/backups/core/snapshot",{confirmed:true});
-    if(status?.admin){root.textContent="Core database snapshot queued. See installation activity.";await renderJobs();}
+    if(status?.admin){await showQueuedBackup(root,"Core database snapshot queued.");}
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
 $("backup-core-verify").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Restore the latest successful managed core database snapshot to a NEW private directory. Verify its integrity, administrator record and absence of login sessions. The restored copy contains sensitive credentials; retain it securely or remove it manually after review. Live data will not be replaced. Continue?"))return;
+  if(!await confirmPortalAction("Test the latest core snapshot in a separate private folder? AfterGrid checks database integrity, the administrator account and removal of login sessions. Live data stays unchanged. The copy contains credentials. Secure it or delete it manually after review."))return;
   const button=$("backup-core-verify"),root=$("backup-core-result");
   button.disabled=true;
   try{
     await api("/api/admin/backups/core/verify-snapshot",{confirmed:true});
-    if(status?.admin){root.textContent="Core restore verification queued. See installation activity.";await renderJobs();}
+    if(status?.admin){await showQueuedBackup(root,"Core restore verification queued.");}
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
 $("backup-worker-snapshot").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Back up the worker database and existing generated application credentials to connected encrypted Kopia. Confirm you have saved the repository password securely off-server and no native backup administration is active. Unfinished jobs are marked interrupted in the copy only. This is not a verified recovery yet. Continue?"))return;
+  if(!await confirmPortalAction("Back up the worker database and generated app credentials to encrypted Kopia storage? First save the repository password off this server and finish any Kopia maintenance. The copy marks unfinished jobs as interrupted. Verify the snapshot separately."))return;
   const button=$("backup-worker-snapshot"),root=$("backup-core-result");
   button.disabled=true;
   try{
     await api("/api/admin/backups/worker/snapshot",{confirmed:true});
-    if(status?.admin){root.textContent="Worker state snapshot queued. See installation activity.";await renderJobs();}
+    if(status?.admin){await showQueuedBackup(root,"Worker state snapshot queued.");}
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
 $("backup-worker-verify").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Restore the latest successful worker snapshot into a NEW private directory and verify the original export digest, database and generated secret sets. The restored envelope contains plaintext credentials. Keep it private and remove it manually when no longer needed. No live secrets or database will be changed. Continue?"))return;
+  if(!await confirmPortalAction("Test the latest worker snapshot in a separate private folder? AfterGrid checks the export checksum, database and credentials. Live data stays unchanged. The copy contains plain-text credentials. Keep it private and delete it manually after review."))return;
   const button=$("backup-worker-verify"),root=$("backup-core-result");
   button.disabled=true;
   try{
     await api("/api/admin/backups/worker/verify-snapshot",{confirmed:true});
-    if(status?.admin){root.textContent="Worker restore verification queued. See installation activity.";await renderJobs();}
+    if(status?.admin){await showQueuedBackup(root,"Worker restore verification queued.");}
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
 $("backup-manifest-generate").addEventListener("click",async()=>{
-  if(!await confirmPortalAction("Check the exact latest successful managed snapshots in connected Kopia. No backups are created or pinned. Independent capture points do not constitute an atomic recovery set. Continue?"))return;
+  if(!await confirmPortalAction("List the latest successful managed snapshots in Kopia? They may come from different times. This creates an inventory only. It won’t create or pin backups."))return;
   const button=$("backup-manifest-generate"),root=$("backup-core-result");
   button.disabled=true;
   try{
     await api("/api/admin/backups/recovery-manifest",{confirmed:true});
-    if(status?.admin){root.textContent="Recovery inventory queued. See installation activity; download after success.";await renderJobs();}
+    if(status?.admin){await showQueuedBackup(root,"Recovery inventory queued. Download it when the job succeeds.");}
   }catch(e){if(status?.admin)root.textContent=e.message;}
   finally{button.disabled=false;}
 });
