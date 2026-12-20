@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Find household tools on Home and switch sections from the bottom of the screen on phones.
+- Keep queued actions visible when a status check fails so you can tell which requests went through.
+- Reduce idle database reads and load installation history faster.
+- Keep Kiwix in sync when archives are added or removed in quick succession.
+
 ## 2.0.0
 
 **Fresh-install baseline.** Existing v1.x installations are not offered this release as an in-place update. Keep existing data and recovery packages intact; cross-version migration is not supported.

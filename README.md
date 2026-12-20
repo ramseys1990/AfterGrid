@@ -33,35 +33,19 @@ Prepare while you have internet access, then use your downloaded resources from 
 
 ## Screenshots & themes
 
-### Overwatch — the default experience
+[Home on the development branch](https://github.com/ramseys1990/AfterGrid/actions/runs/50595444256) shows household tools and a search bar. The screenshots below use sample data from `eee92ba`. The published v2.0.0 installer still has the previous layout.
 
-<p align="center">
-  <img src="docs/screenshots/desktop-overwatch-dark.png" alt="AfterGrid desktop household overview in Overwatch dark, with navigation and six resource categories" width="960">
-</p>
+![Home with Maps, Comms, Supplies and Applications in Overwatch Dark](docs/screenshots/desktop-overwatch-dark.png)
 
-One portal, two experiences: a household launcher for everyday resources, and an authenticated administration workspace for applications, downloads, updates and recovery.
+Overwatch Dark is the default. Each theme supports light, dark and system settings.
 
-### Built-in themes
+| Outpost Light | Essential Light | Fortress Dark |
+| --- | --- | --- |
+| ![Outpost](docs/screenshots/desktop-outpost-light.png) | ![Essential](docs/screenshots/desktop-essential-light.png) | ![Fortress](docs/screenshots/desktop-fortress-dark.png) |
 
-Choose from four built-in designs. Each supports light, dark and system-following appearance modes. The portal also supports validated local custom theme imports; native applications retain their own appearance settings.
+### On a phone
 
-| Outpost — outdoors-inspired | Essential — clean and minimal |
-| :---: | :---: |
-| ![Outpost light desktop](docs/screenshots/desktop-outpost-light.png) | ![Essential light desktop](docs/screenshots/desktop-essential-light.png) |
-| **Fortress — industrial and rugged** | **Overwatch — operations center** |
-| ![Fortress dark desktop](docs/screenshots/desktop-fortress-dark.png) | ![Overwatch dark desktop](docs/screenshots/desktop-overwatch-dark.png) |
-
-### Built for mobile, too
-
-<table>
-  <tr>
-    <td align="center" width="33%"><strong>Household overview</strong><br><img src="docs/screenshots/mobile-overwatch-dark.png" alt="Mobile household dashboard with bottom navigation" width="245"></td>
-    <td align="center" width="33%"><strong>Browser setup</strong><br><img src="docs/screenshots/mobile-core-only-selection.png" alt="Mobile optional application selection step" width="245"></td>
-    <td align="center" width="33%"><strong>Backup management</strong><br><img src="docs/screenshots/mobile-backup-health.png" alt="Mobile administrator backup health screen" width="245"></td>
-  </tr>
-</table>
-
-*Real Chromium screenshots from the [successful production UI checks on main](https://github.com/ramseys1990/AfterGrid/actions/runs/46182514999), commit `083a817`. These show a disposable development environment with an empty/core-only or limited fixture, not populated live household data or proof of physical offline operation. Images are stored in the repository so they do not depend on expiring CI artifacts.*
+<img src="docs/screenshots/mobile-overwatch-dark.png" alt="Home with bottom navigation" width="245"> <img src="docs/screenshots/mobile-offline-help-search.png" alt="Offline help results for backup repository" width="245">
 
 ## Quick start
 
@@ -122,7 +106,7 @@ No mandatory cloud account, identity provider, custom DNS or separate login serv
 | Preparedness planning | PACE (Primary, Alternate, Contingency, Emergency) communications plans and manually recorded device readiness |
 | Appearance | Four bundled themes, light/dark/system modes and validated local custom theme imports |
 | Backup and recovery | Kopia integration, reviewed application snapshots, isolated verification, recovery inventory and portable recovery tooling |
-| Updates | Versioned core releases, automatic local status and logs; v2 candidate uses an on-demand independent system updater. Application updates use the shared Compose path with a backup choice. |
+| Updates | An independent updater handles core releases. Check progress and logs in the portal. Supported apps can update on a weekly schedule if you enable it. |
 
 AfterGrid reports observed application state and recorded verification rather than inventing readiness, radio connectivity or inventory metrics. Installing an app does not automatically install its content or guarantee its offline operation.
 
@@ -177,18 +161,7 @@ Representative disconnected empty-daemon recovery and selected-module live guest
 
 ## Roadmap
 
-AfterGrid continues to improve its stable appliance releases and community ecosystem. The [roadmap](docs/ROADMAP.md) is the source for current implementation, acceptance and deferred work.
-
-See the [release history](https://github.com/ramseys1990/AfterGrid/releases) for published versions and the [master roadmap](docs/ROADMAP.md) for current milestone status, including Marketplace and physical acceptance.
-
-### Planned features
-
-- **Marketplace expansion** — continue expanding the curated themes, content packs and reviewed modules available through the portal; see the roadmap for current coverage and validation.
-- **Further usability acceptance** — validate native home-screen shortcuts on physical LAN devices and remaining upstream appearance behavior. Dashboard customization, Activity and offline help are already implemented on `main`; see the roadmap for release and acceptance status.
-- **Opt-in per-app automatic updates** — available since v1.2.0 for supported running applications, disabled by default, with weekly scheduling, an explicit backup choice and failure pausing. See the [acceptance records](docs/ROADMAP.md).
-- **Additional offline tools** — candidate file sharing, weather/power integrations, translation, local AI and further communications options.
-
-See the [full roadmap](docs/ROADMAP.md), [UI overhaul](docs/UI_OVERHAUL.md) and [marketplace plan](docs/MARKETPLACE.md) for tracked scope and acceptance. Local AI and optional marketplace resources are not requirements to operate the core.
+See the [roadmap](docs/ROADMAP.md) for work in progress and the [changelog](CHANGELOG.md) for changes since the last release.
 
 ## How it works
 
