@@ -1,6 +1,15 @@
 # Roadmap
 
-Keep milestones functional, not paperwork-heavy.
+## Current status
+
+- **Published** — [v2.0.0](https://github.com/ramseys1990/AfterGrid/releases/tag/v2.0.0) is the fresh-install baseline. Phase 3 is complete.
+- **Merged since v2.0.0** — The portal redesign, resource savings and Kiwix changes are on `main`. See the [changelog](../CHANGELOG.md).
+- **In review** — [Routing recovery and memory checks](https://github.com/ramseys1990/AfterGrid/pull/315) need appliance testing. Record results in [the acceptance checklist](https://github.com/ramseys1990/AfterGrid/issues/245).
+- **Before release** — Check the proposed version against the [Marketplace](https://github.com/ramseys1990/AfterGrid-Marketplace/tree/2165d261b123021e34058d4eeec5ef12bd780c73). All 32 theme, content and collection entries reviewed allow 2.0.1 and exclude 2.1.0. A 2.1.0 release needs compatible package revisions.
+
+## Milestone history
+
+The entries below record progress at each milestone. Later closeouts supersede earlier pending items.
 
 | Milestone | Scope | State |
 |---|---|---|
@@ -69,7 +78,7 @@ Operator-approved additions to the roadmap. These are separately tracked future 
 
 Acceptance: each enhancement needs a focused PR, explicit scope, accessibility and offline checks, existing permission/lifecycle regression where relevant, and recorded actual evidence. No marketplace account, additional daemon or mandatory service is introduced. Prototype demonstrations do not mark these items accepted. Keep the Phase 3 and Phase 4 master checklists unchanged.
 
-## Immediate next test
+## Original installation test (completed in Phase 3)
 Install the core in a clean Debian/Ubuntu guest. Open setup, create admin, log out/in, restart core, confirm account persists and only core is installed. Check multi-module selection, job progress and independent retries. Next: guided native setup and stable local URLs, then offline content and maps.
 
 ## Content manager
