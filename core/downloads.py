@@ -79,6 +79,21 @@ def indexed_books(directory):
 def matching_books(directory,name):
     return [b for b in indexed_books(directory) if b.get("path") in (name,"./"+name)]
 
+def _publish_library(temp, library):
+    # kiwix-serve 3.8.2 --monitorLibrary only reloads on a strictly later
+    # whole-second st_mtime. Stamp the staged file before the atomic rename.
+    try:
+        previous = library.stat().st_mtime_ns // 1_000_000_000
+    except FileNotFoundError:
+        pass
+    else:
+        staged = temp.stat()
+        if staged.st_mtime_ns // 1_000_000_000 <= previous:
+            os.utime(temp, ns=(staged.st_atime_ns, (previous + 1) * 1_000_000_000))
+    os.chmod(temp, 0o644)
+    os.replace(temp, library)
+
+
 def index_archive(directory, name):
     safe_name(name)
     # Work in the same directory so the native tool produces portable relative paths.
@@ -103,8 +118,7 @@ def index_archive(directory, name):
         # work both here and inside the reader container, which mounts this directory.
         if not any(book.get("path")==name or book.get("path")=="./"+name for book in parsed.getroot().iter("book")):
             raise ValueError("Native index did not produce a portable archive path")
-        os.chmod(temp,0o644)
-        os.replace(temp,library)
+        _publish_library(temp,library)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -129,8 +143,7 @@ def unindex_archive(directory,name):
         expected={b.get("id") for b in indexed_books(directory)}-set(ids)
         if {b.get("id") for b in remaining}!=expected:
             raise ValueError("Native library removal changed unrelated entries")
-        os.chmod(temp,0o644)
-        os.replace(temp,library)
+        _publish_library(temp,library)
     finally:
         temp.unlink(missing_ok=True)
 
