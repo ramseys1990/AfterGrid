@@ -203,7 +203,7 @@
             if(!admin||!active||restricted||busy||confirming||token!==generation||!submit.isConnected)return;
             confirming=true;review.disabled=true;optional.forEach(input=>input.disabled=true);
             let approved=false;
-            try{approved=await confirmPortalAction(plan.action==="install resources"?"Install the reviewed missing resources? Existing resources are kept.":"Prepare Kiwix using the existing application queue? Review the collection again once it is ready.",label,submit);}
+            try{approved=await confirmPortalAction(plan.action==="install resources"?"Install missing resources? Existing files will be kept.":"Queue Kiwix setup? Review this collection again when Kiwix is ready.",label,submit);}
             finally{confirming=false;}
             if(!approved||token!==generation||!admin||!active||restricted||!submit.isConnected){
               if(submit.isConnected){review.disabled=false;optional.forEach(input=>input.disabled=false);}
@@ -265,13 +265,27 @@
         const button=node("button",stateLabel==="update"?"Update theme":"Install theme");button.type="button";button.disabled=restricted||busy||confirming||state?.refresh_allowed===false;
         button.addEventListener("click",()=>install(e,button));
         const see=node("button",saved?"Refresh preview":"Preview theme");see.type="button";see.className="ag-market-secondary";see.disabled=button.disabled;see.addEventListener("click",()=>preview(e));actions.append(see,button);
-        detail.append(node("p","Requires internet. The current listing and theme will be checked again before installation."));
+        detail.append(node("p","Installation requires internet."));
       }
       if(actions.children.length)card.append(actions);
       card.append(detail);
       result.append(card);
     }
-    if(!visible.length)result.append(node("p",entries.length?"No matching listings.":"No packages have been published yet."));
+    if(!visible.length){
+      result.append(node("p",entries.length?"No matching listings.":"No listings available."));
+      if(entries.length){
+        const clear=node("button","Clear filters");
+        clear.type="button";
+        clear.addEventListener("click",()=>{
+          $("marketplace-search").value="";
+          $("marketplace-category").value="";
+          $("marketplace-filter").value="";
+          render();
+          $("marketplace-search").focus();
+        });
+        result.append(clear);
+      }
+    }
     const revoked=[...(cached?.index.advisory.revoked??[]),...(contentCached?.index.advisory.revoked??[]),...(collectionCached?.index.advisory.revoked??[])];
     if(revoked.length){
       const advisory=document.createElement("details");
@@ -286,7 +300,7 @@
     const action=label(entry)[0]==="update"?"Update theme":"Install theme";
     confirming=true;
     let approved=false;
-    try{approved=await confirmPortalAction(action+" "+selected.name+" "+selected.version+"? AfterGrid will verify the current listing and download before changing your themes.",action,button);}
+    try{approved=await confirmPortalAction(action+" "+selected.name+" "+selected.version+"? AfterGrid will check the listing and download before installation.",action,button);}
     finally{confirming=false;}
     if(!approved||!admin||!active||restricted||busy||token!==generation)return;
     busy=true;render();message("Verifying and downloading theme…");
@@ -294,7 +308,7 @@
       const response=await request("/api/admin/marketplace/themes/install","POST",{id:selected.id,version:selected.version,sha256:selected.artifact.sha256});
       if(token!==generation||!admin||!active)return;
       await load();
-      if(admin&&active&&generation===token+1)message((response.updated?"Theme updated.":"Theme installed.")+" Choose it in Appearance or manage installed themes.");
+      if(admin&&active&&generation===token+1)message((response.updated?"Theme updated.":"Theme installed.")+" Select it in Appearance.");
       window.dispatchEvent(new Event("aftergrid-themes-changed"));
     }catch(e){
       if(token===generation&&admin&&active){busy=false;message("Theme not installed: "+e.message);render();}
@@ -335,7 +349,7 @@
       if(themeResult.failed||contentResult.failed||(online&&collectionResult.failed)){
         message((online?"Refresh failed for one or more catalogs.":"One or more saved catalogs unavailable.")+" Saved listings retained if available.");
       }else if(state?.cached||contentState?.cached||collectionState?.cached){
-        message(online?"Refresh succeeded.":"Saved catalog; current online availability unknown.");
+        message(online?"Refresh succeeded.":"Saved catalog. Online availability hasn’t been checked.");
       }else message(applications.length?"Reviewed applications available locally.":"No catalog saved yet.");
     }finally{
       if(token===generation&&admin&&active){busy=false;render();}

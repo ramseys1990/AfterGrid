@@ -43,7 +43,7 @@
     const matches=resources.filter(e=>!q||[e.name,e.id,e.version,e.type].some(x=>x.toLowerCase().includes(q)));
     // Limit initial rendering, keep every selected resource visible.
     const shown=[...resources.filter(e=>selected.has(key(e))),...matches.filter(e=>!selected.has(key(e))).slice(0,24)];
-    if(!shown.length){const p=document.createElement("p");p.textContent=loading?"Loading saved listings…":"No matching saved resources. Refresh Marketplace if needed.";list.append(p);}
+    if(!shown.length){const p=document.createElement("p");p.textContent=loading?"Loading saved listings…":resources.length?"No matches. Try a different name or clear the search.":"No saved resources. Refresh the Marketplace catalog.";list.append(p);}
     for(const e of shown){
       const k=key(e),row=document.createElement("article"),label=document.createElement("label"),input=document.createElement("input");
       input.type="checkbox";input.checked=selected.has(k);

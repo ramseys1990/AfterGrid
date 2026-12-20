@@ -2,13 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AfterGrid Themes</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/custom-themes.css"><script defer src="/appearance.js"></script><script defer src="/theme-manager.js"></script></head>
 <body class="ag-themes"><header class="ag-tool-header"><a class="ag-tool-brand" href="/" aria-label="AfterGrid home"><svg aria-hidden="true" viewBox="0 0 40 40" width="38" height="38"><path d="M20 2.5 36.5 12v16L20 37.5 3.5 28V12Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 29 20 9l12 20h-7l-5-9-5 9Z" fill="currentColor"/><path d="M17 32h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>After<span class="ag-brand-accent">Grid</span></span></a><strong class="ag-tool-title">Appearance</strong></header><main>
-<h1>Installed themes</h1><p>Choose in Appearance. Preferences stay in this browser; installed themes are shared.</p>
+<h1>Installed themes</h1><p>Installed themes are shared. Choose one in Appearance for this browser.</p>
 <p id="theme-message" role="status"></p><button id="theme-refresh" type="button">Refresh installed themes</button>
 <section><h2>Available themes</h2><div id="theme-list"></div></section>
 <section id="theme-admin" hidden><h2>Installation default</h2><p>For browsers without a saved choice. Reset returns to Overwatch dark.</p>
 <form id="theme-default-form"><label>Default theme<select id="theme-default"></select></label><button>Save installation default</button></form>
 <section id="theme-studio" aria-labelledby="studio-heading">
-<h2 id="studio-heading">Theme Studio</h2><p>Create your own appearance from a starting palette. Preview changes before saving a new theme.</p>
+<h2 id="studio-heading">Theme Studio</h2><p>Preview your colors before saving.</p>
 <div class="ag-studio-start"><label>Starting palette<select id="studio-template"><option value="">Choose a palette</option></select></label><button id="studio-load" type="button">Start editing</button></div>
 <form id="studio-form" hidden>
 <div class="ag-studio-fields">
@@ -22,11 +22,11 @@
 <div id="studio-colors" class="ag-studio-colors"></div>
 <div id="studio-preview" class="ag-studio-preview" aria-label="Light and dark theme previews"></div>
 <p id="studio-contrast" role="status"></p>
-<details><summary>Package details</summary><label>Unique theme ID<input id="studio-id" maxlength="64" required></label><label>Version<input id="studio-version" required maxlength="20" value="1.0.0"></label><p>Choose a new ID for a copy. Export JSON to share or submit for review; it does not publish automatically.</p><a href="https://github.com/ramseys1990/AfterGrid-Marketplace" target="_blank" rel="noopener noreferrer">Contributor instructions (internet)</a></details>
+<details><summary>Package details</summary><label>Unique theme ID<input id="studio-id" maxlength="64" required></label><label>Version<input id="studio-version" required maxlength="20" value="1.0.0"></label><p>Use a new ID for a copy. Exporting saves a file without publishing it.</p><a href="https://github.com/ramseys1990/AfterGrid-Marketplace" target="_blank" rel="noopener noreferrer">Contributor instructions (internet)</a></details>
 <div class="ag-studio-actions"><button id="studio-export" type="button" disabled>Export JSON</button><button id="studio-install" type="submit" disabled>Save as new theme</button></div>
 <p id="studio-status" role="status"></p>
 </form></section>
 <details><summary>Import an existing theme package</summary><p>JSON v1 · Light and dark palettes · 16 KiB per theme · 16 custom themes max. No CSS, scripts, HTML, remote assets or archives.</p>
-<label>Choose JSON file<input id="theme-file" type="file" accept=".json,application/json"></label><form id="theme-import-form"><label>Or paste JSON<textarea id="theme-package" rows="12" maxlength="16384" required spellcheck="false"></textarea></label><button>Validate and install</button></form><p>Use Theme Studio to create a new palette without editing JSON.</p></details></section>
+<label>Choose JSON file<input id="theme-file" type="file" accept=".json,application/json"></label><form id="theme-import-form"><label>Or paste JSON<textarea id="theme-package" rows="12" maxlength="16384" required spellcheck="false"></textarea></label><button>Validate and install</button></form></details></section>
 <p id="theme-guest"><a href="/">Return to the portal to sign in as administrator</a></p>
 </main></body></html>

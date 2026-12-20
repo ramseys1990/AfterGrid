@@ -116,13 +116,13 @@ def tailscale_marketplace():
             marker="/var/lib/tailscale/.marketplace-ci-marker"
             subprocess.run(cmd+["exec","-T","tailscale","touch",marker],check=True)
             page.locator("#ag-app-detail-tabs").get_by_role("button",name="Advanced").click()
-            card.get_by_role("button",name="uninstall",exact=True).click()
-            dialog=page.get_by_role("dialog",name="Confirm action")
-            expect(dialog).to_contain_text("Its data will be retained.")
+            card.get_by_role("button",name="Uninstall",exact=True).click()
+            dialog=page.get_by_role("dialog",name="Uninstall",exact=True)
+            expect(dialog).to_contain_text("Uninstall "+card.locator("h3").first.text_content()+"? Its data will stay on this server.")
             with page.expect_response(lambda response:
                 urlsplit(response.url).path=="/api/admin/modules/tailscale/uninstall"
                 and response.request.method=="POST" and response.ok) as removed:
-                dialog.get_by_role("button",name="Continue").click()
+                dialog.get_by_role("button",name="Uninstall",exact=True).click()
             wait_job(removed.value.json()["id"],"browser Tailscale removal")
             assert module("tailscale")["status"]=="not installed"
             assert original=={ident:identity(ident) for ident in original}
