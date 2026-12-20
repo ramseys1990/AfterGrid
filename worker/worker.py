@@ -50,6 +50,7 @@ MAX_LOG = 24000
 RECOVERY_PIN = "aftergrid-recovery"
 RETENTION_FLAGS={"keepLatest":"--keep-latest","keepHourly":"--keep-hourly","keepDaily":"--keep-daily",
                  "keepWeekly":"--keep-weekly","keepMonthly":"--keep-monthly","keepAnnual":"--keep-annual"}
+JOB_READY = threading.Event()
 SECRET_LOCK = threading.Lock()
 REGISTRY_LOCK = threading.Lock()
 CORE_UPDATE_LOCK = threading.Lock()
@@ -687,7 +688,9 @@ def enqueue(ident, action, source_job=None, protect=False, *, version=None, back
             conn.execute("INSERT INTO exact_verifications(job,source_job) VALUES (?,?)",(cursor.lastrowid,source_job))
         if protect:conn.execute("INSERT INTO protected_snapshots(job) VALUES (?)",(cursor.lastrowid,))
         if action=="update":conn.execute("INSERT INTO update_preparations(job,request) VALUES (?,?)",(cursor.lastrowid,json.dumps({"version":version,"backup":backup})))
-        return cursor.lastrowid
+        job_id = cursor.lastrowid
+    JOB_READY.set()
+    return job_id
 
 def enqueue_batch(token, selection):
     if RECOVERY_OFFLINE:raise ValueError("Offline recovery disables new installations")
@@ -718,7 +721,8 @@ def enqueue_batch(token, selection):
                                   (ident, int(time.time())))
             ids.append(cursor.lastrowid)
         conn.execute("INSERT INTO batches VALUES (?,?,?)", (token,canonical,json.dumps(ids)))
-        return ids
+    JOB_READY.set()
+    return ids
 
 def installation_summary():
     """One latest installation result per reviewed module, independent of log history."""
@@ -1241,7 +1245,9 @@ def enqueue_retention(value):
                             (int(time.time()),))
         conn.execute("INSERT INTO retention_requests(job,request) VALUES (?,?)",
                      (cursor.lastrowid,json.dumps(value,sort_keys=True)))
-        return cursor.lastrowid
+        job_id = cursor.lastrowid
+    JOB_READY.set()
+    return job_id
 
 
 def apply_retention(job):
@@ -2226,7 +2232,9 @@ def enqueue_reader_transfer(body):
         with db() as conn:
             row=conn.execute("INSERT INTO jobs(module,action,state,stage,created) VALUES ('kiwix',?,'queued','Queued',?)",
                              ("portable-reader-"+action,int(time.time())))
-            return row.lastrowid
+            job_id = row.lastrowid
+        JOB_READY.set()
+        return job_id
 
 def reader_transfer_job(job,action):
     portable_reader_available()
@@ -2400,12 +2408,14 @@ def execute(row):
 def process():
     if RECOVERY_CORE_ONLY:return
     while True:
+        # Clear before reading so a concurrent commit cannot be missed before wait().
+        JOB_READY.clear()
         with db() as conn:
             row = conn.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY id LIMIT 1").fetchone()
         if row:
             execute(row)
         else:
-            time.sleep(0.5)
+            JOB_READY.wait(30)  # Also discover work written outside this process.
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):
