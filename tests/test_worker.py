@@ -921,6 +921,18 @@ def test_installation_summary_outlives_recent_jobs(tmp_path,monkeypatch):
         job("grocy","start","running")
     assert not worker.installation_summary()["applications"][1]["retry_available"]
 
+    # A later completed action still supersedes an old failed install.
+    with worker.db() as conn:
+        conn.execute("UPDATE jobs SET state='succeeded' WHERE state='running'")
+        job("retired","install","failed")
+        interrupted=job("kiwix","install","interrupted")
+    rows=worker.installation_summary()["applications"]
+    assert [j["id"] for j in rows]==[failed,interrupted]
+    assert [j["retry_available"] for j in rows]==[False,True]
+    assert set(rows[0])=={"id","module","name","state","stage","completed","total","created","retry_available"}
+    monkeypatch.setattr(worker,"RECOVERY_OFFLINE",True)
+    assert not any(j["retry_available"] for j in worker.installation_summary()["applications"])
+
 
 def test_install_ports_reads_actual_compose_and_docker_publications(monkeypatch):
     import json

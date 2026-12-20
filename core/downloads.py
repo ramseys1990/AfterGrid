@@ -79,6 +79,21 @@ def indexed_books(directory):
 def matching_books(directory,name):
     return [b for b in indexed_books(directory) if b.get("path") in (name,"./"+name)]
 
+def _publish_library(temp, library):
+    # kiwix-serve 3.8.2 --monitorLibrary only reloads on a strictly later
+    # whole-second st_mtime. Stamp the staged file before the atomic rename.
+    try:
+        previous = library.stat().st_mtime_ns // 1_000_000_000
+    except FileNotFoundError:
+        pass
+    else:
+        staged = temp.stat()
+        if staged.st_mtime_ns // 1_000_000_000 <= previous:
+            os.utime(temp, ns=(staged.st_atime_ns, (previous + 1) * 1_000_000_000))
+    os.chmod(temp, 0o644)
+    os.replace(temp, library)
+
+
 def index_archive(directory, name):
     safe_name(name)
     # Work in the same directory so the native tool produces portable relative paths.
@@ -103,8 +118,7 @@ def index_archive(directory, name):
         # work both here and inside the reader container, which mounts this directory.
         if not any(book.get("path")==name or book.get("path")=="./"+name for book in parsed.getroot().iter("book")):
             raise ValueError("Native index did not produce a portable archive path")
-        os.chmod(temp,0o644)
-        os.replace(temp,library)
+        _publish_library(temp,library)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -129,8 +143,7 @@ def unindex_archive(directory,name):
         expected={b.get("id") for b in indexed_books(directory)}-set(ids)
         if {b.get("id") for b in remaining}!=expected:
             raise ValueError("Native library removal changed unrelated entries")
-        os.chmod(temp,0o644)
-        os.replace(temp,library)
+        _publish_library(temp,library)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -139,6 +152,7 @@ class Downloads:
         self.state=Path(state)
         self.content=Path(content)
         self.stop=threading.Event()
+        self.ready=threading.Event()
         self.thread=None
         self.operation=threading.Lock()
         self.admission=threading.Lock()
@@ -163,6 +177,7 @@ class Downloads:
 
     def close(self):
         self.stop.set()
+        self.ready.set()
         if self.thread: self.thread.join(timeout=5)
 
     def enqueue(self,key,*,expected=None):
@@ -214,6 +229,7 @@ class Downloads:
             con.execute("""INSERT INTO downloads(key,name,state,updated,size,digest) VALUES (?,?,'queued',?,?,?)
                 ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",
                 (key,name,int(time.time()),size,digest))
+        self.ready.set()
 
     def reviewed_batch(self,entries,*,enqueue=False):
         """Review or atomically admit exact archives to the existing native queue.
@@ -296,8 +312,9 @@ class Downloads:
                         con.execute("""INSERT INTO downloads(key,name,state,updated,size,digest) VALUES (?,?,'queued',?,?,?)
                             ON CONFLICT(key) DO UPDATE SET state='queued',detail='',updated=excluded.updated""",
                             (key,name,int(time.time()),size,digest))
-                return {"items":items,"new_transfer_bytes":needed,"active_reserved_bytes":None if unknown else active_bytes,
-                        "free_bytes":free,"required_free_bytes":required,"fits":fits,"queued":[x[0] for x in pending] if enqueue else []}
+            if enqueue and pending:self.ready.set()
+            return {"items":items,"new_transfer_bytes":needed,"active_reserved_bytes":None if unknown else active_bytes,
+                    "free_bytes":free,"required_free_bytes":required,"fits":fits,"queued":[x[0] for x in pending] if enqueue else []}
         finally:
             self.admission.release()
 
@@ -382,6 +399,8 @@ class Downloads:
 
     def loop(self):
         while not self.stop.is_set():
+            # Clear before the query. Writers signal only after committing.
+            self.ready.clear()
             with self.operation:
                 with self.db() as con:
                     row=con.execute("SELECT * FROM downloads WHERE state='queued' ORDER BY updated LIMIT 1").fetchone()
@@ -389,7 +408,7 @@ class Downloads:
                     try: self.execute(row)
                     except Exception as exc:
                         self.update(row["key"],"failed",str(exc)[:240])
-            if not row: self.stop.wait(1)
+            if not row and not self.stop.is_set(): self.ready.wait(30)
 
     def execute(self,row):
         key,name=row["key"],row["name"]
