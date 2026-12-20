@@ -226,7 +226,8 @@ def main(fixture):
             original_updater=updater_image
             launcher.ROOT=root
             launcher.STAGING=staging
-            shutil.copyfile(original/"updater_launcher.py",staging/"updater_launcher.py")
+            assert assets.sha256_file(checkout/"updater_launcher.py")=="254a4821a8632c6e84e0ab17aa734c1222527bc514121dc002835e855b56b964"
+            shutil.copyfile(checkout/"updater_launcher.py",staging/"updater_launcher.py")
             (staging/"updater_launcher.py").chmod(0o700)
             next_version=".".join(str(n+(i==2)) for i,n in enumerate(map(int,updater_version.split("."))))
             next_tag="aftergrid-ci-next-updater"
