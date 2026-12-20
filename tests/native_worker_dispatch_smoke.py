@@ -94,7 +94,7 @@ def discover(installed):
 """)
 
 
-def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
+def publish(root,staging,version,minimum_source,updater_offer,*,fail=False,changes=()):
     commit=hashlib.sha1(("native-worker-dispatch:"+version).encode()).hexdigest()
     approval_commit=hashlib.sha1(("fixture-publisher:"+version).encode()).hexdigest()
     with tempfile.TemporaryDirectory(prefix="source-",dir=staging) as tmp:
@@ -102,6 +102,8 @@ def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
         for name in ("core","worker","modules"):
             shutil.copytree(root/name,source/name)
         shutil.copy2(root/"compose.yaml",source/"compose.yaml")
+        for name in changes:
+            shutil.copy2(Path(__file__).resolve().parents[1]/name,source/name)
         # Exercise actual timing changes in both the isolated trial and
         # canonical Compose transition. The second transition fails after
         # canonical startup and must restore the first release's timing.
@@ -172,6 +174,20 @@ def main(fixture):
                    for name in ("core","worker")}
     with tempfile.TemporaryDirectory(prefix="aftergrid-dispatch-ci-") as tmp:
         tmp=Path(tmp)
+        # Rehearsal branch only. Verify the published baseline before building it.
+        checkout=original
+        release=json.loads((checkout/"releases/core-update-independent.json").read_text())["release"]
+        assert initial==release["version"]=="2.0.0"
+        archive=tmp/"release.tar.gz"
+        subprocess.run(["curl","--proto","=https","--retry","2","--max-time","150","-fsSL",
+                        "https://github.com/ramseys1990/AfterGrid/releases/download/v2.0.0/aftergrid-source.tar.gz",
+                        "-o",str(archive)],check=True)
+        original=tmp/"published"
+        update.extract_candidate(archive,original,release["commit"],release["archive_sha256"])
+        assert update.candidate_source_digest(original)==release["source_sha256"]
+        assert update.installed_release_version(original)==initial
+        changes=["core/app.js","core/app.py","core/communications.html","core/communications.js","core/contribute.html","core/contributor.js","core/downloads.py","core/help.html","core/index.html","core/maps.html","core/maps.js","core/marketplace.js","core/native-setup.html","core/native-setup.js","core/portable.html","core/portable.js","core/region.js","core/routing_downloads.py","core/style.css","core/theme-manager.js","core/themes.html","worker/worker.py"]
+        print("Verified v2.0.0 release archive and source digest",flush=True)
         root=tmp/"original";root.mkdir(mode=0o700)
         staging=tmp/"staging";staging.mkdir(mode=0o700)
         for name in ("core","worker","modules"):
@@ -287,7 +303,7 @@ def main(fixture):
                 before_modules=update.tree_hashes(root/"modules")
                 before_compose=(root/"compose.yaml").read_bytes()
                 installed_version=update.source_version(root)
-                record=publish(root,staging,version,initial,updater_offer,fail=fail)
+                record=publish(root,staging,version,initial,updater_offer,fail=fail,changes=changes)
                 if fail:(staging/"fixture-fail-canonical").touch()
                 prior=update.live_core(root)
                 discovered=call(browser,API+"discover",{})
@@ -371,6 +387,8 @@ def main(fixture):
                 assert call(browser,API+"status")["phase"]=="idle"
                 assert call(browser,API+"discover",{})["approved_version"]==(version if fail else None)
                 observe()
+                for name in changes:
+                    assert assets.sha256_file(root/name)==assets.sha256_file(checkout/name),name
                 print("Actual admin HTTP -> worker -> independent updater -> terminal cleanup: "+version+
                       (" with verified additive and structural rollback" if fail else " with verified Kopia backup")+" passed.",flush=True)
         finally:
