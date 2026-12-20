@@ -727,18 +727,26 @@ def enqueue_batch(token, selection):
 def installation_summary():
     """One latest installation result per reviewed module, independent of log history."""
     manifests=catalog()
+    # Compute the last install and retry eligibility from one consistent snapshot.
     with db() as conn:
-        rows=conn.execute("""SELECT j.id,j.module,j.state,j.stage,j.completed,j.total,j.created
-            FROM jobs j WHERE j.action='install' AND j.id=(SELECT max(k.id) FROM jobs k
-            WHERE k.module=j.module AND k.action='install') ORDER BY j.id""").fetchall()
-        active={r["module"] for r in conn.execute("SELECT module FROM jobs WHERE state IN ('queued','running')")}
-        latest={r["module"]:r["id"] for r in conn.execute("SELECT module,max(id) AS id FROM jobs GROUP BY module")}
+        rows=conn.execute("""
+            SELECT j.id,j.module,j.state,j.stage,j.completed,j.total,j.created,
+                   summary.latest,summary.busy
+            FROM (
+                SELECT module, max(id) AS latest,
+                       max(CASE WHEN action='install' THEN id END) AS installed,
+                       max(state IN ('queued','running')) AS busy
+                FROM jobs GROUP BY module
+            ) AS summary JOIN jobs j ON j.id=summary.installed
+            ORDER BY j.id""").fetchall()
     results=[]
     for row in rows:
         item=dict(row)
+        latest=item.pop("latest")
+        busy=item.pop("busy")
         if item["module"] not in manifests:continue
         item["name"]=manifests[item["module"]]["name"]
-        item["retry_available"]=not (RECOVERY_CORE_ONLY or RECOVERY_OFFLINE) and item["state"] in {"failed","interrupted"} and item["module"] not in active and latest[item["module"]]==item["id"]
+        item["retry_available"]=not (RECOVERY_CORE_ONLY or RECOVERY_OFFLINE) and item["state"] in {"failed","interrupted"} and not busy and latest==item["id"]
         results.append(item)
     return {"applications":results}
 
