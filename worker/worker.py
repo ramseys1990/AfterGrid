@@ -25,9 +25,9 @@ from contextlib import contextmanager
 from pathlib import Path
 import platform
 try:
-    from . import community_policy, portable_reader, tailscale_status
+    from . import community_policy, portable_reader, tailscale_status, routing_builder_lifecycle, routing_budget_selection
 except ImportError:
-    import community_policy, portable_reader, tailscale_status
+    import community_policy, portable_reader, tailscale_status, routing_builder_lifecycle, routing_budget_selection
 
 MODULES = Path("/modules")
 # Worker-image authority, never populated from Marketplace or mutable job state.
@@ -602,6 +602,9 @@ def init():
           CREATE TABLE IF NOT EXISTS retention_requests (job INTEGER PRIMARY KEY, request TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS exact_verifications (
             job INTEGER PRIMARY KEY, source_job INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS routing_builder (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            job INTEGER NOT NULL, token TEXT NOT NULL, container_id TEXT);
           CREATE UNIQUE INDEX IF NOT EXISTS one_pending_per_module
             ON jobs(module) WHERE state IN ('queued','running');
         """)
@@ -825,7 +828,101 @@ def community_effective_command(ident,env,args,*,recovery_row=None):
     return [*prefix,*args],community_policy.canonical(effective).encode("utf-8")
 
 
+def routing_builder_invoke(*args, timeout=15):
+    return subprocess.check_output(["docker",*args],env=compose_env("routing"),
+                                   text=True,timeout=timeout,stderr=subprocess.STDOUT)
+
+
+def routing_source_invoke(*args, timeout=30):
+    # Compose status messages are stderr; the inspector contract is stdout.
+    return subprocess.check_output(["docker",*args],env=compose_env("routing"),
+                                   text=True,timeout=timeout,stderr=subprocess.PIPE)
+
+
+def clear_routing_builder(token):
+    with db() as conn:
+        deleted=conn.execute("DELETE FROM routing_builder WHERE singleton=1 AND token=?",(token,))
+        if deleted.rowcount!=1:
+            raise RuntimeError("Routing builder ownership record changed")
+
+
+def reconcile_routing_builder():
+    # Single existing worker queue owns routing mutations. On startup the old
+    # worker is gone; never infer ownership from a container label alone.
+    with db() as conn:
+        pending=conn.execute("SELECT job,token,container_id FROM routing_builder WHERE singleton=1").fetchone()
+    if pending is None:return
+    if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+        raise RuntimeError("Interrupted routing builder record requires inspection outside recovery")
+    token,cid=pending["token"],pending["container_id"]
+    if cid is not None and not routing_builder_lifecycle.ID.fullmatch(cid):
+        raise RuntimeError("Invalid routing builder identity; inspect before retry")
+    removed=routing_builder_lifecycle.reconcile_builder(routing_builder_invoke,token,expected_id=cid)
+    if not removed and cid is None:
+        # Compose launch might still be settling after an interrupted CLI.
+        # Do not erase uncertain ownership or start a second builder.
+        raise RuntimeError("Previous routing builder launch not confirmed; inspect before retry")
+    clear_routing_builder(token)
+    log(pending["job"],"\nInterrupted routing builder reconciled; safe to retry.\n")
+
+
+def run_routing_builder(job,slot,*,budget=None):
+    reconcile_routing_builder()
+    env=compose_env("routing",create=not RECOVERY_OFFLINE)
+    def persist(token):
+        with db() as conn:
+            conn.execute("INSERT INTO routing_builder(singleton,job,token) VALUES(1,?,?)",(job,token))
+    def record(token,cid):
+        with db() as conn:
+            updated=conn.execute("UPDATE routing_builder SET container_id=? WHERE singleton=1 AND token=?",(cid,token))
+            if updated.rowcount!=1:raise RuntimeError("Routing builder ownership record changed")
+    def output(text):
+        # Existing job log uses bounded chunks. Routing has no generated
+        # secrets and the fixed builder receives no browser-supplied arguments.
+        for offset in range(0,len(text),4096):
+            log(job,text[offset:offset+4096])
+    def stream(cid,emit,seconds):
+        routing_builder_lifecycle.follow_logs(cid,emit,seconds,env=env)
+    prefix=tuple(command("routing")[1:])
+    options=dict(persist_token=persist,record_id=record,clear_token=clear_routing_builder,stream=stream)
+    if budget is None:
+        return routing_builder_lifecycle.run_builder(prefix,routing_builder_invoke,output,slot,**options)
+    # Normal online appliance builds use this measured, bounded trial.
+    # No browser-controlled budget or additional persistent configuration.
+    if budget=="auto":
+        if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY:
+            raise RuntimeError("Automatic routing build trial unavailable during recovery")
+        try:
+            source_bytes=routing_budget_selection.inspect_source(prefix,routing_source_invoke,STATE,slot)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            raise routing_builder_lifecycle.RoutingAdmissionError(76) from None
+        if source_bytes is None:
+            output("Existing selected graph retained.\n")
+            return
+        try:
+            budget=routing_budget_selection.trial_budget(source_bytes)
+        except ValueError:
+            raise routing_builder_lifecycle.RoutingAdmissionError(74) from None
+        options["source_bytes"]=source_bytes
+        output("Selected trial routing memory budget from inspected local source size.\n")
+    # Compose reads this local temporary file; it is not a Docker bind mount.
+    # Append after reviewed image overrides so the selected image is unchanged.
+    override=routing_builder_lifecycle.budget_override(budget,visible_capacity="source_bytes" in options)
+    with tempfile.TemporaryDirectory(dir=STATE) as temp:
+        path=Path(temp)/"routing-build-budget.json"
+        path.write_text(json.dumps(override))
+        output("Preparing routing with a build-only memory cap of "+str(budget//(1024**3))+" GiB; swap disabled.\n")
+        return routing_builder_lifecycle.run_builder((*prefix,"--file",str(path)),
+            routing_builder_invoke,output,slot,budget=budget,**options)
+
+
 def run(job, ident, *args, image_override=None):
+    if ident=="routing" and image_override is None:
+        for slot in ("initial","candidate"):
+            if args==routing_command("build.sh",slot):
+                # Preserve the existing isolated recovery contract. Normal
+                # appliance builds always use the capped admission path.
+                return run_routing_builder(job,slot,budget=None if RECOVERY_OFFLINE or RECOVERY_CORE_ONLY else "auto")
     # Fixed argv, no shell, no arbitrary parameters from the browser.
     env=compose_env(ident,create=not RECOVERY_OFFLINE)
     if ident.startswith("community-"):
@@ -2290,6 +2387,8 @@ def execute(row):
         community_admission(ident,action)
         if RECOVERY_OFFLINE:offline_admission(ident,action)
         kiwix_lifecycle_admission(ident,action)
+        if ident=="routing" or action=="worker-snapshot":
+            reconcile_routing_builder()
         if action in TAILSCALE_ACTIONS:
             if ident != "tailscale" or RECOVERY_CORE_ONLY or RECOVERY_OFFLINE:
                 raise ValueError("Tailscale route operation unavailable")
@@ -2365,7 +2464,7 @@ def execute(row):
             raise ValueError("Start the currently selected routing graph before switching")
         steps = routing_steps(action) if action in ROUTING_ACTIONS else stages(action)
         if ident == "routing" and action in {"install","update"}:
-            steps.insert(2, ("Prepare regional routing graph", ("run", "--rm", "--no-deps", "-T", "--entrypoint", "/bin/sh", "routing", "/aftergrid/build.sh")))
+            steps.insert(2, ("Prepare regional routing graph", routing_command("build.sh","initial")))
         change(job, state="running", total=len(steps), completed=0)
         if action=="install":
             change(job,stage="Check application ports")
@@ -2411,10 +2510,16 @@ def execute(row):
             except Exception:
                 log(job,"\nCould not confirm containers stopped; inspect Docker immediately.\n")
         log(job, "\n" + str(exc) + "\n")
-        change(job, state="failed", stage=str(exc) if isinstance(exc,PublishedPortConflict) else "Failed; see output")
+        change(job, state="failed", stage=str(exc) if isinstance(exc,(PublishedPortConflict,routing_builder_lifecycle.RoutingAdmissionError)) else "Failed; see output")
 
 def process():
     if RECOVERY_CORE_ONLY:return
+    try:
+        reconcile_routing_builder()
+    except Exception as exc:
+        # Keep portal and other modules operational; routing mutations
+        # recheck the record and report a bounded failure through job logs.
+        print("Routing builder restart reconciliation: "+str(exc),flush=True)
     while True:
         # Clear before reading so a concurrent commit cannot be missed before wait().
         JOB_READY.clear()

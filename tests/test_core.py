@@ -164,7 +164,7 @@ def test_preparedness_shared_counts_no_private_fields(tmp_path,monkeypatch):
     root=tmp_path/"kiwix";root.mkdir()
     monkeypatch.setenv("AFTERGRID_KIWIX_CONTENT",str(root))
     monkeypatch.setattr(core_app,"local_inventory",lambda directory:{"files":[{"name":"private-name.zim","indexed":True},{"name":"not-indexed.zim","indexed":False}]})
-    monkeypatch.setattr(core_app.MapDownloads,"status",lambda self:{"files":[{"name":"private-map"}],"output":"private-log"})
+    monkeypatch.setattr(core_app.MapDownloads,"status",lambda self:{"files":[],"archives":[{"name":"region-private-map.pmtiles"}],"output":"private-log"})
     monkeypatch.setattr(core_app.RoutingDownloads,"status",lambda self:{"graph_ready":True,"detail":"private-detail"})
     monkeypatch.setattr(core_app.Communications,"directory",lambda self:{"plans":[{"name":"private-plan"}],"devices":[{"checked":12},{"checked":None}]})
     (tmp_path/"setup-token").write_text("token")
@@ -671,3 +671,22 @@ def test_raw_zim_upload_requires_admin_origin_and_ready_reader(tmp_path,monkeypa
         assert client.get("/api/admin/content/local").json()["files"][0]["indexed"]
         assert client.post(path,content=body,headers=ORIGIN).status_code==409
         assert (root/"fixture.zim").read_bytes()==body
+
+def test_guided_routing_retry_summary():
+    from core.app import map_request_summary
+    job = dict(stage="failed", worker_id="first", route_token="original", target="tiles")
+    data = dict(estimate_token="original", verified_dataset={"region": "li"},
+                graph_ready=True, selected_slot="tiles", slot="region.osm.pbf",
+                selected_graph_source=dict(slot="tiles", source_slot="region.osm.pbf"))
+    assert map_request_summary(job, lambda: data)["stage"] == "complete"
+    assert job["stage"] == "failed"
+    for change in (dict(graph_ready=False), dict(selected_slot="tiles-next"),
+                   dict(selected_graph_source=None), dict(verified_dataset=None),
+                   dict(slot="incoming.osm.pbf"),
+                   dict(selected_graph_source=dict(slot="tiles", source_slot="incoming.osm.pbf"))):
+        assert map_request_summary(job, lambda: {**data, **change}) == job
+    newer = {**data, "estimate_token": "new"}
+    assert map_request_summary(job, lambda: newer) == {"stage": "idle"}
+    assert map_request_summary(job, lambda: {**newer, "verified_dataset": None}) == job
+    for unchanged in (dict(stage="failed"), {**job, "stage": "prepare"}, {**job, "stage": "complete"}):
+        assert map_request_summary(unchanged, None) == unchanged

@@ -143,6 +143,31 @@ def safe_core_update_log(rows):
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=32768, r=8, p=1, maxmem=64*1024*1024).hex()
 
+def map_request_summary(job, routing_status):
+    """Report recovery without rewriting job history or dispatching work."""
+    if job.get("stage") != "failed" or not job.get("worker_id") or not job.get("route_token"):
+        return job
+    target = job.get("target")
+    source = {"tiles": "region.osm.pbf", "tiles-next": "incoming.osm.pbf"}.get(target)
+    if not source:
+        return job
+    try:
+        routing = routing_status()
+    except (OSError, ValueError):
+        return job
+    if not routing.get("verified_dataset"):
+        return job
+    if job["route_token"] not in (routing.get("estimate_token"), routing.get("pack_token")):
+        # A newer verified download supersedes this attempt. Keep the failure in Activity.
+        return {"stage": "idle"}
+    proof = routing.get("selected_graph_source") or {}
+    if (routing.get("graph_ready") and routing.get("selected_slot") == target
+            and routing.get("slot") == source and proof.get("slot") == target
+            and proof.get("source_slot") == source):
+        return {**job, "stage": "complete", "detail": "Offline navigation prepared and started"}
+    return job
+
+
 def create_app(data_dir=None):
     data = Path(data_dir or os.environ.get("AFTERGRID_DATA", "./data/core"))
     secure_cookie = os.environ.get("AFTERGRID_SECURE_COOKIE", "false").lower() == "true"
@@ -268,7 +293,21 @@ def create_app(data_dir=None):
                 worker=next((j for j in jobs if j.get("id")==job["worker_id"] and j.get("module")=="routing"),None)
                 if not worker:raise ValueError("Navigation preparation status unavailable")
                 if worker["state"] in {"queued","running"}:return
-                if worker["state"]!="succeeded":raise ValueError("Navigation preparation did not finish; existing data retained")
+                if worker["state"]!="succeeded":
+                    # Only fixed, reviewed routing admission reasons cross
+                    # into the guided download summary; native logs stay in Jobs.
+                    reasons={
+                        "Routing memory limits could not be verified.",
+                        "Not enough available memory. Close other workloads or choose a smaller area.",
+                        "Routing source changed. Review the area and retry.",
+                        "This area exceeds the tested routing memory range. Choose a smaller area.",
+                        "Routing exceeded its memory budget. Choose a smaller area.",
+                        "Routing source could not be inspected. Review the downloaded data.",
+                    }
+                    reason=worker.get("stage")
+                    if stage=="prepare" and reason in reasons:
+                        raise ValueError(reason+" Existing data retained.")
+                    raise ValueError("Navigation preparation did not finish; existing data retained")
                 # Read graph proof after the worker reports success, not before.
                 r=routing_data.status()
                 if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")
@@ -1332,7 +1371,7 @@ def create_app(data_dir=None):
         def navigation():
             info=maps.status()
             saved=plans.directory()
-            return {"map_archives":len(info["files"]),"routing_graph_prepared":routing_data.status()["graph_ready"],
+            return {"map_archives":len(info["archives"]),"routing_graph_prepared":routing_data.status()["graph_ready"],
                     "waypoints":len(saved["waypoints"]),"saved_routes":len(saved["routes"])}
         def communications():
             info=comms.directory()
@@ -1774,7 +1813,7 @@ def create_app(data_dir=None):
     @api.get("/api/admin/maps")
     def map_status(request: Request):
         require_admin(request)
-        return {**maps.status(),"offline_request":offline_request()}
+        return {**maps.status(),"offline_request":map_request_summary(offline_request(), routing_data.status)}
 
     @api.post("/api/admin/maps/estimate",status_code=202)
     def map_estimate(payload: MapEstimate,request: Request):
