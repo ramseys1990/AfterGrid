@@ -1,4 +1,4 @@
-"""Development-only advisory budget policy; not a production admission gate.
+"""Routing builder budget selection. The builder checks capacity separately.
 
 PBF size is a coarse trial allocation hint, never a bound on graph complexity.
 Only exact measured inputs have verified cap evidence. Other inputs within
@@ -8,8 +8,7 @@ import re
 
 GIB=1024**3
 RESERVE=2*GIB
-# Exact measured Northeast source. The smaller fixture has a pinned Git
-# blob identity, not a native provider MD5 receipt.
+# Provider checksums identify measured sources for advisory profiles.
 NORTHEAST_MD5="56fb284ea782c20bdd850cb027cc12b9"
 PACIFIC_MD5="d3d4f652fc16d0e4c3297a26c312eda4"
 SMALL_ENVELOPE_BYTES=3531143  # Liechtenstein, two 2 GiB replacement builds (#245).

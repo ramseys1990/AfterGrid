@@ -83,12 +83,12 @@ def test_build_only_override_is_ephemeral(routing_job,monkeypatch):
 
 
 def test_internal_auto_trial_retains_or_caps_inspected_source(routing_job,monkeypatch):
-    from worker.routing_budget_selection import GIB,SMALL_FIXTURE_BYTES
+    from worker.routing_budget_selection import GIB,SMALL_ENVELOPE_BYTES
     monkeypatch.setattr(worker,"command",lambda ident:["docker","compose"])
     monkeypatch.setattr(worker,"compose_env",lambda *a,**k:{})
     monkeypatch.setattr(worker,"RECOVERY_OFFLINE",False)
     monkeypatch.setattr(worker,"RECOVERY_CORE_ONLY",False)
-    sizes=iter([None,SMALL_FIXTURE_BYTES,SMALL_FIXTURE_BYTES+1])
+    sizes=iter([None,SMALL_ENVELOPE_BYTES,SMALL_ENVELOPE_BYTES+1])
     monkeypatch.setattr(worker.routing_budget_selection,"inspect_source",lambda *a:next(sizes))
     calls=[]
     monkeypatch.setattr(worker.routing_builder_lifecycle,"run_builder",
@@ -97,4 +97,4 @@ def test_internal_auto_trial_retains_or_caps_inspected_source(routing_job,monkey
     assert not calls
     worker.run_routing_builder(routing_job,"candidate",budget="auto")
     worker.run_routing_builder(routing_job,"candidate",budget="auto")
-    assert calls==[(2*GIB,SMALL_FIXTURE_BYTES),(4*GIB,SMALL_FIXTURE_BYTES+1)]
+    assert calls==[(2*GIB,SMALL_ENVELOPE_BYTES),(4*GIB,SMALL_ENVELOPE_BYTES+1)]
