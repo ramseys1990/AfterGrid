@@ -41,10 +41,24 @@ jobs:
           for name in sorted(before.keys() | after.keys()):
               if before.get(name) != after.get(name):
                   print("Changed module file:", name, flush=True)
-          # Use the widest scope the released independent executor permits.
-          # This is a necessary check only. It cannot authorize promotion.
-          old.check_scope(root, candidate, allow_additive=True, allow_structural=True)
-          print("Published file admission passed. Full upgrade and rollback still required.")
+          import shutil
+          release = root.parent / "candidate"
+          source = release / "source"
+          source.mkdir(parents=True)
+          for name in ("core", "worker", "modules"):
+              shutil.copytree(candidate / name, source / name, symlinks=True)
+          shutil.copyfile(candidate / "compose.yaml", source / "compose.yaml")
+          config = old.check_scope(root, source)
+          baseline = old.candidate_source_digest(root)
+          target = old.candidate_source_digest(source)
+          old.write_private_json(release / "candidate.json", {
+              "root": str(root), "source_sha256": target, "configuration": config})
+          stage = old.stage_source_transition(root, release)
+          for forward, expected in [(True, target), (False, baseline)]:
+              old.source_transition(root, stage, forward)
+              if old.candidate_source_digest(root) != expected or old.check_scope(root, source) != config:
+                  raise SystemExit("Unexpected source or configuration after transition")
+          print("Published updater admitted, promoted and restored the source tree.")
           PY
   marketplace:
     runs-on: ubuntu-24.04
