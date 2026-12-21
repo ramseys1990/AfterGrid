@@ -1,12 +1,6 @@
 #!/bin/sh
 set -eu
 . /aftergrid/slot.sh
-# A shared advisory lock survives worker/CLI interruption while the actual
-# builder is alive. Never reclaim staging owned by another running builder.
-lock=/routing/.aftergrid-build.lock
-test ! -L "$lock" && { test ! -e "$lock" || test -f "$lock"; } || { echo "Invalid graph build lock"; exit 1; }
-exec 9>>"$lock"
-flock -n 9 || { echo "Another routing graph build is active"; exit 1; }
 case "${1:-initial}" in
   initial)
     active=$(selected_slot)
@@ -25,38 +19,12 @@ case "${1:-initial}" in
 esac
 test ! -e "/routing/$target" && test ! -L "/routing/$target" || { echo "Graph slot occupied; never overwrite a retained graph"; exit 1; }
 test -f "$source" && test ! -L "$source" || { echo "Required local PBF missing"; exit 1; }
-# Recheck the inspected byte count under the shared lock, before staging
-# is touched. Legacy explicit script callers can omit the size argument.
-bytes=$(stat -c %s "$source")
-if [ "$#" -gt 1 ]; then
-  test "$#" -eq 2 && test "$bytes" = "$2" ||
-    { echo "Routing source changed after inspection; retry preparation"; exit 1; }
-fi
-# Only reclaim the dedicated, marked workspace of a previous build under
-# the exclusive lock. Never remove legacy .build-* or retained graph slots.
-work=/routing/.aftergrid-build-work
-marker="$work/.aftergrid-owned"
-tmp="$work/tiles"
-if test -L "$work"; then echo "Invalid graph build workspace"; exit 1; fi
-if test -e "$work"; then
-  test -d "$work" && test ! -L "$marker" && test -f "$marker" &&
-    test "$(cat "$marker")" = aftergrid-routing-build-v1 ||
-    { echo "Unrecognized graph build workspace; inspect before retry"; exit 1; }
-else
-  mkdir -m 700 "$work"
-  printf '%s\n' aftergrid-routing-build-v1 > "$marker"
-fi
-if test -L "$tmp"; then echo "Invalid graph build staging"; exit 1; fi
-if test -e "$tmp"; then
-  test -d "$tmp" || { echo "Invalid graph build staging"; exit 1; }
-  rm -rf -- "$tmp"
-  echo "Reclaimed interrupted graph build staging"
-fi
 # Conservative minimum only; native build size depends on the road network.
+bytes=$(stat -c %s "$source")
 free_kb=$(df -Pk /routing | awk 'END {print $4}')
 test "$bytes" -gt 0 && test "$free_kb" -gt "$((3 * bytes / 1024 + 524288))" || { echo "Insufficient graph build headroom (3x PBF plus 512 MiB minimum)"; exit 1; }
-mkdir -m 700 "$tmp"
-trap 'rm -rf -- "$tmp"' EXIT
+tmp=$(mktemp -d /routing/.build-XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
 /bin/sh /aftergrid/config.sh "$tmp"
 # Bind the graph to the exact local input bytes, without changing the slot
 # lifecycle. Hashes are computed only during explicit graph preparation.

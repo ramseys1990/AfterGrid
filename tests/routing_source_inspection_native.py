@@ -23,9 +23,11 @@ def main():
         modules.mkdir(parents=True)
         import shutil
         shutil.copytree(scripts,modules,dirs_exist_ok=True)
+        shutil.copytree("worker/routing",root/"worker/routing")
         env={**os.environ,"AFTERGRID_ROOT":str(root)}
         prefix=("compose","--project-name","aftergrid-routing-inspection-test",
-                "--project-directory",str(modules),"--file",str(modules/"compose.yaml"))
+                "--project-directory",str(modules),"--file",str(modules/"compose.yaml"),
+                "--file",str(Path("worker/routing-build.yaml").resolve()))
         def invoke(*args,timeout=30):
             return subprocess.check_output(["docker",*args],env=env,text=True,timeout=timeout)
         def inspect(slot,expected=None):

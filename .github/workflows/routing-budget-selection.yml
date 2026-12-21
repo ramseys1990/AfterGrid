@@ -3,7 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - modules/routing/inspect-build.sh
+      - worker/routing/inspect-build.sh
+      - worker/routing-build.yaml
       - modules/routing/slot.sh
       - tests/routing_source_inspection_native.py
       - worker/routing_budget_selection.py

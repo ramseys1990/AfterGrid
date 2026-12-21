@@ -43,7 +43,7 @@ def inspect_source(compose, invoke, directory, slot):
         path.write_text(INSPECTION_OVERRIDE)
         result=invoke(*compose,"--file",str(path),"run","--rm","--no-deps",
                       "-T","--pull","never","--entrypoint","/bin/sh",
-                      "routing","/aftergrid/inspect-build.sh",slot,timeout=30).strip()
+                      "routing","/builder/inspect-build.sh",slot,timeout=30).strip()
     if result=="retain" and slot=="initial":
         return None
     match=re.fullmatch(r"build ([1-9][0-9]{0,18})",result)
