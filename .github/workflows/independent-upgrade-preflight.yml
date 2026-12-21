@@ -1,7 +1,8 @@
 name: Independent upgrade preflight
 on:
   push:
-    branches: ['updates/baseline-201-preflight']
+    branches: [main, 'updates/baseline-201-preflight']
+    paths-ignore: ['releases/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,7 +63,10 @@ jobs:
           print("Published updater admitted, promoted and restored the source tree.")
           PY
           commit=$(git rev-parse HEAD)
-          git archive --format=tar.gz --prefix="AfterGrid-$commit/" "$commit" core worker modules compose.yaml > "$work/candidate.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 --max-filesize 134217728 \
+            "https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/$commit" -o "$work/candidate.tar.gz"
+          python3 -B scripts/prepare_release.py --root "$PWD" --archive "$work/candidate.tar.gz" \
+            --output "$work/evidence" --version 2.0.1 --commit "$commit"
           sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
             "$work/source.tar.gz" "$work/candidate.tar.gz" "$commit"
   marketplace:
@@ -73,3 +77,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/marketplace_baseline_smoke.py
+      - name: Verify publication safeguards without publishing
+        run: |
+          python3 -m pip install pytest
+          python3 -m pytest -q tests/test_baseline_publication.py

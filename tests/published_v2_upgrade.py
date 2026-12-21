@@ -13,6 +13,10 @@ def main():
     if os.geteuid() or os.environ.get("AFTERGRID_DISPOSABLE_RECOVERY_TEST") != "1":
         raise RuntimeError("Disposable hosted runner required")
     archive, candidate_archive, commit = sys.argv[1:]
+    import hashlib
+    with Path(archive).open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != "a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90":
+            raise RuntimeError("Expected the published v2.0.0 archive")
     if subprocess.check_output(["docker", "ps", "-aq"]).strip():
         raise RuntimeError("Expected empty Docker host")
     with tempfile.TemporaryDirectory(prefix="aftergrid-guided-ci-") as work:
@@ -24,6 +28,7 @@ def main():
         import core_update_tools as old
         from recovery_core_smoke import BASE, call, client
 
+        assert Path(old.assets.__file__).parent == root / "worker"
         assert Path(old.__file__).parent == root / "worker"
         assert old.source_version(root) == "2.0.0"
         assert old.candidate_source_digest(root) == "b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec"
