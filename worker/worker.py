@@ -2288,6 +2288,9 @@ def stages(action):
     }[action]
 
 def routing_command(script,*args):
+    if script=="archive.sh":
+        return ("run","--rm","--no-deps","-T","--pull","never","--entrypoint","/bin/sh",
+                "--volume",ROOT+"/worker/routing:/builder:ro","routing","/builder/archive.sh",*args)
     return ("run","--rm","--no-deps","-T","--pull","never","--entrypoint","/bin/sh","routing","/aftergrid/"+script,*args)
 
 def routing_steps(action):

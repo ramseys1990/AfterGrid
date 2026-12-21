@@ -16,6 +16,11 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 
+if __package__:
+    from . import hosted_routes
+else:
+    import hosted_routes
+
 HOST="https://download.geofabrik.de"
 REGIONS={
     "sc":("South Carolina","north-america/us/south-carolina"),
@@ -408,12 +413,12 @@ class RoutingDownloads:
             if archive_dir.is_dir() and not archive_dir.is_symlink():
                 for folder in sorted(archive_dir.iterdir(),reverse=True)[:100]:
                     if folder.is_dir() and not folder.is_symlink():
-                        archives.append({"name":folder.name,"complete":any((folder/g/".aftergrid-ready").is_file() and (folder/p).is_file() for g,p in (("tiles","region.osm.pbf"),("tiles-next","incoming.osm.pbf")))})
+                        archives.append({"name":folder.name,"complete":any(hosted_routes.proof(folder/g) or ((folder/g/".aftergrid-ready").is_file() and (folder/p).is_file()) for g,p in (("tiles","region.osm.pbf"),("tiles-next","incoming.osm.pbf")))})
             original=ready("tiles")
             candidate=ready("tiles-next")
             receipts=retained_receipts(self.content,job)
             graph_sources=[proof for graph in ("tiles","tiles-next")
-                           if (proof:=graph_source_proof(self.content,graph,receipts)) is not None]
+                           if (proof:=hosted_routes.proof(self.content/graph) or graph_source_proof(self.content,graph,receipts)) is not None]
             verified_sources = [
                 {"region": receipt["region"], "name": receipt_label(receipt),
                  "slot": slot, "size_bytes": receipt["size_bytes"]}
@@ -423,7 +428,7 @@ class RoutingDownloads:
                     "selected_graph_source":next((p for p in graph_sources if p["slot"]==selected),None),
                     "verified_dataset":verified_source(self.content,job),"files":files,"free_bytes":free,"graph_ready":(original if selected=="tiles" else candidate if selected=="tiles-next" else False),
                     "storage_estimate":storage_estimate(job["size_bytes"],free) if job.get("state")=="estimated" else None,
-                    "pack_storage_estimate":pack_storage_estimate(job["pack_items"],free) if job.get("state")=="pack-estimated" else None,
+                    "pack_storage_estimate":(hosted_routes.estimate(free) if job.get("prebuilt") else pack_storage_estimate(job["pack_items"],free)) if job.get("state")=="pack-estimated" else None,
                     "selected_slot":selected,"original_ready":original,"candidate_ready":candidate,
                     "candidate_occupied":(self.content/"tiles-next").exists() or (self.content/"tiles-next").is_symlink(),
                     "original_occupied":(self.content/"tiles").exists() or (self.content/"tiles").is_symlink(),
@@ -478,6 +483,11 @@ class RoutingDownloads:
                 raise ValueError("Review the current routing pack estimate first")
             if self.slot()!=job.get("slot"):
                 raise ValueError("Storage changed; estimate again")
+            if job.get("prebuilt"):
+                if not hosted_routes.matches(job["pack_items"]) or not hosted_routes.estimate(shutil.disk_usage(self.content).free)["fits"]:
+                    raise ValueError("Review the prebuilt region and storage again")
+                self.launch({**job,"operation":"download-prebuilt"},"downloading")
+                return
             if not pack_storage_estimate(job["pack_items"],shutil.disk_usage(self.content).free)["pilot_fits"]:
                 raise ValueError("Routing merge pilot requires at most 32 MiB total input and sufficient free space")
             self.launch({**job,"operation":"download-pack"},"downloading")
@@ -586,12 +596,40 @@ class RoutingDownloads:
         finally:
             if proc.poll() is None:proc.kill();proc.wait()
 
+    def acquire_prebuilt(self, job):
+        def progress(done):
+            if self.stop.is_set():
+                raise ValueError("Interrupted")
+            with self.lock:
+                self.write({**job,"state":"downloading","bytes":done,
+                            "detail":"Downloading prebuilt routes"})
+        target = {"region.osm.pbf":"tiles","incoming.osm.pbf":"tiles-next"}[job["slot"]]
+        with tempfile.TemporaryDirectory(prefix=".routes-",dir=self.content) as cache:
+            package = hosted_routes.download(cache, hosted_routes.AREAS, progress)
+            with self.lock:
+                if self.slot()!=job["slot"]:
+                    raise ValueError("Routing slot changed")
+                self.write({**job,"state":"verifying","bytes":hosted_routes.TRANSFER,
+                            "detail":"Checking prebuilt routes"})
+            hosted_routes.stage(self.content, package, target, self.stop.is_set)
+        with self.lock:
+            self.write({**job,"state":"complete","bytes":hosted_routes.TRANSFER,
+                        "hosted_slot":target,"detail":"Prebuilt routes verified"})
+
     def execute(self,job,phase):
         try:
+            if job.get("operation")=="download-prebuilt":
+                self.acquire_prebuilt(job)
+                return
             if job.get("operation")=="download-pack":
                 self.acquire_pack(job)
                 return
             if job.get("operation")=="estimate-pack":
+                if hosted_routes.matches(job["pack_items"]):
+                    with self.lock:
+                        self.write({**job,"state":"pack-estimated","prebuilt":True,
+                                    "detail":"Prebuilt Carolinas and Georgia routes · December 20, 2026"})
+                    return
                 items=[]
                 for row in job["pack_items"]:
                     if self.stop.is_set():raise ValueError("Routing pack estimate interrupted")
@@ -621,4 +659,5 @@ class RoutingDownloads:
                 os.link(path,self.content/job["slot"])
             with self.lock:self.write({**job,"state":"complete","bytes":size,"verified_source":source_identity(self.content/job["slot"]),"detail":"Verified PBF staged; install routing for a first graph, or prepare replacement separately"})
         except Exception as exc:
-            with self.lock:self.write({**job,"state":"failed","detail":str(exc)[:240]})
+            detail = "Prebuilt routes could not be verified or saved. Check storage and connection." if job.get("prebuilt") else str(exc)[:240]
+            with self.lock:self.write({**job,"state":"failed","detail":detail})

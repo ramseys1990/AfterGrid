@@ -7,7 +7,7 @@ RUN npm install --ignore-scripts --no-audit --no-fund --save-exact maplibre-gl@5
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN apt-get update && apt-get install -y --no-install-recommends curl kiwix-tools ca-certificates util-linux osmium-tool && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl kiwix-tools ca-certificates util-linux zstd osmium-tool && rm -rf /var/lib/apt/lists/*
 # Pinned upstream release, verified against GitHub release asset SHA-256.
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
@@ -30,7 +30,7 @@ RUN curl -fsSL https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca
     python -c 'import hashlib; p=open("/app/map-assets/land.geojson","rb").read(); assert hashlib.sha1(b"blob "+str(len(p)).encode()+b"\0"+p).hexdigest()=="04811d72fff2701ec67587e30ad8942675b511e3"'
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && groupadd -g 10001 aftergrid && useradd -u 10001 -g 10001 --no-create-home aftergrid
-COPY VERSION core_releases.py module_releases.py auto_updates.py app.py backup_schedule.py content_backup_guard.py backup_export.py worker_client.py content.py downloads.py households.py inventory.py map_downloads.py routing.py routing_downloads.py geographic_index.py region_presets.py place_search.py waypoints.py communications.py communications.html communications.js maps.html maps.js maps.css region.js index.html style.css theme.css appearance.js app.js ui_themes.py marketplace.py content_index.py marketplace_content.py collection_index.py marketplace_collections.py contributor.py portable_packages.py portable_local.py portable_staging.py portable.html portable.js contribute.html contributor.js marketplace.js marketplace-refresh.js themes.html theme-manager.js theme-templates.json ./
+COPY VERSION core_releases.py module_releases.py auto_updates.py app.py backup_schedule.py content_backup_guard.py backup_export.py worker_client.py content.py downloads.py households.py inventory.py map_downloads.py routing.py routing_downloads.py hosted_routes.py geographic_index.py region_presets.py place_search.py waypoints.py communications.py communications.html communications.js maps.html maps.js maps.css region.js index.html style.css theme.css appearance.js app.js ui_themes.py marketplace.py content_index.py marketplace_content.py collection_index.py marketplace_collections.py contributor.py portable_packages.py portable_local.py portable_staging.py portable.html portable.js contribute.html contributor.js marketplace.js marketplace-refresh.js themes.html theme-manager.js theme-templates.json ./
 COPY geography/ ./geography/
 LABEL org.aftergrid.recovery-core-only="1"
 COPY native_setup.py native-setup.html native-setup.js help.html help.js ./
