@@ -13,6 +13,7 @@ CMD ["--help"]
 
 # Default Compose build remains the existing worker.
 FROM update-runtime AS worker
+COPY routing-build.yaml ./
 COPY worker.py community_policy.py portable_image_admission.py portable_image_package.py portable_reader.py tailscale_status.py routing_builder_lifecycle.py routing_budget_selection.py ./
 LABEL org.aftergrid.recovery-core-only="1" org.aftergrid.recovery-offline="1"
 CMD ["python3", "/app/worker.py"]

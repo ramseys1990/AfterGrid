@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 
-spec=importlib.util.spec_from_file_location("check_build_memory",Path(__file__).resolve().parents[1]/"modules/routing/check-build-memory.py")
+spec=importlib.util.spec_from_file_location("check_build_memory",Path(__file__).resolve().parents[1]/"worker/routing/check-build-memory.py")
 probe=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 

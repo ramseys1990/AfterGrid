@@ -3,7 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - modules/routing/check-build-memory.py
+      - worker/routing/check-build-memory.py
+      - worker/routing-build.yaml
       - tests/test_routing_capacity_admission.py
       - worker/routing_builder_lifecycle.py
       - worker/worker.py

@@ -1,0 +1,10 @@
+# Only attached to the disposable inspector and graph builder.
+services:
+  routing:
+    volumes:
+      - type: bind
+        source: ${AFTERGRID_ROOT:-/opt/aftergrid}/worker/routing
+        target: /builder
+        read_only: true
+        bind:
+          create_host_path: false

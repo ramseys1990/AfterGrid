@@ -883,7 +883,7 @@ def run_routing_builder(job,slot,*,budget=None):
             log(job,text[offset:offset+4096])
     def stream(cid,emit,seconds):
         routing_builder_lifecycle.follow_logs(cid,emit,seconds,env=env)
-    prefix=tuple(command("routing")[1:])
+    prefix=(*command("routing")[1:], "--file", str(Path(__file__).with_name("routing-build.yaml")))
     options=dict(persist_token=persist,record_id=record,clear_token=clear_routing_builder,stream=stream)
     if budget is None:
         return routing_builder_lifecycle.run_builder(prefix,routing_builder_invoke,output,slot,**options)

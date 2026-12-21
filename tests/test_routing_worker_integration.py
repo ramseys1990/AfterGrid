@@ -72,7 +72,8 @@ def test_build_only_override_is_ephemeral(routing_job,monkeypatch):
     seen=[]
     def run(compose,invoke,output,slot,**options):
         path=Path(compose[-1])
-        assert compose[:-2]==("compose","--file","reviewed-image.json")
+        assert compose[:-4]==("compose","--file","reviewed-image.json")
+        assert compose[-4]=="--file" and Path(compose[-3]).name=="routing-build.yaml"
         assert compose[-2]=="--file"
         assert json.loads(path.read_text())=={"services":{"routing":{"mem_limit":4*GIB,"memswap_limit":4*GIB,"restart":"no"}}}
         assert options["budget"]==4*GIB

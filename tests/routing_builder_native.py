@@ -23,7 +23,7 @@ def main():
         # This fixture isolates lifecycle ownership, not routing graph correctness.
         script = root / "build.sh"
         script.write_text('#!/bin/sh\nset -eu\necho "native-lifecycle-$1"\ncase "$1" in initial) exit 0;; candidate) sleep 120;; *) exit 2;; esac\n')
-        probe=Path("modules/routing/check-build-memory.py").resolve()
+        probe=Path("worker/routing/check-build-memory.py").resolve()
         inspector=root/"inspect-build.sh"
         inspector.write_text("printf 'build 7\\n'\n")
         # Use actual new capacity probe; fake inspector/source only for
@@ -35,9 +35,9 @@ def main():
             "network_mode":"none","read_only":True,"cap_drop":["ALL"],
             "security_opt":["no-new-privileges:true"],
             "user":f"{os.getuid()}:{os.getgid()}",
-            "volumes":[f"{script}:/aftergrid/build.sh:ro",
-                       f"{probe}:/aftergrid/check-build-memory.py:ro",
-                       f"{inspector}:/aftergrid/inspect-build.sh:ro"]}}}))
+            "volumes":[f"{script}:/builder/build.sh:ro",
+                       f"{probe}:/builder/check-build-memory.py:ro",
+                       f"{inspector}:/builder/inspect-build.sh:ro"]}}}))
         compose = ("compose","--project-name","aftergrid-routing","--file",str(compose_file))
         docker(*compose,"up","-d","--pull","never",timeout=60)
         try:
@@ -71,7 +71,7 @@ def main():
             journal.write_text("b" * 32)
             docker(*compose,"run","-d","--no-deps","--pull","never","--name",NAME,
                    "--label",LABEL+"="+journal.read_text(),"--entrypoint","/bin/sh",
-                   "routing","/aftergrid/build.sh","candidate",timeout=60)
+                   "routing","/builder/build.sh","candidate",timeout=60)
             try:
                 reconcile_builder(docker,"c"*32)
             except RuntimeError:

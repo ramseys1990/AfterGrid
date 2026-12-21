@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 
+- Choose a region before installing routing. The builder checks available memory before preparing routes and keeps the current graph available during replacement.
+- Home now counts saved regional maps. A successful retry clears the old download warning and keeps the failed attempt in Activity.
 - Find household tools on Home and switch sections from the bottom of the screen on phones.
 - Keep queued actions visible when a status check fails so you can tell which requests went through.
 - Reduce idle database reads and load installation history faster.

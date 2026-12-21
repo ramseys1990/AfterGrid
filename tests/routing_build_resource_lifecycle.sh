@@ -20,7 +20,7 @@ service_name=aftergrid-routing-budget-test-routing-1
 builder=aftergrid-routing-budget-test-builder
 network=aftergrid-apps
 base=(docker compose --project-name "$project" --project-directory "$root/modules/routing" --file "$root/modules/routing/compose.yaml")
-limited=("${base[@]}" --file "$root/build-only.json")
+limited=("${base[@]}" --file "$PWD/worker/routing-build.yaml" --file "$root/build-only.json")
 created_network=0
 cleanup() {
   docker rm -f "$builder" >/dev/null 2>&1 || true
@@ -30,6 +30,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$root/modules" "$root/content/routing"
+mkdir -p "$root/worker"
+cp -a worker/routing "$root/worker/"
 cp -a modules/routing "$root/modules/"
 # No overwrite or sharing an existing network. This workflow runs only on a
 # fresh disposable runner, with the reviewed fixture and native image.
@@ -59,7 +61,7 @@ build() {
       i=$((i+1)); test "$i" -lt 30 || exit 125; sleep 1
     done
     if test "$2" = interrupt; then export PATH=/aftergrid/test-bin:$PATH; fi
-    exec /bin/sh /aftergrid/build.sh "$1"
+    exec /bin/sh /builder/build.sh "$1"
   ' sh "$slot" "$mode" "$ROUTING_TEST_BUDGET" >/dev/null
   test "$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$builder")" = "$ROUTING_TEST_BUDGET $ROUTING_TEST_BUDGET"
 }
@@ -116,7 +118,7 @@ done
 probe
 # A second builder must refuse without deleting the paused builder's staging.
 "${limited[@]}" run --rm --no-deps --pull never --entrypoint /bin/sh routing -ec '
-  /bin/sh /aftergrid/build.sh candidate
+  /bin/sh /builder/build.sh candidate
 ' > "$root/concurrent.log" 2>&1 && { echo "Concurrent build unexpectedly succeeded"; exit 1; }
 grep -F "Another routing graph build is active" "$root/concurrent.log"
 sudo test -d "$root/content/routing/.aftergrid-build-work/tiles"

@@ -164,7 +164,7 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
         persist_token(token)
     cid = None
     try:
-        script = ("/aftergrid/build.sh", slot)
+        script = ("/builder/build.sh", slot)
         if budget is not None:
             # Verify the effective private cgroup before the native process
             # begins. No graph modification on unsupported/unlimited/swap cap.
@@ -175,19 +175,19 @@ def run_builder(compose, invoke, log, slot, *, seconds=1800, persist_token=None,
             )
             source_gate = ""
             extra = ()
-            build_command = 'exec /bin/sh /aftergrid/build.sh "$2"'
+            build_command = 'exec /bin/sh /builder/build.sh "$2"'
             if source_bytes is not None:
                 # Host cgroup namespace exposes the visible parent limits.
                 # Refuse unknown hierarchy or insufficient headroom before
                 # touching the graph. Nested outer limits remain unverified.
-                cap_gate = 'python3 /aftergrid/check-build-memory.py "$1" "$4"; '
+                cap_gate = 'python3 /builder/check-build-memory.py "$1" "$4"; '
                 source_gate = (
-                    'test "$(/bin/sh /aftergrid/inspect-build.sh "$2")" = "build $3" || '
+                    'test "$(/bin/sh /builder/inspect-build.sh "$2")" = "build $3" || '
                     '{ echo "Routing source changed after inspection; retry preparation"; exit 73; }; '
                 )
                 extra = (str(source_bytes), str(engine_total))
                 # Reserve admission exit codes for the gates, not Valhalla.
-                build_command = '/bin/sh /aftergrid/build.sh "$2" "$3" || exit 1'
+                build_command = '/bin/sh /builder/build.sh "$2" "$3" || exit 1'
             script = ("-ec",
                 cap_gate +
                 'echo "Routing build memory cap verified: $1 bytes; swap disabled"; '

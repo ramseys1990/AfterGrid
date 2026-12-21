@@ -35,6 +35,10 @@ def release(version, commit):
 
 
 @pytest.mark.parametrize("case, expected", [
+    ("upgrade", INDEPENDENT),
+    ("upgrade-no-proof", None),
+    ("upgrade-wrong-contract", None),
+    ("upgrade-extra-change", None),
     ("baseline", "releases/core-update-independent.json"),
     ("legacy", "releases/core-update.json"),
     ("empty", ""),
@@ -58,9 +62,12 @@ def test_publication_admission(tmp_path, case, expected):
     (root / "releases").mkdir()
     version = "1.3.0" if case in {"legacy", "legacy-crossing"} else (
         "2.1.0" if case == "later" else "2.0.0")
+    upgrade = case.startswith("upgrade")
+    if upgrade:
+        version = "2.0.1"
     (root / "core/VERSION").write_text(version + "\n")
     write_record(root, "releases/core-update.json", release("1.3.0", "c" * 40))
-    write_record(root, INDEPENDENT, EMPTY)
+    write_record(root, INDEPENDENT, release("2.0.0", "cbdf7aaf056943f2b3f07ad988ba5d2571fb5bf9") if upgrade else EMPTY)
     write_record(root, "releases/core-compatibility.json", EMPTY)
     git(root, "add", ".")
     git(root, "commit", "-qm", "Candidate")
@@ -70,7 +77,13 @@ def test_publication_admission(tmp_path, case, expected):
             "2.1.0" if case == "wrong-target" else "2.0.0",
             "d" * 40 if case == "wrong-parent" else candidate,
         ))
-        if case == "extra-change":
+        if upgrade:
+            offer = release(version, candidate)
+            write_record(root, INDEPENDENT, offer)
+            write_record(root, "releases/core-compatibility.json", {
+                "format": 1, "release": {"target": offer["release"], "minimum_source": "2.0.0",
+                "minimum_updater": "1.3.0", "protocol": 2 if case == "upgrade-wrong-contract" else 1}})
+        if case in {"extra-change", "upgrade-extra-change"}:
             (root / "unreviewed").write_text("unexpected")
         if case == "compatibility":
             write_record(root, "releases/core-compatibility.json",
@@ -92,6 +105,9 @@ set -eu
 test "$1" = api
 case "$2" in
   */git/ref/heads/main) git rev-parse HEAD ;;
+  */actions/workflows/independent-upgrade-preflight.yml/runs*)
+    if [[ "$CASE" != upgrade-no-proof ]]; then echo 456; fi ;;
+  */actions/runs/456/jobs*) echo marketplace,published-scope ;;
   */actions/workflows/ci.yml/runs*)
     if [[ "$CASE" == no-core-check ]]; then echo 0
     elif [[ "$4" == *'.id'* ]]; then echo 123
@@ -106,7 +122,7 @@ esac
     gh.chmod(0o755)
     result = subprocess.run(["bash", "-c", command], cwd=root, text=True,
         capture_output=True, env={**os.environ, "CASE": case,
-        "GH_REPO": "fixture/fixture", "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]})
+        "RUNNER_TEMP": str(tmp_path), "GH_REPO": "fixture/fixture", "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]})
     if expected is None:
         assert result.returncode != 0, result.stdout
     else:
