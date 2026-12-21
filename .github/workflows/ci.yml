@@ -26,7 +26,7 @@ jobs:
           test "$HOSTED" = github-hosted
           # Main needs fresh baseline evidence before its first v2 release.
           # Do not repeat the extra install job for unrelated release versions.
-          if [[ "$REF" == refs/heads/main && "$(cat core/VERSION)" != 2.0.0 ]]; then
+          if [[ "$REF" == refs/heads/main && "$(cat core/VERSION)" != 2.0.* ]]; then
             echo "Fresh independent baseline not selected"; exit 0
           fi
           test ! -e /opt/aftergrid
@@ -86,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$(cat core/VERSION)" == 2.0.0 ]]; then
+          if [[ "$(cat core/VERSION)" == 2.0.* ]]; then
             python3 tests/marketplace_baseline_smoke.py
           elif [[ "$REF" != refs/heads/main ]]; then
             python3 tests/marketplace_baseline_smoke.py --candidate 6e0ac62668d8cbd59ee0ebe8b1311fab5531febb
