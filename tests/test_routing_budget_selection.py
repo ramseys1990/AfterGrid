@@ -1,6 +1,6 @@
 import unittest
 from worker.routing_budget_selection import (
-    GIB,NORTHEAST_MD5,PACIFIC_MD5,SMALL_FIXTURE_BYTES,
+    GIB,NORTHEAST_MD5,PACIFIC_MD5,SMALL_ENVELOPE_BYTES,
     STANDARD_ENVELOPE_BYTES,select_profile,
 )
 
@@ -34,9 +34,12 @@ class BudgetSelectionTests(unittest.TestCase):
         self.assertEqual((pacific["state"],pacific["budget_bytes"]),("trial",4*GIB))
 
     def test_small_trial_and_no_unsafe_downshift(self):
-        small=select_profile("imported",SMALL_FIXTURE_BYTES,"a"*32,4*GIB,[])
+        small=select_profile("imported",SMALL_ENVELOPE_BYTES,"a"*32,4*GIB,[])
         self.assertEqual((small["state"],small["budget_bytes"]),("trial",2*GIB))
-        bigger=select_profile("imported",SMALL_FIXTURE_BYTES+1,"a"*32,4*GIB,[])
+        for available,parents in ((4*GIB-1,[]),(8*GIB,[4*GIB-1])):
+            limited=select_profile("liechtenstein",3531143,"a"*32,available,parents)
+            self.assertEqual(limited["state"],"insufficient-headroom")
+        bigger=select_profile("imported",SMALL_ENVELOPE_BYTES+1,"a"*32,4*GIB,[])
         self.assertEqual((bigger["state"],bigger["budget_bytes"]),("insufficient-headroom",4*GIB))
         self.assertEqual(self.northeast(4*GIB)["state"],"insufficient-headroom")
         self.assertEqual(select_profile("us-pacific",172867812,PACIFIC_MD5,4*GIB,[])["state"],"insufficient-headroom")
@@ -44,8 +47,10 @@ class BudgetSelectionTests(unittest.TestCase):
 
     def test_trial_budget_does_not_require_provider_receipt(self):
         from worker.routing_budget_selection import trial_budget
-        self.assertEqual(trial_budget(SMALL_FIXTURE_BYTES),2*GIB)
-        self.assertEqual(trial_budget(SMALL_FIXTURE_BYTES+1),4*GIB)
+        for size in (1323403,1323404,3531142,3531143):
+            self.assertEqual(trial_budget(size),2*GIB)
+        self.assertEqual(trial_budget(3531144),4*GIB)
+        self.assertEqual(trial_budget(SMALL_ENVELOPE_BYTES+1),4*GIB)
         for invalid in (0,True,STANDARD_ENVELOPE_BYTES+1):
             with self.assertRaises(ValueError):
                 trial_budget(invalid)

@@ -1,4 +1,4 @@
-"""Development-only advisory budget policy; not a production admission gate.
+"""Routing builder budget selection. The builder checks capacity separately.
 
 PBF size is a coarse trial allocation hint, never a bound on graph complexity.
 Only exact measured inputs have verified cap evidence. Other inputs within
@@ -8,11 +8,10 @@ import re
 
 GIB=1024**3
 RESERVE=2*GIB
-# Exact measured Northeast source. The smaller fixture has a pinned Git
-# blob identity, not a native provider MD5 receipt.
+# Provider checksums identify measured sources for advisory profiles.
 NORTHEAST_MD5="56fb284ea782c20bdd850cb027cc12b9"
 PACIFIC_MD5="d3d4f652fc16d0e4c3297a26c312eda4"
-SMALL_FIXTURE_BYTES=1323403  # Valhalla 3.9.3 blob 2c587769; 2 GiB matrix passed.
+SMALL_ENVELOPE_BYTES=3531143  # Liechtenstein, two 2 GiB replacement builds (#245).
 STANDARD_ENVELOPE_BYTES=1819005534  # Native Northeast at 4 GiB.
 
 
@@ -57,7 +56,7 @@ def trial_budget(size):
     """Select a cap by measured envelope; not a capacity admission decision."""
     if type(size) is not int or size<=0 or size>STANDARD_ENVELOPE_BYTES:
         raise ValueError("Routing source outside measured memory envelope")
-    return 2*GIB if size<=SMALL_FIXTURE_BYTES else 4*GIB
+    return 2*GIB if size<=SMALL_ENVELOPE_BYTES else 4*GIB
 
 
 def select_profile(region, size, digest, available, ancestor_headrooms, *, already_ready=False):
@@ -76,7 +75,7 @@ def select_profile(region, size, digest, available, ancestor_headrooms, *, alrea
         return {"state":"profile-unverified","budget_bytes":None,
                 "effective_available_bytes":effective}
     exact=(region,size,digest)==("us-northeast",STANDARD_ENVELOPE_BYTES,NORTHEAST_MD5)
-    # Keep the small allocation narrowly bounded to the measured fixture
+    # Keep the small allocation narrowly bounded to the largest measured 2 GiB
     # size. Other extracts may have different density/complexity. Never
     # assign 2 GiB to a larger source merely because available RAM is low.
     budget=trial_budget(size)
