@@ -79,7 +79,7 @@ jobs:
             "https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/$commit" -o "$work/candidate.tar.gz"
           python3 -B scripts/prepare_release.py --root "$PWD" --archive "$work/candidate.tar.gz" \
             --output "$work/evidence" --version 2.0.2 --commit "$commit"
-          sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
+          sudo env PRIOR="$PRIOR" AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
             "$work/source.tar.gz" "$work/candidate.tar.gz" "$commit"
   marketplace:
     runs-on: ubuntu-24.04

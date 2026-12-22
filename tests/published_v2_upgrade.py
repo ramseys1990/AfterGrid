@@ -18,7 +18,7 @@ def main():
         "2.0.0": ("a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90", "b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec"),
         "2.0.1": ("4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee", "981e7839ece87207f71238f5933804bd9b073a8c80478b1a5bef507be8ff401e"),
     }
-    prior = os.environ.get("PRIOR", "2.0.0")
+    prior = os.environ["PRIOR"]
     archive_hash, source_hash = expected[prior]
     with Path(archive).open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != archive_hash:
