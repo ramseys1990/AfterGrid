@@ -4,11 +4,19 @@ AfterGrid v2.0.0 is the first published release with the independent on-demand u
 
 **v2.0.0 is a fresh-install baseline only.** It is not an in-place upgrade from v1.x, and importing a v1.x backup into v2 is not a supported migration. Keep verified backups, the existing recovery inventory and off-host copies of important data. Verify a separate installation before replacing an existing appliance; do not reset the original without explicit approval. Use the matching v1.x recovery procedure for existing installations.
 
-Hosted fresh-install, native Marketplace compatibility, recovery and browser checks passed. Physical v2 appliance acceptance and an upgrade from the first immutable v2 release remain separate work.
+The test appliance upgraded from 2.0.0 to 2.0.1 through the portal. Temporary DNS failures stopped preparation twice. A later attempt detected an earlier test build in the routing module directory. The administrator retained that build and restored the published module files before the successful upgrade.
+
+## Preparing 2.0.2 and updater 1.3.1
+
+The release candidate keeps the original module tree. The worker applies the smaller routing cache on service startup. The updater retries a temporary name lookup failure once before reading a response. Installed updater 1.3.0 still handles its own initial download, so it needs working DNS.
+
+Use the independent upgrade preflight on the exact main commit. Check both prior releases, Marketplace results and both native updater artifacts. Each artifact contains a compressed Docker archive and JSON evidence with the platform, commit, image configuration digest and archive checksum. Branch results are for testing only.
+
+After separate approval, publish the exact verified archives as aftergrid-updater-linux-amd64.tar.gz and aftergrid-updater-linux-arm64.tar.gz under updater-v1.3.1 at that commit. Verify the public assets before offering the core update. Use the reviewed core draft and the same commit for the independent offer, compatibility contract and updater record. Require protocol 1, minimum source 2.0.0 and minimum updater 1.3.1. Leave the legacy channel unchanged.
 
 ## Release offer boundary
 
-Immutable v1.x clients read `releases/core-update.json`, which remains at v1.3.0. Independent installations read `releases/core-update-independent.json`, which now records the approved v2.0.0 baseline. There is no channel selector in the portal. Old clients must not receive independent releases; the other support boundary is rejected by independent release discovery.
+Immutable v1.x clients read `releases/core-update.json`, which remains at v1.3.0. Independent installations read `releases/core-update-independent.json`, which carries approved v2 releases. There is no channel selector in the portal. Old clients must not receive independent releases; the other support boundary is rejected by independent release discovery.
 
 The baseline passed exact-main [Core checks](https://github.com/ramseys1990/AfterGrid/actions/runs/48979213046) and [Production UI checks](https://github.com/ramseys1990/AfterGrid/actions/runs/48979213004), followed by separate approval (#296) and [publication](https://github.com/ramseys1990/AfterGrid/actions/runs/49013391243). Subsequent independent releases require exact archived-source checks, a compatibility record bound to the same approval commit, the required updater artifact when necessary, and native upgrade evidence from the previously supported release and oldest supported source. The first baseline has no earlier independent release. Real skipped-version acceptance becomes possible after enough independent releases exist. Keep updater-only releases out of the repository's latest core release indicator.
 

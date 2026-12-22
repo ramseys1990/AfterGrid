@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2
+
+- Select Carolinas and Georgia to download verified driving directions for all three states without building the road network locally. Other selections still use local builds.
+- Offline routing now uses one service worker and a 32 MiB tile cache when started through AfterGrid. Running apps stay up during a core update.
+- Companion updater 1.3.1 retries a temporary DNS failure once when checking release approval or opening an archive download. The original deadline and verification checks still apply.
+
 ## 2.0.1
 
 - Choose a region before installing routing. The builder checks available memory before preparing routes and keeps the current graph available during replacement.

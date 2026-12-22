@@ -2,10 +2,9 @@
 
 ## Current status
 
-- **Published** — [v2.0.0](https://github.com/ramseys1990/AfterGrid/releases/tag/v2.0.0) is the fresh-install baseline. Phase 3 is complete.
-- **Merged since v2.0.0** — The portal redesign, resource savings and Kiwix changes are on `main`. See the [changelog](../CHANGELOG.md).
-- **In review** — [Routing recovery and memory checks](https://github.com/ramseys1990/AfterGrid/pull/315) need appliance testing. Record results in [the acceptance checklist](https://github.com/ramseys1990/AfterGrid/issues/245).
-- **Before release** — Check the proposed version against the [Marketplace](https://github.com/ramseys1990/AfterGrid-Marketplace/tree/2165d261b123021e34058d4eeec5ef12bd780c73). All 32 theme, content and collection entries reviewed allow 2.0.1 and exclude 2.1.0. A 2.1.0 release needs compatible package revisions.
+- [v2.0.1](https://github.com/ramseys1990/AfterGrid/releases/tag/v2.0.1) is published. The portal upgrade from v2.0.0 completed on the test guest after restoring the original routing scripts. Both graphs and both offline maps were retained. Phase 3 is complete.
+- [Prebuilt routing](https://github.com/ramseys1990/AfterGrid/pull/324) and [temporary DNS retries](https://github.com/ramseys1990/AfterGrid/pull/325) are merged. The routing service passed 18 offline trips under a 512 MiB limit. This measures the service alone.
+- Before publishing 2.0.2, verify both prior v2 releases, the Marketplace catalog, fresh installation and updater 1.3.1 on both architectures against the exact candidate on main. Live portal acceptance of this pair is pending. See [system updates](UPDATES.md).
 
 ## Milestone history
 
