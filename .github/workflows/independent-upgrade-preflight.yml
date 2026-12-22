@@ -1,41 +1,53 @@
 name: Independent upgrade preflight
 on:
   push:
-    branches: [main, 'updates/baseline-201-preflight']
+    branches: [main, 'release/prepare-2.0.2']
     paths-ignore: ['releases/**']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   published-scope:
+    name: upgrade-${{ matrix.previous }}
+    strategy:
+      fail-fast: false
+      matrix:
+        previous: ['2.0.0', '2.0.1']
+    env:
+      PRIOR: ${{ matrix.previous }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test the current tree with the released v2.0.0 updater
+      - name: Test the current tree with the published updater
         shell: bash
         run: |
           set -euo pipefail
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
+          case "$PRIOR" in
+            2.0.0) archive=a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90; export SOURCE_DIGEST=b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec ;;
+            2.0.1) archive=4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee; export SOURCE_DIGEST=981e7839ece87207f71238f5933804bd9b073a8c80478b1a5bef507be8ff401e ;;
+            *) exit 1 ;;
+          esac
           curl --fail --silent --show-error --location --retry 3 --max-time 120 \
-            https://github.com/ramseys1990/AfterGrid/releases/download/v2.0.0/aftergrid-source.tar.gz -o "$work/source.tar.gz"
-          echo "a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90  $work/source.tar.gz" | sha256sum -c -
+            https://github.com/ramseys1990/AfterGrid/releases/download/v$PRIOR/aftergrid-source.tar.gz -o "$work/source.tar.gz"
+          echo "$archive  $work/source.tar.gz" | sha256sum -c -
           test "${{ runner.environment }}" = github-hosted
           mkdir "$work/installed"
           tar -xzf "$work/source.tar.gz" --strip-components=1 -C "$work/installed"
           python3 -IB - "$work/installed" <<'PY'
           from pathlib import Path
-          import sys
+          import os, sys
           root = Path(sys.argv[1])
           sys.path.insert(0, str(root / "worker"))
           import core_update_tools as old
 
-          if old.candidate_source_digest(root) != "b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec":
+          if old.candidate_source_digest(root) != os.environ["SOURCE_DIGEST"]:
               raise SystemExit("Published source digest mismatch")
-          print("Verified published v2.0.0 source and archive", flush=True)
+          print("Verified published source and archive", flush=True)
           (root / ".env").touch(exist_ok=False)
           candidate = Path.cwd()
           before = old.tree_hashes(root / "modules")
@@ -66,8 +78,8 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 --max-time 120 --max-filesize 134217728 \
             "https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/$commit" -o "$work/candidate.tar.gz"
           python3 -B scripts/prepare_release.py --root "$PWD" --archive "$work/candidate.tar.gz" \
-            --output "$work/evidence" --version 2.0.1 --commit "$commit"
-          sudo env AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
+            --output "$work/evidence" --version 2.0.2 --commit "$commit"
+          sudo env PRIOR="$PRIOR" AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
             "$work/source.tar.gz" "$work/candidate.tar.gz" "$commit"
   marketplace:
     runs-on: ubuntu-24.04
@@ -81,3 +93,63 @@ jobs:
         run: |
           python3 -m pip install pytest
           python3 -m pytest -q tests/test_baseline_publication.py
+
+  updater:
+    name: updater-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build updater and verify admission with the published 2.0.1 code
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ runner.environment }}" = github-hosted
+          work=$(mktemp -d)
+          mkdir "$work/prior" out
+          curl -fsSL --retry 3 --max-time 120 https://github.com/ramseys1990/AfterGrid/releases/download/v2.0.1/aftergrid-source.tar.gz -o "$work/source.tar.gz"
+          echo "4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee  $work/source.tar.gz" | sha256sum -c -
+          tar xzf "$work/source.tar.gz" -C "$work/prior" --strip-components=1
+          docker build --target updater -t aftergrid-updater-check worker
+          docker save aftergrid-updater-check | gzip -n > "out/aftergrid-updater-linux-$ARCH.tar.gz"
+          docker image rm aftergrid-updater-check
+          python3 -IB - "$work" <<'PY'
+          import hashlib, json, os, sys, tarfile
+          from pathlib import Path
+          work = Path(sys.argv[1])
+          sys.path.insert(0, str(work / "prior/worker"))
+          import core_update_tools as old
+          arch = os.environ["ARCH"]
+          archive = Path(f"out/aftergrid-updater-linux-{arch}.tar.gz").resolve()
+          with tarfile.open(archive, "r:gz") as tar:
+              row, = json.load(tar.extractfile("manifest.json"))
+              image = "sha256:" + hashlib.sha256(tar.extractfile(row["Config"]).read()).hexdigest()
+          with archive.open("rb") as stream:
+              checksum = hashlib.file_digest(stream,"sha256").hexdigest()
+          # Local admission fixture. No tag, release or approval is written.
+          record = dict(version="1.3.1", protocol=1, platform="linux/"+arch,
+                        commit=os.environ["GITHUB_SHA"], approval_commit=os.environ["GITHUB_SHA"],
+                        asset_id=1, size=archive.stat().st_size, image_id=image, archive_sha256=checksum)
+          selected = old.load_verified_updater(record, archive, work)
+          assert selected["version"] == "1.3.1"
+          evidence = {k:record[k] for k in ("version","protocol","commit","platform","image_id","archive_sha256","size")}
+          Path(f"out/{arch}.json").write_text(json.dumps(evidence, indent=2)+"\n")
+          print(evidence)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-1.3.1-${{ matrix.arch }}-${{ github.sha }}
+          path: out/
+          if-no-files-found: error

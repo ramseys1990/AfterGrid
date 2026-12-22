@@ -118,7 +118,7 @@ Install only the tools useful to your household. These are existing module defin
 | --- | --- | --- |
 | Knowledge | [Kiwix](modules/kiwix/README.md) | Browse downloaded Wikipedia, reference books, guides and other ZIM archives offline; import trusted local ZIM files from the Library. |
 | Navigation | [Offline maps](modules/maps/README.md) | Choose regions for maps, routing or both; review storage and view downloaded maps locally. |
-| Navigation | [Valhalla routing](modules/routing/README.md) | Build local road graphs, plan driving/walking/cycling routes, use saved waypoints and export GPX/KML. |
+| Navigation | [Valhalla routing](modules/routing/README.md) | Build road graphs locally, plan driving, walking or cycling routes, use saved waypoints and export GPX/KML. The 2.0.2 candidate adds a prebuilt Carolinas and Georgia download. |
 | Communications | [MeshMonitor](modules/meshmonitor/README.md) | Local interface for compatible Meshtastic and MeshCore devices; hardware connection and physical radio acceptance remain separate. |
 | Remote access | [Tailscale](docs/TAILSCALE.md) | Optional Marketplace module for access to the LAN portal over an enrolled tailnet; internet and explicit route approval required. |
 | Equipment | [Homebox](modules/homebox/README.md) | Track durable equipment, locations, maintenance and QR inventory labels. |

@@ -7,7 +7,7 @@ jobs:
     # Use a separate hosted guest so the actual installer sees an empty
     # canonical installation path and Docker engine, not a staged fixture.
     if: >-
-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/updates/baseline-'))) ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/prepare-2.0.2' || startsWith(github.ref, 'refs/heads/updates/baseline-'))) ||
       (github.event_name == 'pull_request' && startsWith(github.head_ref, 'updates/baseline-') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
