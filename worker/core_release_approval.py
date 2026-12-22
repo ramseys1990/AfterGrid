@@ -2,6 +2,8 @@
 import json
 import re
 import time
+import socket
+from urllib.error import URLError
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 from http.client import HTTPException as TransportError
 
@@ -36,13 +38,30 @@ def invalid_constant(value):
     raise ValueError("Invalid JSON constant")
 
 
+def open_release(url, accept, redirect, timeout, deadline):
+    """Retry one temporary resolver failure before consuming any response."""
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError("Release request timed out")
+        # A signed asset redirect is single-use. Restart at the trusted origin.
+        client = build_opener(ProxyHandler({}), redirect())
+        request = Request(url, headers={"Accept": accept, "Accept-Encoding": "identity",
+                                       "User-Agent": "AfterGrid-release-approval"})
+        try:
+            return client.open(request, timeout=min(timeout, remaining))
+        except (URLError, socket.gaierror) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            if (attempt or not isinstance(reason, socket.gaierror)
+                    or reason.errno != socket.EAI_AGAIN or deadline - time.monotonic() <= 0.25):
+                raise
+            time.sleep(0.25)
+
+
 def fetch_json(url,limit):
     """Bounded, anonymous HTTPS; callers construct URLs from fixed origins."""
-    client=build_opener(ProxyHandler({}),NoRedirect())
-    request=Request(url,headers={"Accept":"application/json","Accept-Encoding":"identity",
-                                 "User-Agent":"AfterGrid-release-approval"})
     deadline=time.monotonic()+10
-    with client.open(request,timeout=5) as response:
+    with open_release(url, "application/json", NoRedirect, 5, deadline) as response:
         if (response.status!=200 or response.geturl()!=url or
             response.headers.get("Content-Encoding","identity")!="identity"):
             raise ValueError("Unexpected release response")
@@ -357,13 +376,11 @@ def _download_verified_asset(record,destination,origin):
     import hashlib
     from pathlib import Path
     destination=Path(destination)
-    client=build_opener(ProxyHandler({}),AssetRedirect(origin))
-    req=Request(origin,headers={"Accept":"application/octet-stream","Accept-Encoding":"identity",
-                                "User-Agent":"AfterGrid-release-approval"})
     deadline=time.monotonic()+120
     created=False
     try:
-        with client.open(req,timeout=10) as response:
+        with open_release(origin, "application/octet-stream", lambda: AssetRedirect(origin),
+                          10, deadline) as response:
             if (response.status!=200 or not (response.geturl()==origin or is_asset_host(response.geturl()))
                 or response.headers.get("Content-Encoding","identity")!="identity"):
                 raise ValueError("Unexpected archive response")
