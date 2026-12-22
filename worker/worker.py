@@ -492,6 +492,10 @@ def command(ident, *args, image_override=None):
     if not RECOVERY_OFFLINE and image_override is None and cmd.count("--file")==1:
         override=module_image_override(ident)
         if override:cmd.extend(("--file",str(override)))
+    # Attach serving settings only to the long-running service. One-off
+    # builders, slot changes and inspection retain their own entrypoints.
+    if ident=="routing" and args and args[0] in {"up","config"}:
+        cmd.extend(("--file",str(Path(__file__).with_name("routing-serve.yaml"))))
     return [*cmd,*args]
 
 def module_secrets(ident, create=False):
@@ -2288,6 +2292,9 @@ def stages(action):
     }[action]
 
 def routing_command(script,*args):
+    if script=="archive.sh":
+        return ("run","--rm","--no-deps","-T","--pull","never","--entrypoint","/bin/sh",
+                "--volume",ROOT+"/worker/routing:/builder:ro","routing","/builder/archive.sh",*args)
     return ("run","--rm","--no-deps","-T","--pull","never","--entrypoint","/bin/sh","routing","/aftergrid/"+script,*args)
 
 def routing_steps(action):

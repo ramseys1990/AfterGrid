@@ -137,8 +137,9 @@ def test_routing_switch_failure_restores_previous_selection(tmp_path,monkeypatch
 
 def test_archive_is_routing_only():
     with pytest.raises(ValueError):worker.enqueue("kiwix","archive-original")
-    assert worker.routing_steps("archive-original")[1][1][-2:]==("/aftergrid/archive.sh","tiles")
-    assert worker.routing_steps("archive-replacement")[1][1][-2:]==("/aftergrid/archive.sh","tiles-next")
+    assert worker.ROOT+"/worker/routing:/builder:ro" in worker.routing_steps("archive-original")[1][1]
+    assert worker.routing_steps("archive-original")[1][1][-2:]==("/builder/archive.sh","tiles")
+    assert worker.routing_steps("archive-replacement")[1][1][-2:]==("/builder/archive.sh","tiles-next")
 
 
 def test_local_version_report_and_update_gate(tmp_path,monkeypatch):

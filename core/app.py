@@ -277,6 +277,19 @@ def create_app(data_dir=None):
                 if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")
                 if stage=="routes":
                     if r["state"] in {"estimating","downloading","verifying"}:return
+                    if r.get("prebuilt"):
+                        target=r.get("hosted_slot")
+                        if (r["state"]!="complete" or target not in ("tiles","tiles-next") or
+                            not any(p.get("prebuilt") and p["slot"]==target for p in r["verified_graph_sources"])):
+                            raise ValueError("Prebuilt routes could not be verified")
+                        if r["selected_slot"]==target:
+                            action="install"
+                        else:
+                            action="activate-graph" if target=="tiles-next" else "rollback-graph"
+                        worker_id=offline_worker(action)
+                        save_offline_request({**job,"stage":"activate","worker_id":worker_id,"target":target,
+                                              "prebuilt":True,"detail":"Starting prebuilt directions"})
+                        return
                     if r["state"]!="complete" or not r.get("verified_dataset"):raise ValueError("Navigation download did not finish")
                     target={"region.osm.pbf":"tiles","incoming.osm.pbf":"tiles-next"}.get(r.get("slot"))
                     if target is None:raise ValueError("Navigation source unavailable")
@@ -311,7 +324,7 @@ def create_app(data_dir=None):
                 # Read graph proof after the worker reports success, not before.
                 r=routing_data.status()
                 if job["route_token"] not in (r.get("estimate_token"),r.get("pack_token")):raise ValueError("Navigation operation changed")
-                proof=next((p for p in r.get("verified_graph_sources",[]) if p.get("slot")==job["target"] and p.get("source_slot")==r.get("slot")),None)
+                proof=next((p for p in r.get("verified_graph_sources",[]) if p.get("slot")==job["target"] and (p.get("prebuilt") if job.get("prebuilt") else p.get("source_slot")==r.get("slot"))),None)
                 if not proof:raise ValueError("Prepared navigation could not be verified")
                 if stage=="prepare" and r["selected_slot"]!=job["target"]:
                     worker_id=offline_worker("activate-graph" if job["target"]=="tiles-next" else "rollback-graph")

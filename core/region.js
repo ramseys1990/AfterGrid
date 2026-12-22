@@ -80,7 +80,7 @@
   window.addEventListener("aftergrid-routing-coverage",event=>{
     const r=event.detail;
     const source=r.selected_graph_source;
-    document.getElementById("region-routing").textContent=(source?"Selected graph built from verified source: "+source.name+". ":r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?source?"Graph prepared; route availability still requires a running service.":"Selected graph prepared; source match not established.":"Selected graph not prepared.");
+    document.getElementById("region-routing").textContent=(source?.prebuilt?"Prebuilt routes: "+source.name+" · © OpenStreetMap contributors · ODbL 1.0. ":source?"Selected graph built from verified source: "+source.name+". ":r.verified_dataset?"Verified routing dataset: "+r.verified_dataset.name+". ":"No current region-specific routing verification. ")+(r.graph_ready?source?"Graph prepared; route availability still requires a running service.":"Selected graph prepared; source match not established.":"Selected graph not prepared.");
   });
   const searchForm=document.getElementById("geography-search");
   const downloadTab=document.getElementById("offline-download-tab"),libraryTab=document.getElementById("offline-library-tab");
@@ -208,6 +208,10 @@
     const retained=m?r.pack_items?.filter(item=>item.already_present)||[]:[];
     if(retained.length)summary.append(node("p","Already downloaded; will be reused: "+retained.map(item=>item.name).join(", ")));
     if(m&&!n&&retained.length===r.pack_items?.length){summary.append(node("p","Your selected maps are already available."));return;}
+    if(n?.prebuilt){
+      summary.append(node("p","Prebuilt routes · Dec 20, 2026 · "+bytes(n.installed_bytes)+" installed. No local build needed."));
+      summary.append(node("p","© OpenStreetMap contributors · ODbL 1.0 · Geofabrik"));
+    }
     if(n)navigationStatus.append(node("p","Preparing routes may briefly restart offline directions."));
     if(m?.overlapping_bounds?.length)summary.append(node("p","Some map areas overlap; the estimate includes all selected downloads."));
     if(!fits)summary.append(node("p","Choose a smaller area or free more storage. Route preparation may need additional space."));

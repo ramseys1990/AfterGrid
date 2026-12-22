@@ -1,0 +1,62 @@
+name: Prebuilt route acceptance
+on:
+  push:
+    branches: [routing/verified-graph-download]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  routing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install -r core/requirements-dev.txt
+      - run: python3 -m pytest -q tests/test_routing_serve.py tests/test_prebuilt_routes.py tests/test_hosted_routes.py tests/test_region_presets.py tests/test_map_downloads.py::test_offline_request_advances_without_browser tests/test_worker.py::test_archive_is_routing_only
+      - name: Install published graph and drive offline with a 512 MiB service limit
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          PYTHONPATH=. python3 tests/test_prebuilt_routes.py "$root"
+          image=$(python3 -c 'from core.hosted_routes import IMAGE; print(IMAGE)')
+          opts=(--network none --read-only --tmpfs /tmp --memory 512m --memory-swap 512m --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges -v "$PWD/modules/routing:/aftergrid:ro" -v "$PWD/worker/routing:/builder:ro" -v "$root:/routing" --entrypoint /bin/sh)
+          test "$(docker run --rm "${opts[@]}" "$image" /builder/inspect-build.sh initial)" = retain
+          export AFTERGRID_ROOT="$PWD"
+          docker compose -f modules/routing/compose.yaml -f worker/routing-serve.yaml config --format json > "$RUNNER_TEMP/serve.json"
+          jq -e '.services.routing | (.entrypoint == ["/bin/sh","/routing-serve.sh"]) and any(.volumes[]; .target=="/routing-serve.sh" and .read_only and .source==env.AFTERGRID_ROOT+"/worker/routing/serve.sh")' "$RUNNER_TEMP/serve.json"
+          id=$(docker run -d "${opts[@]}" -v "$PWD/worker/routing/serve.sh:/routing-serve.sh:ro" "$image" /routing-serve.sh)
+          trap 'docker logs "$id"; docker rm -f "$id"' EXIT
+          docker exec -i "$id" python3 - <<'PY'
+          import urllib.request, json, time
+          points = [(35.2271,-80.8431),(34.8526,-82.394),(33.749,-84.388)]
+          for a,b,lo,hi in [(0,1,130,210),(1,2,190,310),(0,2,340,460)] * 6:
+              body = json.dumps(dict(locations=[dict(lat=points[i][0],lon=points[i][1]) for i in (a,b)], costing="auto", units="kilometers")).encode()
+              for i in range(30):
+                  try:
+                      trip=json.load(urllib.request.urlopen("http://127.0.0.1:8002/route", body, timeout=20))["trip"]
+                      break
+                  except urllib.error.URLError as exc:
+                      if not isinstance(exc.reason, ConnectionRefusedError) or i == 29: raise
+                      time.sleep(1)
+              print(a,b,trip["summary"]["length"])
+              assert lo < trip["summary"]["length"] < hi
+          config=json.load(open("/tmp/valhalla.json"))["mjolnir"]
+          assert config["concurrency"] == 1 and config["max_cache_size"] == 33554432
+          print("Peak bytes",open("/sys/fs/cgroup/memory.peak").read())
+          PY
+          docker logs "$id"
+          docker rm -f "$id"
+          trap - EXIT
+          run_script() { docker run --rm "${opts[@]}" "$image" "$@"; }
+          cp -a "$root/tiles" "$root/tiles-next"
+          run_script /aftergrid/switch.sh check tiles-next
+          run_script /aftergrid/switch.sh select tiles-next
+          if run_script /builder/archive.sh tiles-next; then exit 1; fi
+          run_script /aftergrid/switch.sh check tiles
+          run_script /aftergrid/switch.sh select tiles
+          run_script /builder/archive.sh tiles-next
+          test -f "$root/tiles/.aftergrid-ready"
+          test ! -e "$root/tiles-next"
+          test -f "$root"/archives/*/tiles-next/.aftergrid-hosted.json

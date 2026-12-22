@@ -2449,7 +2449,10 @@ async function refreshRoutingData(){
     if(e.graph_min_free_now_bytes!==undefined)line("Minimum free space for download and graph preparation: "+bytes(e.graph_min_free_now_bytes)+". "+(e.graph_min_fits?"Minimum met; actual build may need more.":"Graph preparation may need more storage."));
     line("Actual graph size and RAM vary. Check available backup storage separately; Kopia repository growth is not estimated.");
   }
-  if(r.pack_storage_estimate){
+  if(r.pack_storage_estimate?.prebuilt){
+    const e=r.pack_storage_estimate;
+    line("Prebuilt Carolinas and Georgia routes · "+bytes(e.transfer_bytes)+" download · "+bytes(e.required_free_bytes)+" free space required.");
+  }else if(r.pack_storage_estimate){
     const e=r.pack_storage_estimate;
     for(const item of r.pack_items)line(item.name+" — "+bytes(item.size_bytes));
     line("Total source transfer: "+bytes(e.transfer_bytes)+" · Temporary and merged source storage allowance: "+bytes(e.peak_additional_bytes)+" · Required free space including reserve: "+bytes(e.required_free_bytes)+".");

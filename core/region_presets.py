@@ -12,6 +12,7 @@ PRESETS = {
     "southwest": ("Southwest", "AZ NM NV UT"),
     "mountain-west": ("Mountain West", "CO ID MT NV UT WY"),
     "mid-atlantic": ("Mid-Atlantic", "DE DC MD NJ PA VA WV"),
+    "carolinas-ga": ("Carolinas and Georgia", "NC SC GA"),
     "gulf-coast": ("Gulf Coast", "TX LA MS AL FL"),
     "great-lakes": ("Great Lakes", "IL IN MI MN NY OH PA WI"),
 }
@@ -138,7 +139,7 @@ def pack_options(rows, ident, resolved=None):
         raise ValueError("Unknown geographic region")
     row = by_id[ident]
     presets = resolved if resolved is not None else [resolve_preset(rows,k) for k in PRESETS]
-    groups = [p for p in presets if any(m["id"] == ident for m in p["members"])]
+    groups = [p for p in presets if (p["id"] != "carolinas-ga" or p["complete"]) and any(m["id"] == ident for m in p["members"])]
     parents, seen = [], {ident}
     parent = row["parent"]
     while parent in by_id:

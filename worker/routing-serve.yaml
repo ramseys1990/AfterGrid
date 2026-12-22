@@ -1,0 +1,10 @@
+services:
+  routing:
+    entrypoint: ["/bin/sh", "/routing-serve.sh"]
+    volumes:
+      - type: bind
+        source: ${AFTERGRID_ROOT:-/opt/aftergrid}/worker/routing/serve.sh
+        target: /routing-serve.sh
+        read_only: true
+        bind:
+          create_host_path: false

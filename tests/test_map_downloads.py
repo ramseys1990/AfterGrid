@@ -349,7 +349,7 @@ def test_verified_region_reused_without_provider_contact(tmp_path,monkeypatch):
         manager.download_pack(token)
 
 
-@pytest.mark.parametrize("scenario",["first-graph","replacement","map-failure","build-failure","memory-failure","untrusted-failure"])
+@pytest.mark.parametrize("scenario",["hosted-first","hosted-replacement","hosted-proof-failure","first-graph","replacement","map-failure","build-failure","memory-failure","untrusted-failure"])
 def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario):
     import json
     import time
@@ -365,7 +365,8 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
     monkeypatch.setattr(portal.auto_updates,"tick",lambda *a:None)
     monkeypatch.setattr(portal.marketplace,"scheduled_refresh",lambda *a,**k:None)
     mt,rt="a"*32,"b"*32
-    replacement=scenario in ("replacement","build-failure","memory-failure","untrusted-failure")
+    hosted=scenario.startswith("hosted-")
+    replacement=scenario in ("hosted-replacement","replacement","build-failure","memory-failure","untrusted-failure")
     slot="incoming.osm.pbf" if replacement else "region.osm.pbf"
     target="tiles-next" if replacement else "tiles"
     maps={"state":"pack-estimated","pack_token":mt,"pack_items":[{"id":"us/sc"}],"free_bytes":10**9,
@@ -373,6 +374,12 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
     routes={"state":"estimated","estimate_token":rt,"catalog_id":"us/sc","slot":slot,
             "selected_slot":"tiles","graph_ready":replacement,"free_bytes":10**9,
             "storage_estimate":{"fits":True,"graph_min_fits":True,"graph_min_free_now_bytes":10**7}}
+    if hosted:
+        items = [{"id": area} for area in sorted(routing.hosted_routes.AREAS)]
+        maps.update(pack_items=items, free_bytes=10**10)
+        routes = dict(state="pack-estimated", pack_token=rt, pack_items=items, prebuilt=True,
+                      slot=slot, selected_slot="tiles", graph_ready=replacement, free_bytes=10**10,
+                      pack_storage_estimate=routing.hosted_routes.estimate(10**10))
     monkeypatch.setattr(m.MapDownloads,"status",lambda self:dict(maps))
     monkeypatch.setattr(routing.RoutingDownloads,"status",lambda self:dict(routes))
     operations=[]
@@ -384,7 +391,11 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
     def route_download(self,token):
         assert token==rt and maps["state"]=="pack-complete"
         operations.append("routes")
-        routes.update(state="complete",verified_dataset={"slot":slot,"region":"sc"})
+        if hosted:
+            proofs = [] if scenario=="hosted-proof-failure" else [{"slot":target,"prebuilt":True}]
+            routes.update(state="complete", verified_dataset=None, hosted_slot=target, verified_graph_sources=proofs)
+        else:
+            routes.update(state="complete",verified_dataset={"slot":slot,"region":"sc"})
     def call(path,payload=None,**kwargs):
         if path!="/jobs":return 200,[]
         if payload is None:return 200,list(jobs)
@@ -393,7 +404,7 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
         ident=len(jobs)+1
         success=scenario not in ("build-failure","memory-failure","untrusted-failure")
         if success:
-            if action in ("install","prepare-graph"):
+            if not hosted and action in ("install","prepare-graph"):
                 routes["verified_graph_sources"]=[{"slot":target,"source_slot":slot,"region":"sc"}]
             if action in ("install","activate-graph"):
                 routes.update(selected_slot=target,graph_ready=True)
@@ -402,7 +413,7 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
                                 "untrusted-failure":"Unreviewed native output"}.get(scenario,"Complete" if success else "Failed; see output")})
         return 202,{"id":ident}
     monkeypatch.setattr(m.MapDownloads,"download_pack",map_download)
-    monkeypatch.setattr(routing.RoutingDownloads,"download",route_download)
+    monkeypatch.setattr(routing.RoutingDownloads,"download_pack" if hosted else "download",route_download)
     monkeypatch.setattr(portal,"call",call)
     origin={"Origin":"http://testserver"}
     with TestClient(create_app(tmp_path)) as client:
@@ -416,7 +427,10 @@ def test_offline_request_advances_without_browser(tmp_path,monkeypatch,scenario)
             result=json.loads(path.read_text())
             if result["stage"] in ("complete","failed"):break
             time.sleep(.02)
-        expected={"first-graph":["maps","routes","install"],
+        expected={"hosted-first":["maps","routes","install"],
+                  "hosted-replacement":["maps","routes","activate-graph"],
+                  "hosted-proof-failure":["maps","routes"],
+                  "first-graph":["maps","routes","install"],
                   "replacement":["maps","routes","prepare-graph","activate-graph"],
                   "map-failure":["maps"],"build-failure":["maps","routes","prepare-graph"],
                   "memory-failure":["maps","routes","prepare-graph"],
