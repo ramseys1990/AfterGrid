@@ -8,7 +8,7 @@
 
 Keep the browser flow, optional backup, independent on-demand updater and offline recovery. Move routine builds to GitHub Actions. Leave installed apps running.
 
-1. Build the portal and worker on AMD64 and ARM64. Test each pair on a clean native runner without source or network access inside the containers. Keep rehearsal artifacts private to the workflow where possible and expire them after one day. Preserve safe failure reasons across updater staging.
+1. Build the portal and worker on AMD64 and ARM64. Test each pair on a clean native runner without source or network access inside the containers. Expire test artifacts after one day. Do not include appliance data. Preserve safe failure reasons across updater staging.
 2. Publish approved pairs to GHCR by immutable digest. Bind the two digests to one release and platform. Check anonymous pulls and keep the existing offline archive path. Reuse the installed updater when compatible.
 3. Replace local builds in normal preparation. Keep the previous pair available offline. Verify both new services and retained data before declaring success. Restore the previous pair on a failed health check. Keep source and module migrations separate and explicit.
 4. Before switching the default, test real upgrades from supported v2 installations, a failed download before replacement, offline rollback, and an interrupted restart. Confirm app containers stay up. Document recovery for existing failed preparations without resetting them automatically.
