@@ -22,7 +22,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build the exact candidate pair
+      - uses: actions/checkout@v4
+        with:
+          ref: f9b17362779c1f19b4199d95884ef32d761d7577
+          path: baseline
+          persist-credentials: false
+      - name: Build the released 2.0.2 baseline and exact candidate pair
         run: |
           python3 - <<'PY'
           import os, subprocess
@@ -30,7 +35,12 @@ jobs:
           from core_update import build_candidate
           sha = os.environ["GITHUB_SHA"]
           images = build_candidate(Path.cwd(), sha, sha[:12])
-          subprocess.run(["docker", "save", "-o", "pair.tar",
+          old = subprocess.check_output(["git", "-C", "baseline", "rev-parse", "HEAD"], text=True).strip()
+          baseline = build_candidate(Path("baseline"), old, old[:12])
+          for service in baseline:
+              subprocess.run(["docker", "tag", baseline[service]["tag"],
+                              "aftergrid-baseline/" + service + ":test"], check=True)
+          subprocess.run(["docker", "save", "aftergrid-baseline/core:test", "aftergrid-baseline/worker:test", "-o", "pair.tar",
                           images["core"]["tag"], images["worker"]["tag"]], check=True)
           PY
           cp tests/prebuilt_registry.py worker/{core_update_tools,core_release_approval,recovery_assets}.py .
