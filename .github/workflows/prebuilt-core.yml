@@ -27,6 +27,39 @@ jobs:
           ref: f9b17362779c1f19b4199d95884ef32d761d7577
           path: baseline
           persist-credentials: false
+      - name: Verify 2.0.2 can load a test-only successor updater
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          export ARCH=$(docker version --format '{{.Server.Arch}}')
+          docker build --target updater --label org.aftergrid.updater.version=1.3.2 -t aftergrid-updater-check worker
+          docker save aftergrid-updater-check | gzip -n > "$work/updater.tar.gz"
+          docker image rm aftergrid-updater-check
+          python3 -IB - "$work" <<'PY'
+          import hashlib, json, os, sys, tarfile
+          from pathlib import Path
+          work = Path(sys.argv[1])
+          sys.path.insert(0, str(Path("baseline/worker").resolve()))
+          import core_update_tools as old
+          arch = os.environ["ARCH"]
+          archive = work / "updater.tar.gz"
+          with tarfile.open(archive, "r:gz") as tar:
+              row, = json.load(tar.extractfile("manifest.json"))
+              image = "sha256:" + hashlib.sha256(tar.extractfile(row["Config"]).read()).hexdigest()
+          with archive.open("rb") as stream:
+              checksum = hashlib.file_digest(stream,"sha256").hexdigest()
+          # Local admission fixture. No tag, release or approval is written.
+          record = dict(version="1.3.2", protocol=1, platform="linux/"+arch,
+                        commit=os.environ["GITHUB_SHA"], approval_commit=os.environ["GITHUB_SHA"],
+                        asset_id=1, size=archive.stat().st_size, image_id=image, archive_sha256=checksum)
+          selected = old.load_verified_updater(record, archive, work)
+          assert selected["version"] == "1.3.2"
+          import subprocess
+          subprocess.run(["docker", "run", "--rm", "--pull", "never", "--network", "none",
+                          "--read-only", "--entrypoint", "python3", selected["image_id"],
+                          "-B", "-c", "from core_update_tools import prepare_images, pull_candidate"], check=True)
+          PY
       - name: Build the released 2.0.2 baseline and exact candidate pair
         run: |
           python3 - <<'PY'
