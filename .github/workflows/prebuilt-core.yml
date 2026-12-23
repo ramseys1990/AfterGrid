@@ -3,6 +3,11 @@ on:
   pull_request:
     paths: [".github/workflows/prebuilt-core.yml", "tests/prebuilt_registry.py", "worker/core_update_tools.py"]
   workflow_dispatch:
+    inputs:
+      publish_commit:
+        description: "Leave blank for tests only. Enter the full main SHA to push both tested pairs to GHCR."
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -86,3 +91,59 @@ jobs:
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:5000/v2/
           tar -xf runtime.tar
           sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_SHA="$GITHUB_SHA" TEST_REGISTRY="$registry" python3 prebuilt_registry.py
+  publish:
+    needs: receive
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'ramseys1990/AfterGrid' && github.ref == 'refs/heads/main' && inputs.publish_commit == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pair-*
+          path: pairs
+      - name: Stage tested images in GHCR and check anonymous access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          jq -n --arg commit "$GITHUB_SHA" '{commit:$commit,images:{}}' > core-images.json
+          for arch in amd64 arm64; do
+            dir=pairs/pair-ubuntu-24.04
+            if [[ $arch == arm64 ]]; then dir+=-arm; fi
+            (cd "$dir" && sha256sum -c pair.sha256 && docker load -i pair.tar)
+            for service in core worker; do
+              local_image="aftergrid-candidate/$service:$GITHUB_SHA-${GITHUB_SHA:0:12}"
+              repo="ghcr.io/ramseys1990/aftergrid-$service"
+              tag="$repo:$GITHUB_SHA-$arch"
+              test "$(docker inspect --type image --format '{{.Os}}/{{.Architecture}}' "$local_image")" = "linux/$arch"
+              docker tag "$local_image" "$tag"
+              docker push "$tag" | tee push.log
+              digest=$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}) .*$/\1/p' push.log)
+              [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+              jq --arg p "linux/$arch" --arg s "$service" --arg d "$digest" '.images[$p][$s]=$d' core-images.json > next.json
+              mv next.json core-images.json
+              docker image rm "$local_image"
+            done
+          done
+          docker logout ghcr.io
+          export DOCKER_CONFIG="$(mktemp -d)"
+          for arch in amd64 arm64; do
+            for service in core worker; do
+              digest=$(jq -er --arg p "linux/$arch" --arg s "$service" '.images[$p][$s]' core-images.json)
+              docker pull --platform "linux/$arch" "ghcr.io/ramseys1990/aftergrid-$service@$digest"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proposed-core-images
+          path: core-images.json
+          if-no-files-found: error
