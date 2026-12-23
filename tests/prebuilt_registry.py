@@ -1,5 +1,5 @@
 """Exercise digest-only delivery on a disposable GitHub Actions runner."""
-import json
+import core_update_tools as update
 import os
 import re
 import subprocess
@@ -10,18 +10,6 @@ REGISTRY = "127.0.0.1:5000"
 
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True, timeout=300).strip()
-
-
-def verify_pair(images, commit, arch):
-    if set(images) != {"core", "worker"}:
-        raise ValueError("Incomplete core pair")
-    for service, image in images.items():
-        labels = image["Config"]["Labels"]
-        if (image["Os"] != "linux" or image["Architecture"] != arch
-                or labels.get("org.aftergrid.component") != service
-                or labels.get("org.opencontainers.image.revision") != commit
-                or labels.get("org.opencontainers.image.source") != "https://github.com/ramseys1990/AfterGrid"):
-            raise ValueError(f"Wrong {service} image")
 
 
 def main():
@@ -41,7 +29,7 @@ def main():
         digest = re.search(r"digest: (sha256:[a-f0-9]{64})\b", result)
         if not digest:
             raise RuntimeError("Missing registry digest")
-        refs[service] = f"{repo}@{digest[1]}"
+        refs[service] = digest[1]
         tags[service] = tag
         docker("image", "rm", local)
 
@@ -49,21 +37,19 @@ def main():
     docker("tag", tags["worker"], tags["core"])
     docker("push", tags["core"])
     docker("image", "rm", *tags.values())
-    images = {}
-    for service, ref in refs.items():
-        docker("pull", ref)
-        images[service] = json.loads(docker("image", "inspect", ref))[0]
-    verify_pair(images, commit, arch)
-    for bad, revision, platform in [
-            (images, "wrong-revision", arch),
-            (images, commit, "wrong-architecture"),
-            ({"core": images["worker"], "worker": images["worker"]}, commit, arch),
-            ({"core": images["core"]}, commit, arch)]:
-        try:
-            verify_pair(bad, revision, platform)
-        except ValueError:
-            continue
-        raise AssertionError("Accepted a mismatched or incomplete pair")
+    # Exercise the same pull and verification path as the appliance.
+    update.CORE_IMAGE_PREFIX = REGISTRY + "/aftergrid-"
+    pair = update.pull_candidate(refs, commit, commit[:12], "linux/" + arch)
+    for service, item in pair.items():
+        update.image_ref_matches(item["tag"], item["image"])
+        assert item["tag"] == f"aftergrid-candidate/{service}:{commit}-{commit[:12]}"
+    try:
+        update.pull_candidate(refs, "0" * 40, "1" * 12, "linux/" + arch)
+    except ValueError as exc:
+        if str(exc) != "Prebuilt image identity mismatch":
+            raise
+    else:
+        raise AssertionError("Accepted images from another release")
     print(f"Verified both pinned images on linux/{arch} after the tag changed")
 
 

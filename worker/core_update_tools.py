@@ -313,6 +313,57 @@ def build_candidate(source, commit, suffix):
     return result
 
 
+CORE_IMAGE_PREFIX="ghcr.io/ramseys1990/aftergrid-"
+
+
+def prepare_images(source,commit,suffix,platform,approval):
+    """Only a reviewed archive may opt into digest-only delivery."""
+    marker=source/"core"/"PREBUILT"
+    if not marker.exists():
+        return build_candidate(source,commit,suffix)
+    if marker.read_bytes()!=b"1\n" or not approval:
+        raise ValueError("Prebuilt images require an approved release")
+    release_approval.validate_resolved(approval)
+    if approval["commit"]!=commit or platform not in release_approval.UPDATER_PLATFORMS:
+        raise ValueError("Prepared release identity differs from approval")
+    url=release_approval.RAW+"/"+approval["approval_commit"]+"/releases/core-images.json"
+    record=release_approval.fetch_json(url,release_approval.APPROVAL_LIMIT)
+    if (not isinstance(record,dict) or set(record)!={"commit","images"}
+            or record["commit"]!=commit or not isinstance(record["images"],dict)
+            or set(record["images"])!=release_approval.UPDATER_PLATFORMS):
+        raise ValueError("Invalid prebuilt image approval")
+    for pair in record["images"].values():
+        if (not isinstance(pair,dict) or set(pair)!={"core","worker"}
+                or not all(isinstance(d,str) and IMAGE.fullmatch(d) for d in pair.values())
+                or pair["core"]==pair["worker"]):
+            raise ValueError("Invalid prebuilt image approval")
+    return pull_candidate(record["images"][platform],commit,suffix,platform)
+
+
+def pull_candidate(pair,commit,suffix,platform):
+    # Validate the whole pair before creating any candidate tags.
+    result={}
+    for service in ("core","worker"):
+        ref=CORE_IMAGE_PREFIX+service+"@"+pair[service]
+        try:
+            assets.docker("pull","--platform",platform,ref,timeout=900)
+        except subprocess.SubprocessError as exc:
+            raise ValueError("Release image download failed") from exc
+        image=json.loads(assets.docker("image","inspect",ref))[0]
+        labels=image["Config"].get("Labels") or {}
+        if (not IMAGE.fullmatch(image["Id"]) or image["Os"]+"/"+image["Architecture"]!=platform
+                or labels.get("org.aftergrid.component")!=service
+                or labels.get("org.opencontainers.image.revision")!=commit
+                or labels.get("org.opencontainers.image.source")!="https://github.com/ramseys1990/AfterGrid"):
+            raise ValueError("Prebuilt image identity mismatch")
+        tag=f"aftergrid-candidate/{service}:{commit}-{suffix}"
+        result[service]={"tag":tag,"image":image["Id"]}
+    for item in result.values():
+        assets.docker("tag",item["image"],item["tag"])
+        image_ref_matches(item["tag"],item["image"])
+    return result
+
+
 def candidate_source_digest(source):
     # Bind the reviewed build context to the plan, not merely the unchanged
     # module catalog. This does not attest that a Docker build is reproducible.
@@ -368,7 +419,7 @@ def prepare(root, staging, archive, commit, checksum, *, expected_version=None, 
         if future_approval is not None and source_digest!=future_approval["source_sha256"]:
             raise ValueError("Candidate source digest differs from approved release")
         browser_log_step("building_images")
-        candidate=build_candidate(source,commit,suffix)
+        candidate=prepare_images(source,commit,suffix,platform,future_approval)
         browser_log_step("images_built")
         if candidate_source_digest(source)!=source_digest:
             raise ValueError("Candidate source changed during build")
@@ -2590,6 +2641,9 @@ def browser_failure_code(exc):
     if isinstance(exc,tarfile.TarError):return "archive_invalid"
     if isinstance(exc,ValueError):
         message=str(exc)
+        if message=="Release image download failed":return "download_failed"
+        if message in {"Invalid prebuilt image approval","Prebuilt images require an approved release"}:return "approval_unavailable"
+        if message=="Prebuilt image identity mismatch":return "archive_invalid"
         if message.startswith("Core release approval unavailable:"):return "approval_unavailable"
         if message in {"Selected release is no longer approved; check again","Release approval changed during download","Release is not approved","Approved tag no longer matches commit"}:return "approval_changed"
         if message in {"Release archive download timed out","Release download timed out","Unexpected archive response","Unexpected release archive redirect"}:return "download_failed"

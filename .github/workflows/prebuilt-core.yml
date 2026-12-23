@@ -1,7 +1,7 @@
 name: Prebuilt core rehearsal
 on:
   pull_request:
-    paths: [".github/workflows/prebuilt-core.yml", "tests/prebuilt_registry.py"]
+    paths: [".github/workflows/prebuilt-core.yml", "tests/prebuilt_registry.py", "worker/core_update_tools.py"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
           subprocess.run(["docker", "save", "-o", "pair.tar",
                           images["core"]["tag"], images["worker"]["tag"]], check=True)
           PY
-          cp tests/prebuilt_registry.py .
+          cp tests/prebuilt_registry.py worker/{core_update_tools,core_release_approval,recovery_assets}.py .
           sha256sum pair.tar > pair.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -38,6 +38,9 @@ jobs:
             pair.tar
             pair.sha256
             prebuilt_registry.py
+            core_update_tools.py
+            core_release_approval.py
+            recovery_assets.py
   receive:
     needs: build
     strategy:
