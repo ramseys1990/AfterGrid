@@ -8,6 +8,7 @@ import signal
 import tempfile
 import re
 import subprocess
+from unittest.mock import patch
 
 
 REGISTRY = "127.0.0.1:5000"
@@ -32,13 +33,9 @@ def check_rollback(pair):
         (root / path).mkdir(parents=True, exist_ok=True)
         os.chown(root / path, 10001, 10001)
     previous = {}
-    # Give the baseline distinct image IDs without a second build. This
-    # exercises rollback, not compatibility with an earlier release.
+    # Start the released services so they initialize the databases under test.
     for name, image in pair.items():
         tag = "aftergrid-baseline/" + name + ":test"
-        cid = docker("create", "--pull", "never", image["image"])
-        docker("commit", "--change", "LABEL org.aftergrid.test=baseline", cid, tag)
-        docker("rm", cid)
         identity = docker("image", "inspect", "--format", "{{.Id}}", tag)
         assert identity != image["image"]
         previous[name] = {"tag": tag, "image": identity}
@@ -156,7 +153,20 @@ def main():
     docker("image", "rm", *tags.values())
     # Exercise the same pull and verification path as the appliance.
     update.CORE_IMAGE_PREFIX = REGISTRY + "/aftergrid-"
-    pair = update.pull_candidate(refs, commit, commit[:12], "linux/" + arch)
+    # Stub only the approval download. Exercise the real selection and pull.
+    approval = dict(version="2.1.0", commit=commit, archive_sha256="b"*64,
+                    source_sha256="c"*64, approval_commit="d"*40, asset_id=1, size=100)
+    platform = "linux/" + arch
+    images = {p: {"core": "sha256:" + "1"*64, "worker": "sha256:" + "2"*64}
+              for p in update.release_approval.UPDATER_PLATFORMS}
+    images[platform] = refs
+    with tempfile.TemporaryDirectory() as directory, patch.object(
+            update.release_approval, "fetch_json", return_value={"commit": commit, "images": images}
+    ), patch.object(update, "build_candidate", side_effect=AssertionError("Receiver attempted a build")):
+        source = Path(directory)
+        (source / "core").mkdir()
+        (source / "core/PREBUILT").write_bytes(b"1\n")
+        pair = update.prepare_images(source, commit, commit[:12], platform, approval)
     for service, item in pair.items():
         update.image_ref_matches(item["tag"], item["image"])
         assert item["tag"] == f"aftergrid-candidate/{service}:{commit}-{commit[:12]}"
