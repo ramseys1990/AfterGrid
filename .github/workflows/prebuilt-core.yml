@@ -29,6 +29,7 @@ jobs:
                           images["core"]["tag"], images["worker"]["tag"]], check=True)
           PY
           cp tests/prebuilt_registry.py worker/{core_update_tools,core_release_approval,recovery_assets}.py .
+          tar -cf runtime.tar compose.yaml modules
           sha256sum pair.tar > pair.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -36,6 +37,7 @@ jobs:
           retention-days: 1
           path: |
             pair.tar
+            runtime.tar
             pair.sha256
             prebuilt_registry.py
             core_update_tools.py
@@ -82,4 +84,5 @@ jobs:
           registry=$(docker run -d -p 127.0.0.1:5000:5000 registry:2)
           trap 'docker rm -f "$registry"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:5000/v2/
-          python3 prebuilt_registry.py
+          tar -xf runtime.tar
+          sudo env RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_SHA="$GITHUB_SHA" TEST_REGISTRY="$registry" python3 prebuilt_registry.py

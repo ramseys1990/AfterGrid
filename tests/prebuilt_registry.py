@@ -1,6 +1,9 @@
 """Exercise digest-only delivery on a disposable GitHub Actions runner."""
 import core_update_tools as update
+import json
 import os
+from pathlib import Path
+import tempfile
 import re
 import subprocess
 
@@ -10,6 +13,63 @@ REGISTRY = "127.0.0.1:5000"
 
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True, timeout=300).strip()
+
+
+def check_rollback(pair):
+    """Fail a real trial after startup, with the test registry offline."""
+    root = Path.cwd()
+    candidate = Path(tempfile.mkdtemp(prefix="aftergrid-trial-"))
+    if docker("ps", "-aq", "--filter", "label=com.docker.compose.project=aftergrid-core"):
+        raise RuntimeError("Expected an empty hosted runner")
+    (root / ".env").write_text("AFTERGRID_ROOT=" + str(root) + "\n")
+    for path in ("data/core", "content/kiwix", "content/maps", "content/routing"):
+        (root / path).mkdir(parents=True, exist_ok=True)
+        os.chown(root / path, 10001, 10001)
+    previous = {}
+    # Give the baseline distinct image IDs without a second build. This
+    # exercises rollback, not compatibility with an earlier release.
+    for name, image in pair.items():
+        tag = "aftergrid-baseline/" + name + ":test"
+        cid = docker("create", "--pull", "never", image["image"])
+        docker("commit", "--change", "LABEL org.aftergrid.test=baseline", cid, tag)
+        docker("rm", cid)
+        identity = docker("image", "inspect", "--format", "{{.Id}}", tag)
+        assert identity != image["image"]
+        previous[name] = {"tag": tag, "image": identity}
+    sentinel = docker("run", "-d", "--network", "none", "--pull", "never",
+                      "--entrypoint", "sleep", previous["worker"]["image"], "900")
+    try:
+        prior = update.replace_core(root, previous)
+        marker = root / "data/core/retained.txt"
+        marker.write_text("original")
+        plan = {"candidate": pair, "previous": prior, "configuration": {}}
+        retained = {"previous": previous, "candidate_sha256": "a" * 64}
+
+        class FailedProbe(Exception):
+            pass
+
+        def reject():
+            (candidate / "core-trial/retained.txt").write_text("trial")
+            raise FailedProbe()
+
+        try:
+            update.trial_replacement(root, candidate, plan, retained, reject)
+        except FailedProbe:
+            pass
+        else:
+            raise AssertionError("Expected the trial probe to fail")
+        state = json.loads((candidate / "activation.json").read_text())
+        assert state["phase"] == "returned_to_previous" and not state["trial_verified"]
+        current = update.live_core(root)
+        for name in previous:
+            assert current[name]["image"] == previous[name]["image"]
+            assert state["trial_containers"][name]["image"] == pair[name]["image"]
+        assert marker.read_text() == "original"
+        assert docker("inspect", "--format", "{{.State.Running}}", sentinel) == "true"
+        print("Failed trial restored both healthy baseline images and preserved original state")
+    finally:
+        docker("rm", "-f", sentinel)
+        update.scoped_compose(root, "down")
 
 
 def main():
@@ -50,6 +110,8 @@ def main():
             raise
     else:
         raise AssertionError("Accepted images from another release")
+    docker("stop", os.environ["TEST_REGISTRY"])
+    check_rollback(pair)
     print(f"Verified both pinned images on linux/{arch} after the tag changed")
 
 
