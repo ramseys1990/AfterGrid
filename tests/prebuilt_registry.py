@@ -6,8 +6,10 @@ from pathlib import Path
 import shutil
 import signal
 import tempfile
+import time
 import re
 import subprocess
+from unittest.mock import patch
 
 
 REGISTRY = "127.0.0.1:5000"
@@ -32,13 +34,9 @@ def check_rollback(pair):
         (root / path).mkdir(parents=True, exist_ok=True)
         os.chown(root / path, 10001, 10001)
     previous = {}
-    # Give the baseline distinct image IDs without a second build. This
-    # exercises rollback, not compatibility with an earlier release.
+    # Start the released services so they initialize the databases under test.
     for name, image in pair.items():
         tag = "aftergrid-baseline/" + name + ":test"
-        cid = docker("create", "--pull", "never", image["image"])
-        docker("commit", "--change", "LABEL org.aftergrid.test=baseline", cid, tag)
-        docker("rm", cid)
         identity = docker("image", "inspect", "--format", "{{.Id}}", tag)
         assert identity != image["image"]
         previous[name] = {"tag": tag, "image": identity}
@@ -73,7 +71,8 @@ def check_rollback(pair):
         assert marker.read_text() == "original"
         assert docker("inspect", "--format", "{{.State.Running}}", sentinel) == "true"
         print("Failed trial restored both healthy baseline images and preserved original state")
-        check_interruption(root, pair, current)
+        check_transaction(root, pair, current, interrupt_trial=True)
+        check_transaction(root, pair, update.live_core(root), interrupt_trial=False)
         assert marker.read_text() == "original"
         assert docker("inspect", "--format", "{{.State.Running}}", sentinel) == "true"
     finally:
@@ -81,8 +80,8 @@ def check_rollback(pair):
         update.scoped_compose(root, "down")
 
 
-def check_interruption(root, pair, prior):
-    """Kill only the trial process. Recover using the saved on-disk record."""
+def check_transaction(root, pair, prior, *, interrupt_trial):
+    """Exercise interrupted recovery, then a fresh successful transaction."""
     candidate = Path(tempfile.mkdtemp(dir=root.parent))
     source = candidate / "source"
     source.mkdir()
@@ -92,12 +91,15 @@ def check_interruption(root, pair, prior):
     for name in pair:
         (source / name).mkdir()
         (source / name / "image-id").write_text(pair[name]["image"])
-    plan = dict(format=1, root=str(root), activated=False, previous=prior,
+    plan = dict(format=1, prepared_at=int(time.time()), root=str(root), activated=False, previous=prior,
                 candidate=pair, platform=update.assets.local_docker(),
                 configuration=update.check_scope(root, source),
                 source_sha256=update.candidate_source_digest(source))
     update.write_private_json(candidate / "candidate.json", plan)
     retained = update.retain_previous(root, candidate)
+    if not interrupt_trial:
+        check_promotion(root, candidate, pair, prior, retained)
+        return
     update.write_private_json(root / "data/core/recovery-maintenance.json",
                               dict(phase="updating", candidate_sha256=retained["candidate_sha256"]))
 
@@ -129,6 +131,36 @@ def check_interruption(root, pair, prior):
     print("Interrupted trial recovered offline using the original images and journal")
 
 
+def check_promotion(root, candidate, pair, prior, retained):
+    for name in pair:
+        (root / name).mkdir()
+        (root / name / "image-id").write_text(prior[name]["image"])
+    marker = root / "data/core/recovery-maintenance.json"
+    # Replace only the disposable hold left by the reconciled interruption.
+    assert update.read_json_private(marker)["phase"] == "updating"
+    marker.unlink()
+    baseline = int(docker("exec", prior["worker"]["container"], "python3", "-c", update.SKIP_IDLE))
+    update.write_private_json(marker, dict(format=1, phase="updating", modules=[],
+                              backup_mode="skip", baseline_job=baseline, claimed_at=int(time.time()),
+                              candidate_sha256=retained["candidate_sha256"]))
+    os.chown(marker, 10001, 10001)
+
+    def probe(override=None):
+        update.probe_reviewed_update(root, candidate, pair, override)
+
+    with patch.dict(os.environ, AFTERGRID_DISPOSABLE_RECOVERY_TEST="1"):
+        update.candidate_trial(root, candidate, lambda: probe(candidate / "trial-compose.json"))
+        update.promote_disposable(root, candidate, probe)
+        result = update.finish_disposable_promotion(root, candidate)
+    assert result["outcome"] == "promoted"
+    assert update.read_json_private(marker)["phase"] == "sealed"
+    actual = update.live_core(root)
+    for name in pair:
+        assert actual[name]["image"] == pair[name]["image"]
+        assert (root / name / "image-id").read_text() == pair[name]["image"]
+    print("Promoted both prebuilt images offline and finalized maintenance")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Requires a disposable hosted runner")
@@ -156,7 +188,20 @@ def main():
     docker("image", "rm", *tags.values())
     # Exercise the same pull and verification path as the appliance.
     update.CORE_IMAGE_PREFIX = REGISTRY + "/aftergrid-"
-    pair = update.pull_candidate(refs, commit, commit[:12], "linux/" + arch)
+    # Stub only the approval download. Exercise the real selection and pull.
+    approval = dict(version="2.1.0", commit=commit, archive_sha256="b"*64,
+                    source_sha256="c"*64, approval_commit="d"*40, asset_id=1, size=100)
+    platform = "linux/" + arch
+    images = {p: {"core": "sha256:" + "1"*64, "worker": "sha256:" + "2"*64}
+              for p in update.release_approval.UPDATER_PLATFORMS}
+    images[platform] = refs
+    with tempfile.TemporaryDirectory() as directory, patch.object(
+            update.release_approval, "fetch_json", return_value={"commit": commit, "images": images}
+    ), patch.object(update, "build_candidate", side_effect=AssertionError("Receiver attempted a build")):
+        source = Path(directory)
+        (source / "core").mkdir()
+        (source / "core/PREBUILT").write_bytes(b"1\n")
+        pair = update.prepare_images(source, commit, commit[:12], platform, approval)
     for service, item in pair.items():
         update.image_ref_matches(item["tag"], item["image"])
         assert item["tag"] == f"aftergrid-candidate/{service}:{commit}-{commit[:12]}"
