@@ -1,7 +1,7 @@
 name: Prebuilt core rehearsal
 on:
   pull_request:
-    paths: [".github/workflows/prebuilt-core.yml"]
+    paths: [".github/workflows/prebuilt-core.yml", "tests/prebuilt_registry.py"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,7 @@ jobs:
           subprocess.run(["docker", "save", "-o", "pair.tar",
                           images["core"]["tag"], images["worker"]["tag"]], check=True)
           PY
+          cp tests/prebuilt_registry.py .
           sha256sum pair.tar > pair.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -36,6 +37,7 @@ jobs:
           path: |
             pair.tar
             pair.sha256
+            prebuilt_registry.py
   receive:
     needs: build
     strategy:
@@ -68,3 +70,13 @@ jobs:
               -B -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); compile(p.read_bytes(),str(p),"exec")' \
               "$entry"
           done
+      - name: Test anonymous pulls by digest after a tag changes
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          registry=$(docker run -d -p 127.0.0.1:5000:5000 registry:2)
+          trap 'docker rm -f "$registry"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:5000/v2/
+          python3 prebuilt_registry.py
