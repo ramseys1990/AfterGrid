@@ -3,6 +3,8 @@ import core_update_tools as update
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
 import tempfile
 import re
 import subprocess
@@ -17,8 +19,12 @@ def docker(*args):
 
 def check_rollback(pair):
     """Fail a real trial after startup, with the test registry offline."""
-    root = Path.cwd()
-    candidate = Path(tempfile.mkdtemp(prefix="aftergrid-trial-"))
+    fixture = Path(tempfile.mkdtemp(prefix="aftergrid-guided-ci-"))
+    root = fixture / "original"
+    root.mkdir()
+    shutil.copy("compose.yaml", root)
+    shutil.copytree("modules", root / "modules")
+    candidate = Path(tempfile.mkdtemp(dir=fixture))
     if docker("ps", "-aq", "--filter", "label=com.docker.compose.project=aftergrid-core"):
         raise RuntimeError("Expected an empty hosted runner")
     (root / ".env").write_text("AFTERGRID_ROOT=" + str(root) + "\n")
@@ -67,9 +73,52 @@ def check_rollback(pair):
         assert marker.read_text() == "original"
         assert docker("inspect", "--format", "{{.State.Running}}", sentinel) == "true"
         print("Failed trial restored both healthy baseline images and preserved original state")
+        check_interruption(root, pair, current)
+        assert marker.read_text() == "original"
+        assert docker("inspect", "--format", "{{.State.Running}}", sentinel) == "true"
     finally:
         docker("rm", "-f", sentinel)
         update.scoped_compose(root, "down")
+
+
+def check_interruption(root, pair, prior):
+    """Kill only the trial process. Recover using the saved on-disk record."""
+    candidate = Path(tempfile.mkdtemp(dir=root.parent))
+    source = candidate / "source"
+    source.mkdir()
+    shutil.copy(root / "compose.yaml", source)
+    shutil.copytree(root / "modules", source / "modules")
+    # The fixture needs stable source identities, not a build context.
+    for name in pair:
+        (source / name).mkdir()
+        (source / name / "image-id").write_text(pair[name]["image"])
+    plan = dict(format=1, root=str(root), activated=False, previous=prior,
+                candidate=pair, platform=update.assets.local_docker(),
+                configuration=update.check_scope(root, source),
+                source_sha256=update.candidate_source_digest(source))
+    update.write_private_json(candidate / "candidate.json", plan)
+    retained = update.retain_previous(root, candidate)
+    update.write_private_json(root / "data/core/recovery-maintenance.json",
+                              dict(phase="updating", candidate_sha256=retained["candidate_sha256"]))
+
+    def interrupt():
+        (candidate / "core-trial/retained.txt").write_text("interrupted")
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    pid = os.fork()
+    if pid == 0:
+        try:
+            update.trial_replacement(root, candidate, plan, retained, interrupt)
+        finally:
+            os._exit(1)
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+    assert update.inspect_trial(candidate)["phase"] == "verifying"
+    os.environ["AFTERGRID_DISPOSABLE_RECOVERY_TEST"] = "1"
+    state = update.reconcile_trial(root, candidate)
+    assert state["reconciled_interruption"] and state["phase"] == "returned_to_previous"
+    current = update.live_core(root)
+    assert all(current[name]["image"] == prior[name]["image"] for name in prior)
+    print("Interrupted trial recovered offline using the original images and journal")
 
 
 def main():
