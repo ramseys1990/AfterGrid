@@ -921,8 +921,8 @@ function coreFailureMessage(r){
 const coreLogLabels={
   checking_updater:"Checking updater compatibility",downloading_updater:"Downloading required updater",
   verifying_updater:"Verifying replacement updater",checking_release:"Checking release approval",downloading_release:"Downloading release archive",
-  checking_archive:"Checking archive and source",building_images:"Building candidate images",
-  images_built:"Candidate images built",retaining_previous:"Retaining previous images",
+  checking_archive:"Checking archive and source",building_images:"Preparing portal and worker",
+  images_built:"Portal and worker ready for testing",retaining_previous:"Retaining previous images",
   prepared:"Update prepared",checking_installation:"Checking installation prerequisites",
   testing_candidate:"Testing candidate in isolation",candidate_tested:"Candidate test completed",
   installing_candidate:"Installing candidate",checkpointing:"Capturing rollback checkpoint",

@@ -113,8 +113,16 @@ def check_interruption(root, pair, prior):
             os._exit(1)
     assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
     assert update.inspect_trial(candidate)["phase"] == "verifying"
-    os.environ["AFTERGRID_DISPOSABLE_RECOVERY_TEST"] = "1"
-    state = update.reconcile_trial(root, candidate)
+    # Restart only the two trial containers. Neither the daemon nor any
+    # unrelated service is restarted. A fresh process reads the journal.
+    trial = update.live_core(root, candidate / "trial-compose.json")
+    docker("restart", trial["worker"]["container"], trial["core"]["container"])
+    subprocess.run(["python3", "-c",
+                    "from pathlib import Path; import sys, core_update_tools as u; "
+                    "u.reconcile_trial(Path(sys.argv[1]), Path(sys.argv[2]))",
+                    str(root), str(candidate)], check=True, timeout=420,
+                   env={**os.environ, "AFTERGRID_DISPOSABLE_RECOVERY_TEST": "1"})
+    state = update.read_json_private(candidate / "activation.json")
     assert state["reconciled_interruption"] and state["phase"] == "returned_to_previous"
     current = update.live_core(root)
     assert all(current[name]["image"] == prior[name]["image"] for name in prior)
