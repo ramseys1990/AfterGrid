@@ -2580,6 +2580,12 @@ def browser_failure_code(exc):
     import urllib.error
     if isinstance(exc,OSError) and exc.errno==errno.ENOSPC:return "storage_full"
     if isinstance(exc,(urllib.error.URLError,TimeoutError)):return "download_failed"
+    # Only the staging child speaks this protocol. Never forward Docker stderr.
+    if isinstance(exc,subprocess.CalledProcessError) and isinstance(exc.cmd,(list,tuple)):
+        if (len(exc.cmd)>=2 and exc.cmd[-2]=="--stage-updater-for-core"
+                and isinstance(exc.stdout,str) and exc.stdout.startswith(BROWSER_FAILURE_PREFIX)):
+            code=exc.stdout.rstrip("\r\n")[len(BROWSER_FAILURE_PREFIX):]
+            if code in BROWSER_FAILURE_CODES:return code
     if isinstance(exc,subprocess.SubprocessError):return "docker_failed"
     if isinstance(exc,tarfile.TarError):return "archive_invalid"
     if isinstance(exc,ValueError):
@@ -2688,10 +2694,12 @@ def main():
             reason=browser_failure_code(exc)
             browser_log_step("failed",reason)
             print(BROWSER_FAILURE_PREFIX+reason,flush=True)
+        if args.stage_updater_for_core is not None:
+            print(BROWSER_FAILURE_PREFIX+browser_failure_code(exc),flush=True)
+            parser.exit(1)
         parser.exit(1,"Core update preparation failed: "+str(exc)+"\n")
     print("Candidate prepared:",destination)
     print("No live containers replaced. Production activation requires a separately approved release.")
 
 
 if __name__=="__main__":main()
-
