@@ -3,11 +3,14 @@ on:
   push:
     branches: [main, 'release/prepare-2.0.2']
     paths-ignore: ['releases/**']
+  pull_request:
+    paths: ['worker/Dockerfile', '.github/workflows/independent-upgrade-preflight.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   published-scope:
+    if: github.event_name != 'pull_request'
     name: upgrade-${{ matrix.previous }}
     strategy:
       fail-fast: false
@@ -82,6 +85,7 @@ jobs:
           sudo env PRIOR="$PRIOR" AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
             "$work/source.tar.gz" "$work/candidate.tar.gz" "$commit"
   marketplace:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -112,20 +116,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build updater and verify admission with the published 2.0.1 code
+      - name: Verify one updater archive with both 2.0.1 and 2.0.2
         shell: bash
         run: |
           set -euo pipefail
           test "${{ runner.environment }}" = github-hosted
           work=$(mktemp -d)
-          mkdir "$work/prior" out
-          curl -fsSL --retry 3 --max-time 120 https://github.com/ramseys1990/AfterGrid/releases/download/v2.0.1/aftergrid-source.tar.gz -o "$work/source.tar.gz"
-          echo "4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee  $work/source.tar.gz" | sha256sum -c -
-          tar xzf "$work/source.tar.gz" -C "$work/prior" --strip-components=1
+          mkdir out
           docker build --target updater -t aftergrid-updater-check worker
           docker save aftergrid-updater-check | gzip -n > "out/aftergrid-updater-linux-$ARCH.tar.gz"
           docker image rm aftergrid-updater-check
-          python3 -IB - "$work" <<'PY'
+          for version in 2.0.1 2.0.2; do
+            case "$version" in
+              2.0.1) sha=4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee ;;
+              2.0.2) sha=4abd98349ef3c09b695a65d93013f15c59739656b1a0e3512b52648f686dc015 ;;
+            esac
+            mkdir -p "$work/$version/prior"
+            chmod 700 "$work/$version"
+            curl -fsSL --retry 3 --max-time 120 "https://github.com/ramseys1990/AfterGrid/releases/download/v$version/aftergrid-source.tar.gz" -o "$work/source.tar.gz"
+            echo "$sha  $work/source.tar.gz" | sha256sum -c -
+            tar xzf "$work/source.tar.gz" -C "$work/$version/prior" --strip-components=1
+            python3 -IB - "$work/$version" <<'PY'
           import hashlib, json, os, sys, tarfile
           from pathlib import Path
           work = Path(sys.argv[1])
@@ -139,17 +150,23 @@ jobs:
           with archive.open("rb") as stream:
               checksum = hashlib.file_digest(stream,"sha256").hexdigest()
           # Local admission fixture. No tag, release or approval is written.
-          record = dict(version="1.3.1", protocol=1, platform="linux/"+arch,
+          record = dict(version="1.3.2", protocol=1, platform="linux/"+arch,
                         commit=os.environ["GITHUB_SHA"], approval_commit=os.environ["GITHUB_SHA"],
                         asset_id=1, size=archive.stat().st_size, image_id=image, archive_sha256=checksum)
           selected = old.load_verified_updater(record, archive, work)
-          assert selected["version"] == "1.3.1"
+          assert selected["version"] == "1.3.2"
           evidence = {k:record[k] for k in ("version","protocol","commit","platform","image_id","archive_sha256","size")}
           Path(f"out/{arch}.json").write_text(json.dumps(evidence, indent=2)+"\n")
-          print(evidence)
+          import subprocess
+          subprocess.run(["docker","run","--rm","--pull","never","--network","none","--read-only",
+                          "--entrypoint","python3",selected["image_id"],"-B","-c",
+                          "from core_update_tools import prepare_images, pull_candidate"], check=True)
+          subprocess.run(["docker","image","rm",selected["image_id"]], check=True)
+          print(work.name, evidence)
           PY
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: updater-1.3.1-${{ matrix.arch }}-${{ github.sha }}
+          name: updater-1.3.2-${{ matrix.arch }}-${{ github.sha }}
           path: out/
           if-no-files-found: error
