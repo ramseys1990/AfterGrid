@@ -1,17 +1,17 @@
 {
   "format": 1,
   "release": {
-    "version": "1.3.1",
-    "commit": "f9b17362779c1f19b4199d95884ef32d761d7577",
+    "version": "1.3.2",
+    "commit": "35685b67a81f8bb9d1a7ada6af6ca2f6bc762227",
     "protocol": 1,
     "images": {
       "linux/amd64": {
-        "image_id": "sha256:9ca8712e2e0c5f0316f2ed8aec0e644d5d40883b16fd794e274ef1968bc93f27",
-        "archive_sha256": "923ad25e2a64e98de6cadbd3b88baebb2518cd201ecc094688f68c0485741f14"
+        "image_id": "sha256:7afa1ea774eadce2250997e99b37742a98e4a78c22002a2f3183fe08a2278a0c",
+        "archive_sha256": "e306228118e07db6bbf8b4d70742407a2989793e82598eaa935f8514968d8790"
       },
       "linux/arm64": {
-        "image_id": "sha256:cdabe7b55ff31e34b1fcbdc9831e42c79e1ec4e504e4e8223ebae3aa497c07c8",
-        "archive_sha256": "07efa8bd45b39f7f0aa0924c8758e0c3adfd6d5687d2e4969bdc52c622e49a44"
+        "image_id": "sha256:7d1120a2839ac49ad057d4277fc64a0014cb81780249ac3c7a5d12ec28f5da35",
+        "archive_sha256": "2b00696d2cb9dc1ae49e9bd876314ffb5b98f863a6c2bcf84aff9d9be57f678e"
       }
     }
   }
