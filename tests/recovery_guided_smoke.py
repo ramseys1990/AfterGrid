@@ -261,6 +261,23 @@ def detached_promotion(root, candidate, prior, observe, fail_restore=False, cont
                 process.kill()
                 process.wait(timeout=10)
 
+def publish_fixture_images(built,prefix):
+    images={}
+    subprocess.run(["curl","-fsS","--retry","5","--retry-connrefused",
+                    "http://127.0.0.1:5000/v2/"],check=True,timeout=45)
+    pair={}
+    for service,item in built.items():
+        ref=prefix+service+":fixture"
+        assets.docker("tag",item["tag"],ref)
+        output=assets.docker("push",ref,timeout=300)
+        pair[service]=re.search(r"digest: (sha256:[a-f0-9]{64})",output)[1]
+        assets.docker("image","rm",ref,item["tag"])
+    for platform in core_update.release_approval.UPDATER_PLATFORMS:
+        images[platform]={"core":"sha256:"+"1"*64,"worker":"sha256:"+"2"*64}
+    images[assets.local_docker()]=pair
+    return images
+
+
 def main(fixture,exported=None):
     if os.geteuid()!=0 or os.environ.get("AFTERGRID_DISPOSABLE_RECOVERY_TEST")!="1":
         raise RuntimeError("Disposable CI only")
@@ -608,18 +625,7 @@ def main(fixture,exported=None):
                     prefix="127.0.0.1:5000/aftergrid-"
                     registry=assets.docker("run","-d","-p","127.0.0.1:5000:5000","registry:2",timeout=180)
                     try:
-                        subprocess.run(["curl","-fsS","--retry","5","--retry-connrefused",
-                                        "http://127.0.0.1:5000/v2/"],check=True,timeout=45)
-                        pair={}
-                        for service,item in built.items():
-                            ref=prefix+service+":fixture"
-                            assets.docker("tag",item["tag"],ref)
-                            output=assets.docker("push",ref,timeout=300)
-                            pair[service]=re.search(r"digest: (sha256:[a-f0-9]{64})",output)[1]
-                            assets.docker("image","rm",ref,item["tag"])
-                        for platform in approval.UPDATER_PLATFORMS:
-                            images[platform]={"core":"sha256:"+"1"*64,"worker":"sha256:"+"2"*64}
-                        images[assets.local_docker()]=pair
+                        images=publish_fixture_images(built,prefix)
                         with patch.object(core_update,"CORE_IMAGE_PREFIX",prefix), \
                              patch.object(core_update,"build_candidate",side_effect=AssertionError("Unexpected local build")):
                             core_update.browser_prepare(selected_commit)
