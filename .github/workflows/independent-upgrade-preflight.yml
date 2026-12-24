@@ -93,7 +93,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 tests/marketplace_baseline_smoke.py
+      - run: |
+          if [[ "$GITHUB_REF" == refs/heads/release/prepare-2.1.0 ]]; then
+            python3 tests/marketplace_baseline_smoke.py --candidate f32b226631d15e25fa335f44e721b498e5644556
+          else
+            python3 tests/marketplace_baseline_smoke.py
+          fi
       - name: Verify publication safeguards without publishing
         run: |
           python3 -m pip install pytest
