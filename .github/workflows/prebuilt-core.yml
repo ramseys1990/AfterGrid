@@ -1,7 +1,7 @@
 name: Prebuilt core rehearsal
 on:
   pull_request:
-    paths: [".github/workflows/prebuilt-core.yml", "tests/prebuilt_registry.py", "worker/core_update_tools.py"]
+    paths: ["core/PREBUILT", "core/VERSION", ".github/workflows/prebuilt-core.yml", "tests/prebuilt_registry.py", "worker/core_update_tools.py"]
   workflow_dispatch:
     inputs:
       publish_commit:
