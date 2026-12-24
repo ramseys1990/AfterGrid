@@ -1,7 +1,7 @@
 name: Independent upgrade preflight
 on:
   push:
-    branches: [main, 'release/prepare-2.0.2']
+    branches: [main, 'release/prepare-2.1.0']
     paths-ignore: ['releases/**']
   pull_request:
     paths: ['worker/Dockerfile', '.github/workflows/independent-upgrade-preflight.yml']
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        previous: ['2.0.0', '2.0.1']
+        previous: ['2.0.0', '2.0.1', '2.0.2']
     env:
       PRIOR: ${{ matrix.previous }}
     runs-on: ubuntu-24.04
@@ -33,6 +33,7 @@ jobs:
           case "$PRIOR" in
             2.0.0) archive=a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90; export SOURCE_DIGEST=b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec ;;
             2.0.1) archive=4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee; export SOURCE_DIGEST=981e7839ece87207f71238f5933804bd9b073a8c80478b1a5bef507be8ff401e ;;
+            2.0.2) archive=4abd98349ef3c09b695a65d93013f15c59739656b1a0e3512b52648f686dc015; export SOURCE_DIGEST=cb7387394df13e625cc0713abbd51974af40c5eb59e3cb2de645fcca1950425b ;;
             *) exit 1 ;;
           esac
           curl --fail --silent --show-error --location --retry 3 --max-time 120 \
@@ -81,7 +82,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 --max-time 120 --max-filesize 134217728 \
             "https://codeload.github.com/ramseys1990/AfterGrid/tar.gz/$commit" -o "$work/candidate.tar.gz"
           python3 -B scripts/prepare_release.py --root "$PWD" --archive "$work/candidate.tar.gz" \
-            --output "$work/evidence" --version 2.0.2 --commit "$commit"
+            --output "$work/evidence" --version "$(cat core/VERSION)" --commit "$commit"
           sudo env PRIOR="$PRIOR" AFTERGRID_DISPOSABLE_RECOVERY_TEST=1 python3 -B tests/published_v2_upgrade.py \
             "$work/source.tar.gz" "$work/candidate.tar.gz" "$commit"
   marketplace:

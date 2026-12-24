@@ -17,7 +17,9 @@ def main():
     expected = {
         "2.0.0": ("a82d51bd7775311cf7e9ecf7e5a98c29adc358703b34b6f87a412d80c7364b90", "b0d14ce6cdfb0f10f2b5f4f282c912f8c1dd2839b5ea3f2525606e20ce1838ec"),
         "2.0.1": ("4efd4a160e289d88b0e32e54b1e576c19a3e07b88af611f20e4c347bdae286ee", "981e7839ece87207f71238f5933804bd9b073a8c80478b1a5bef507be8ff401e"),
+        "2.0.2": ("4abd98349ef3c09b695a65d93013f15c59739656b1a0e3512b52648f686dc015", "cb7387394df13e625cc0713abbd51974af40c5eb59e3cb2de645fcca1950425b"),
     }
+    target_version = (Path(__file__).resolve().parents[1] / "core/VERSION").read_text().strip()
     prior = os.environ["PRIOR"]
     archive_hash, source_hash = expected[prior]
     with Path(archive).open("rb") as stream:
@@ -68,7 +70,7 @@ def main():
             print(f"Published {prior} is serving retained household data.", flush=True)
             package = Path(candidate_archive)
             candidate = old.prepare(root, staging, package, commit, old.assets.sha256_file(package),
-                                    expected_version="2.0.2")
+                                    expected_version=target_version)
             old.retain_previous(root, candidate)
             jobs = call(browser, "/api/admin/jobs")
             assert not any(job["state"] in ("running", "queued") for job in jobs)
@@ -78,15 +80,15 @@ def main():
                 "candidate_sha256": old.assets.sha256_file(candidate / "candidate.json"),
                 "claimed_at": int(time.time())})
             os.chown(marker, 10001, 10001)
-            trial = old.candidate_trial(root, candidate, lambda: probe("2.0.2"))
+            trial = old.candidate_trial(root, candidate, lambda: probe(target_version))
             assert trial["phase"] == "returned_to_previous" and trial["trial_verified"]
             probe(prior)
             print("Trial verified and previous services restored.", flush=True)
-            result = old.promote_disposable(root, candidate, lambda: probe("2.0.2"))
+            result = old.promote_disposable(root, candidate, lambda: probe(target_version))
             assert result["phase"] == "promoted"
             old.finish_disposable_promotion(root, candidate)
-            probe("2.0.2")
-            assert old.source_version(root) == "2.0.2"
+            probe(target_version)
+            assert old.source_version(root) == target_version
             assert (root / "worker/routing/build.sh").is_file()
             assert (root / "worker/routing/serve.sh").is_file()
             assert (root / "worker/routing-serve.yaml").is_file()

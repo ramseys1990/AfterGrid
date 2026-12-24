@@ -26,6 +26,8 @@ def indexes(commit):
 
 
 def check(commit):
+    target = (Path(__file__).resolve().parents[1] / "core/VERSION").read_text().strip()
+    versions = tuple(dict.fromkeys(("1.3.0", "2.0.0", "2.0.1", "2.0.2", target)))
     old_themes, old_data, old_groups = indexes(PRIOR)
     themes, data, groups = indexes(commit)
     theme.transition(old_themes, themes)
@@ -38,24 +40,24 @@ def check(commit):
 
     for entry in themes["catalog"]["packages"]:
         m = entry["manifest"]
-        for version in ("1.3.0", "2.0.0", "2.0.1", "2.0.2"):
+        for version in versions:
             assert theme.select_theme(themes, m["id"], m["version"],
                 m["artifact"]["sha256"], version) == entry
         package = theme.download_theme(commit, entry)
         assert package["version"] == m["version"]
     for entry in data["catalog"]["packages"]:
         m = entry["manifest"]
-        for version in ("1.3.0", "2.0.0", "2.0.1", "2.0.2"):
+        for version in versions:
             assert content.select(data, m["id"], m["version"],
                 entry["manifest_sha256"], version) == entry
     for entry in groups["catalog"]["packages"]:
         m = entry["manifest"]
         optional = [item["id"] for item in m["items"] if not item["required"]]
-        for version in ("1.3.0", "2.0.0", "2.0.1", "2.0.2"):
+        for version in versions:
             plan = collection_index.resolve(m, themes, data, version, optional)
             assert len(plan["items"]) == len(m["items"])
             assert len(collections.selected_entries(plan, themes, data)) == len(m["items"])
-    print("Native Marketplace selection and collection resolution passed for 1.3.0, 2.0.0, 2.0.1 and 2.0.2:",
+    print("Native Marketplace selection and collection resolution passed for", versions,
           len(themes["catalog"]["packages"]), "themes,",
           len(data["catalog"]["packages"]), "content packages,",
           len(groups["catalog"]["packages"]), "collections; exact theme bytes verified.", flush=True)

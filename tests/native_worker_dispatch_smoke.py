@@ -25,7 +25,7 @@ import core_update as update
 import updater_launcher as launcher
 import recovery_assets as assets
 from recovery_core_smoke import BASE,call,client
-from recovery_guided_smoke import post_job,reader_fixture
+from recovery_guided_smoke import post_job,reader_fixture,publish_fixture_images
 
 API="/api/admin/core-update/"
 
@@ -39,6 +39,8 @@ def replace_once(path,old,new):
 def fixture_source(root,staging,first,second):
     """Enable only the isolated source copies; no runtime production bypass."""
     tool=root/"worker/core_update_tools.py"
+    replace_once(tool,'CORE_IMAGE_PREFIX="ghcr.io/ramseys1990/aftergrid-"',
+                 'CORE_IMAGE_PREFIX="127.0.0.1:5000/aftergrid-"')
     replace_once(tool,'ROOT=Path("/opt/aftergrid")',f"ROOT=Path({str(root)!r})")
     replace_once(tool,'STAGING=Path("/opt/aftergrid-updates")',f"STAGING=Path({str(staging)!r})")
     assert "PRODUCTION_EXECUTION_ENABLED=True" in tool.read_text()
@@ -120,6 +122,8 @@ def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
                 "port":None,"dependencies":[]}))
             (optional/"compose.yaml").write_text("services:\n  "+ident+":\n    image: aftergrid-core-worker\n")
         (source/"modules/maps/README.md").write_text("Disposable documentation "+version+"\n")
+        built=update.build_candidate(source,commit,commit[:12])
+        images=publish_fixture_images(built,"127.0.0.1:5000/aftergrid-")
         archive=staging/"fixture-release.tar.gz"
         with tarfile.open(archive,"w:gz") as tar:
             for name in ("compose.yaml","core","worker","modules"):
@@ -129,6 +133,7 @@ def publish(root,staging,version,minimum_source,updater_offer,*,fail=False):
     a=update.release_approval
     tag="v"+version
     rows={
+        a.RAW+"/"+approval_commit+"/releases/core-images.json":{"commit":commit,"images":images},
         a.API+"/git/ref/heads/main":{"ref":"refs/heads/main","object":{"type":"commit","sha":approval_commit}},
         a.RAW+"/"+approval_commit+"/"+a.core_approval_path(minimum_source):{"format":1,"release":record},
         a.API+"/git/ref/tags/"+tag:{"ref":"refs/tags/"+tag,"object":{"type":"commit","sha":commit}},
@@ -202,6 +207,7 @@ def main(fixture):
         def helper(operation):
             return assets.docker("ps","-aq","--no-trunc","--filter","name=^/aftergrid-reviewed-"+operation+"$")
         updater_tag="aftergrid-ci-independent-dispatch"
+        registry=assets.docker("run","-d","-p","127.0.0.1:5000:5000","registry:2",timeout=180)
         try:
             assets.docker("build","--target","updater","-t",updater_tag,str(root/"worker"),timeout=600)
             updater_image=assets.docker("image","inspect","--format","{{.Id}}",updater_tag)
@@ -375,6 +381,7 @@ def main(fixture):
                       (" with verified additive and structural rollback" if fail else " with verified Kopia backup")+" passed.",flush=True)
         finally:
             try:
+                assets.docker("rm","-f",registry)
                 for operation in ("handoff","prepare","apply"):
                     cid=helper(operation)
                     if cid:assets.docker("rm","-f",cid)
