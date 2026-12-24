@@ -568,8 +568,10 @@ def main(fixture,exported=None):
                         "source_sha256":core_update.candidate_source_digest(source)}
                 publisher_commit=hashlib.sha1(("publisher:"+release_version).encode()).hexdigest()
                 tag="v"+release_version
+                images={}
                 def fetch(url,limit):
                     rows={
+                        approval.RAW+"/"+publisher_commit+"/releases/core-images.json":{"commit":selected_commit,"images":images},
                         approval.API+"/git/ref/heads/main":{"ref":"refs/heads/main","object":{"type":"commit","sha":publisher_commit}},
                         approval.RAW+"/"+publisher_commit+"/releases/core-update.json":{"format":1,"release":None},
                         approval.RAW+"/"+publisher_commit+"/releases/core-update-independent.json":{"format":1,"release":None},
@@ -601,7 +603,28 @@ def main(fixture,exported=None):
                         else:raise AssertionError("Offline approval check must fail")
                     assert core_update.browser_status()["releases"]==[]
                     assert core_update.browser_discover()["approved_version"]==release_version
-                    core_update.browser_prepare(selected_commit)
+                    # Publish the synthetic release before invoking the appliance helper.
+                    built=core_update.build_candidate(source,selected_commit,selected_commit[:12])
+                    prefix="127.0.0.1:5000/aftergrid-"
+                    registry=assets.docker("run","-d","-p","127.0.0.1:5000:5000","registry:2",timeout=180)
+                    try:
+                        subprocess.run(["curl","-fsS","--retry","5","--retry-connrefused",
+                                        "http://127.0.0.1:5000/v2/"],check=True,timeout=45)
+                        pair={}
+                        for service,item in built.items():
+                            ref=prefix+service+":fixture"
+                            assets.docker("tag",item["tag"],ref)
+                            output=assets.docker("push",ref,timeout=300)
+                            pair[service]=re.search(r"digest: (sha256:[a-f0-9]{64})",output)[1]
+                            assets.docker("image","rm",ref,item["tag"])
+                        for platform in approval.UPDATER_PLATFORMS:
+                            images[platform]={"core":"sha256:"+"1"*64,"worker":"sha256:"+"2"*64}
+                        images[assets.local_docker()]=pair
+                        with patch.object(core_update,"CORE_IMAGE_PREFIX",prefix), \
+                             patch.object(core_update,"build_candidate",side_effect=AssertionError("Unexpected local build")):
+                            core_update.browser_prepare(selected_commit)
+                    finally:
+                        assets.docker("rm","-f",registry)
                     candidate,digest=core_update.browser_candidate()
                     plan=core_update.read_json_private(candidate/"candidate.json")
                     assert plan["previous"]==prior and plan["source_sha256"]==record["source_sha256"]
