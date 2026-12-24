@@ -161,6 +161,29 @@ def check_promotion(root, candidate, pair, prior, retained):
     print("Promoted both prebuilt images offline and finalized maintenance")
 
 
+def receive():
+    """Run inside the published updater with only the test registry and fixture approval."""
+    import sys
+    commit, arch, raw = sys.argv[1:]
+    refs = json.loads(raw)
+    update.CORE_IMAGE_PREFIX = REGISTRY + "/aftergrid-"
+    # Stub only the approval download. Exercise the real selection and pull.
+    approval = dict(version="2.1.0", commit=commit, archive_sha256="b"*64,
+                    source_sha256="c"*64, approval_commit="d"*40, asset_id=1, size=100)
+    platform = "linux/" + arch
+    images = {p: {"core": "sha256:" + "1"*64, "worker": "sha256:" + "2"*64}
+              for p in update.release_approval.UPDATER_PLATFORMS}
+    images[platform] = refs
+    with tempfile.TemporaryDirectory() as directory, patch.object(
+            update.release_approval, "fetch_json", return_value={"commit": commit, "images": images}
+    ), patch.object(update, "build_candidate", side_effect=AssertionError("Receiver attempted a build")):
+        source = Path(directory)
+        (source / "core").mkdir()
+        (source / "core/PREBUILT").write_bytes(b"1\n")
+        pair = update.prepare_images(source, commit, commit[:12], platform, approval)
+    print(json.dumps(pair))
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Requires a disposable hosted runner")
@@ -188,20 +211,11 @@ def main():
     docker("image", "rm", *tags.values())
     # Exercise the same pull and verification path as the appliance.
     update.CORE_IMAGE_PREFIX = REGISTRY + "/aftergrid-"
-    # Stub only the approval download. Exercise the real selection and pull.
-    approval = dict(version="2.1.0", commit=commit, archive_sha256="b"*64,
-                    source_sha256="c"*64, approval_commit="d"*40, asset_id=1, size=100)
-    platform = "linux/" + arch
-    images = {p: {"core": "sha256:" + "1"*64, "worker": "sha256:" + "2"*64}
-              for p in update.release_approval.UPDATER_PLATFORMS}
-    images[platform] = refs
-    with tempfile.TemporaryDirectory() as directory, patch.object(
-            update.release_approval, "fetch_json", return_value={"commit": commit, "images": images}
-    ), patch.object(update, "build_candidate", side_effect=AssertionError("Receiver attempted a build")):
-        source = Path(directory)
-        (source / "core").mkdir()
-        (source / "core/PREBUILT").write_bytes(b"1\n")
-        pair = update.prepare_images(source, commit, commit[:12], platform, approval)
+    pair = json.loads(docker("run", "--rm", "--pull", "never", "--network", "none",
+                             "--read-only", "--tmpfs", "/tmp", "-v", "/var/run/docker.sock:/var/run/docker.sock",
+                             "-v", f"{Path(__file__).resolve()}:/app/rehearsal.py:ro",
+                             "--entrypoint", "python3", "aftergrid-baseline/updater:test",
+                             "-B", "-c", "import rehearsal; rehearsal.receive()", commit, arch, json.dumps(refs)))
     for service, item in pair.items():
         update.image_ref_matches(item["tag"], item["image"])
         assert item["tag"] == f"aftergrid-candidate/{service}:{commit}-{commit[:12]}"
