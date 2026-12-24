@@ -7,7 +7,7 @@ jobs:
     # Use a separate hosted guest so the actual installer sees an empty
     # canonical installation path and Docker engine, not a staged fixture.
     if: >-
-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/prepare-2.0.2' || startsWith(github.ref, 'refs/heads/updates/baseline-'))) ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/prepare-2.1.0' || startsWith(github.ref, 'refs/heads/updates/baseline-'))) ||
       (github.event_name == 'pull_request' && startsWith(github.head_ref, 'updates/baseline-') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -26,7 +26,7 @@ jobs:
           test "$HOSTED" = github-hosted
           # Main needs fresh baseline evidence before its first v2 release.
           # Do not repeat the extra install job for unrelated release versions.
-          if [[ "$REF" == refs/heads/main && "$(cat core/VERSION)" != 2.0.* ]]; then
+          if [[ "$REF" == refs/heads/main && "$(cat core/VERSION)" != 2.* ]]; then
             echo "Fresh independent baseline not selected"; exit 0
           fi
           test ! -e /opt/aftergrid
@@ -86,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$(cat core/VERSION)" == 2.0.* ]]; then
+          if [[ "$(cat core/VERSION)" == 2.* ]]; then
             python3 tests/marketplace_baseline_smoke.py
           elif [[ "$REF" != refs/heads/main ]]; then
             python3 tests/marketplace_baseline_smoke.py --candidate 6e0ac62668d8cbd59ee0ebe8b1311fab5531febb

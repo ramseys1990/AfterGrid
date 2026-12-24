@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+- On supported AMD64 and ARM64 systems, the updater downloads verified portal and worker images so the appliance no longer needs to build them during this upgrade. Fresh installs keep the existing setup process.
+
 ## 2.0.2
 
 - Select Carolinas and Georgia to download verified driving directions for all three states without building the road network locally. Other selections still use local builds.

@@ -12,7 +12,7 @@ ORIGIN={"Origin":"http://testserver"}
 CREDS={"username":"admin","password":"disposable test password"}
 PATH="/api/admin/marketplace/content"
 
-def index(revision=1, previous=None, listed=True, *, core_max="2.1.0"):
+def index(revision=1, previous=None, listed=True, *, core_max="2.2.0"):
     manifest={"schema_version":1,"id":"community.fixture.content","type":"content","version":"1.0.0",
         "name":"Fixture only","description":"Synthetic metadata","publisher":"Fixture","license":"CC-BY-SA-4.0",
         "source_url":"https://example.invalid/source","category":"knowledge","attribution":"Fixture attribution",

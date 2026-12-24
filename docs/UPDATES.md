@@ -1,5 +1,17 @@
 # System update transition
 
+## Preparing 2.1.0
+
+This candidate uses updater 1.3.2 for in-place upgrades from 2.0.0, 2.0.1 and 2.0.2. It downloads the portal and worker images for the appliance's architecture. Keep internet access available during preparation. If either image fails verification, preparation stops. Fresh installations still build locally.
+
+1. Wait for Core checks, Production UI checks and Independent upgrade preflight to pass on the same main commit. Confirm fresh installation, Marketplace, both updater architectures and all three prior-release upgrades passed.
+2. Run **Prebuilt core rehearsal** on main with that full commit in `publish_commit`. A blank input only tests the images. The publishing job pushes the tested images to GHCR and checks anonymous pulls. Keep the resulting `proposed-core-images` artifact.
+3. Run **Prepare GitHub release draft** on the same main commit with version `2.1.0`. Verify the draft's target, release notes, source archive and evidence. If main moved, repeat the checks for the new commit.
+4. After review, prepare one approval change with exactly three files. Use the draft evidence for `releases/core-update-independent.json`, set its matching compatibility target in `releases/core-compatibility.json` with minimum source `2.0.0`, minimum updater `1.3.2` and protocol 1, and copy `core-images.json` from the artifact into `releases/` byte for byte. Leave the updater and legacy offers unchanged.
+5. Merge the approval only after separate publication authorization. The approval commit's first parent must be the tested commit. Verify the public tag, both image pairs, source download and live browser update before closing the release.
+
+## Earlier releases
+
 AfterGrid v2.0.0 is the first published release with the independent on-demand updater. It was published on December 12, 2026. Earlier v1.x installations do not have the complete independent launcher and compatibility contract. The actual published v1.2.1 updater refuses the v1.3.0 archive because the module catalog changed. Do not bypass that check, edit approval records, delete failed executor containers or repeatedly attempt the same update. The affected appliance still awaits log inspection (#273).
 
 **v2.0.0 is a fresh-install baseline only.** It is not an in-place upgrade from v1.x, and importing a v1.x backup into v2 is not a supported migration. Keep verified backups, the existing recovery inventory and off-host copies of important data. Verify a separate installation before replacing an existing appliance; do not reset the original without explicit approval. Use the matching v1.x recovery procedure for existing installations.
