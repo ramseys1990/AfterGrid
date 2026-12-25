@@ -1,0 +1,13 @@
+{
+  "commit": "36a67d9d12db730ac53d45c388046ec6c7f8938f",
+  "images": {
+    "linux/amd64": {
+      "core": "sha256:84c0e6fa27d2c22daad1f29db1244256318ac964a901b8da461bb23c44f15564",
+      "worker": "sha256:a655815558574aa3ba00f49dbf7048bcb7725c54a7412b1749a402dd9c44dfe3"
+    },
+    "linux/arm64": {
+      "core": "sha256:ff1b43f923df36ec30d53059bf8385a433c028013d9f45bf4cc4fec4921078ee",
+      "worker": "sha256:1ba332cc56656fa8525d3adb151dc707c591b9e6bdf993cffe558b772bf6cfd8"
+    }
+  }
+}
